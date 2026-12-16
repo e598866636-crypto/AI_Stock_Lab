@@ -363,7 +363,7 @@ class BacktestEngine:
             'exit_breakdown': {
                 '停損出場': stop_exits,
                 '停利出場': target_exits,
-                'AI Score轉弱出場': score_exits,
+                '趨勢狀態分數轉弱出場': score_exits,
             },
             'note': (
                 "⚠️ 此為全樣本內回測 (In-Sample)，進出場門檻與策略引擎顯示門檻相同，"

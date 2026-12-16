@@ -181,7 +181,7 @@ class TimeframeEngine:
         else:
             view = "中性/觀望"
 
-        notes = [f"AI Score={ai_score:.1f}", f"市場狀態：{regime}"]
+        notes = [f"趨勢狀態分數={ai_score:.1f}", f"市場狀態：{regime}"]
         if defense_bear:
             notes.append(f"近{TimeframeEngine._SWING_LOOKBACK}日內有背離/誘多警報，波段風險升高")
         if reversal_watch:
@@ -306,7 +306,7 @@ class TimeframeEngine:
         return {
             "available": True,
             "entry_ref_price": round(float(close), 2),
-            "entry_condition": entry_signal or "參考 StrategyEngine 的 entry_signal 欄位（AI Score達70分以上且近期無背離/誘多警報）",
+            "entry_condition": entry_signal or "參考 StrategyEngine 的 entry_signal 欄位（趨勢狀態分數達70分以上且近期無背離/誘多警報）",
             "exit_target_price": round(float(target_1), 2),
             "exit_target_price_extended": None if pd.isna(target_2) else round(float(target_2), 2),
             "exit_target_condition": f"第一目標約 {target_1:.2f}（2.5倍ATR）可分批獲利了結"

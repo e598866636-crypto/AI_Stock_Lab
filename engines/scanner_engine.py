@@ -222,7 +222,7 @@ class ScannerEngine:
                 "市場別": NameEngine.get_market_type(ticker),
                 "收盤價": round(float(close_val), 2),
                 "市場狀態": latest.get("market_regime", "N/A"),
-                "AI Score": round(float(latest.get("ai_score", 0)), 1),
+                "趨勢狀態分數": round(float(latest.get("ai_score", 0)), 1),
                 "飆股評分": round(float(latest.get("momentum_score", 0)), 1),
                 "飆股等級": latest.get("momentum_grade", "D"),
                 "買進訊號": latest.get("entry_signal", "⚪ 無明確買進訊號"),
@@ -269,7 +269,7 @@ class ScannerEngine:
 
         result_df = pd.DataFrame(results)
         if not result_df.empty:
-            result_df = result_df.sort_values("AI Score", ascending=False).reset_index(drop=True)
+            result_df = result_df.sort_values("趨勢狀態分數", ascending=False).reset_index(drop=True)
             result_df.insert(0, "排名", range(1, len(result_df) + 1))
 
         error_df = pd.DataFrame(errors)
@@ -301,13 +301,13 @@ class ScannerEngine:
         🛡️ 誘盤警報雷達 (Fake-Signal / Trap Radar)
 
         篩選近期觸發 DivergenceEngine 背離或假突破/假跌破警報的標的，
-        依 AI Score 排序（分數越高但同時觸發警報的標的，代表『看起來還不錯
+        依 趨勢狀態分數 排序（分數越高但同時觸發警報的標的，代表『看起來還不錯
         但動能可能已經在減弱』，最值得優先留意）。
         """
         if result_df is None or result_df.empty or "誘盤警報" not in result_df.columns:
             return pd.DataFrame()
         alerts = result_df[result_df["誘盤警報"] != "—"].copy()
-        alerts = alerts.sort_values("AI Score", ascending=False).reset_index(drop=True)
+        alerts = alerts.sort_values("趨勢狀態分數", ascending=False).reset_index(drop=True)
         return alerts
 
     @staticmethod
@@ -363,19 +363,19 @@ class ScannerEngine:
     @staticmethod
     def get_multi_signal_consensus(result_df: pd.DataFrame):
         """
-        🎓 三信號共識：找出「AI Score（短期）、飆股評分（動能）、選股評級
+        🎓 三信號共識：找出「趨勢狀態分數（短期）、飆股評分（動能）、選股評級
         （中長期，快速模式）」三者都看好的標的，三套評分系統各司其職，
         同時共識最強代表短中長期角度一致。
         """
         if result_df is None or result_df.empty:
             return pd.DataFrame()
 
-        required_cols = {"AI Score", "飆股等級", "選股評級", "飆股評分", "選股評分"}
+        required_cols = {"趨勢狀態分數", "飆股等級", "選股評級", "飆股評分", "選股評分"}
         if not required_cols.issubset(result_df.columns):
             return pd.DataFrame()
 
         consensus = result_df[
-            (result_df["AI Score"] >= 70) &
+            (result_df["趨勢狀態分數"] >= 70) &
             (result_df["飆股等級"].isin(["A", "B"])) &
             (result_df["選股評級"].isin(["A+", "A", "B+", "B"]))
         ].copy()
@@ -384,7 +384,7 @@ class ScannerEngine:
             return consensus
 
         consensus["共識強度"] = (
-            (consensus["AI Score"] / 100) * 0.35 +
+            (consensus["趨勢狀態分數"] / 100) * 0.35 +
             (consensus["飆股評分"] / 100) * 0.30 +
             (consensus["選股評分"] / 100) * 0.35
         ) * 100

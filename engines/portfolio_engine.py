@@ -19,7 +19,7 @@ class PortfolioEngine:
          單筆交易的相對影響、台股以「張」（1000股）為最小交易單位可能
          導致實際持股比例跟建議權重有落差、稅務成本，以及使用者自身
          的風險承受度與既有部位，使用前務必自行覆核。
-      3. 完全複用 ScannerEngine.scan() 已經算好的欄位（AI Score、年化
+      3. 完全複用 ScannerEngine.scan() 已經算好的欄位（趨勢狀態分數、年化
          波動率、產業），不需要任何新的外部資料源、不增加額外對外請求。
       4. 產業集中度上限用簡單的「等比例縮放 + 缺口重分配」近似解法
          （見 _apply_industry_cap 說明），不是精確的凸最佳化解，多數
@@ -87,13 +87,13 @@ class PortfolioEngine:
         """
         參數：
             result_df               ScannerEngine.scan() 的回傳結果（需含
-                                     代碼/標的/產業/AI Score/收盤價欄位；
+                                     代碼/標的/產業/趨勢狀態分數/收盤價欄位；
                                      「年化波動率」若存在會用來做反波動度
                                      加權，缺失則該股退化為等權重；「流動性」
                                      若存在會用來排除極低流動性標的，見
                                      exclude_illiquid 說明）
             top_n                   最多選幾檔進投資組合
-            min_ai_score            候選門檻：AI Score 需達到此分數才會被
+            min_ai_score            候選門檻：趨勢狀態分數 需達到此分數才會被
                                      考慮進投資組合
             max_industry_weight_pct 單一產業的權重上限（%），避免整個組合
                                      過度集中在單一族群
@@ -119,7 +119,7 @@ class PortfolioEngine:
         回傳：
             {
                 'status': 'ok' / 'empty',
-                'weights_table': DataFrame（代碼/標的/產業/AI Score/年化波動率/
+                'weights_table': DataFrame（代碼/標的/產業/趨勢狀態分數/年化波動率/
                                   建議權重%/建議金額/建議張數/剩餘零股金額）,
                 'industry_breakdown': DataFrame（產業別合計權重%，用來檢查
                                   是否真的有壓在集中度上限內）,
@@ -141,19 +141,19 @@ class PortfolioEngine:
         if result_df is None or result_df.empty:
             return empty_result
 
-        required_cols = {"代碼", "標的", "產業", "AI Score", "收盤價"}
+        required_cols = {"代碼", "標的", "產業", "趨勢狀態分數", "收盤價"}
         missing = required_cols - set(result_df.columns)
         if missing:
             empty_result["note"] = f"⚠️ 缺少必要欄位：{', '.join(missing)}，請確認傳入的是 ScannerEngine.scan() 的回傳結果。"
             return empty_result
 
-        candidates = result_df[result_df["AI Score"] >= min_ai_score].copy()
-        candidates = candidates.sort_values("AI Score", ascending=False).head(top_n).reset_index(drop=True)
+        candidates = result_df[result_df["趨勢狀態分數"] >= min_ai_score].copy()
+        candidates = candidates.sort_values("趨勢狀態分數", ascending=False).head(top_n).reset_index(drop=True)
         if candidates.empty:
             return empty_result
 
         # v2.9.7 新增：排除極低流動性標的（見 exclude_illiquid 參數說明）。
-        # 在 min_ai_score 篩選、取 top_n 之後才做，維持既有的「AI Score
+        # 在 min_ai_score 篩選、取 top_n 之後才做，維持既有的「趨勢狀態分數
         # 優先排序」邏輯不變，只是在最終候選名單裡多一層可交易性檢查；
         # 如果排除後名單變少，不會再往後遞補下一名——維持「這批候選就是
         # 這批」的單純邏輯，避免遞補規則過度複雜。
@@ -207,7 +207,7 @@ class PortfolioEngine:
         candidates["零股剩餘金額"] = (candidates["建議金額"] - candidates["實際配置金額"]).round(0)
 
         show_cols = [c for c in [
-            "代碼", "標的", "產業", "AI Score", "年化波動率", "流動性",
+            "代碼", "標的", "產業", "趨勢狀態分數", "年化波動率", "流動性",
             "建議權重%", "建議金額", "建議張數", "實際配置金額", "零股剩餘金額",
         ] if c in candidates.columns]
         weights_table = candidates[show_cols].sort_values("建議權重%", ascending=False).reset_index(drop=True)

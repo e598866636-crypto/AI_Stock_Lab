@@ -13,7 +13,7 @@ class DecisionEngine:
     🧭 決策共識層 (Decision Consensus Engine)
 
     ⚠️ v2.9.6 新增，範圍界定（請務必先讀）：
-    這是對「AI Score 應該是彙總結果，而不是黑箱單一數字」這個訴求的
+    這是對「趨勢狀態分數 應該是彙總結果，而不是黑箱單一數字」這個訴求的
     **誠實、可落地版本**，不是完整的「多代理 AI 決策系統」。它做的事情
     很單純：把本專案既有引擎（已經算好的市場狀態、CAN SLIM、RS Rating、
     Stage、Breakout 評分、Risk 等級）讀出來，用**寫死的規則**（不是機器
