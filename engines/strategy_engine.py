@@ -187,14 +187,14 @@ class StrategyEngine:
 
         df['entry_signal'] = np.select(
             [cond_entry_clean, cond_entry_degraded],
-            ["🟢 買進訊號：AI Score達標且近期無背離/誘多警報",
-             "🟡 訊號降級：AI Score達標，但近期有背離/誘多警報，建議觀察或減碼分批進場"],
+            ["🟢 買進訊號：趨勢狀態分數達標且近期無背離/誘多警報",
+             "🟡 訊號降級：趨勢狀態分數達標，但近期有背離/誘多警報，建議觀察或減碼分批進場"],
             default="⚪ 無明確買進訊號"
         )
 
         df['exit_signal'] = np.select(
             [cond_exit_weak, cond_exit_defense],
-            ["🔴 賣出/減碼訊號：AI Score過低，多方論點轉弱",
+            ["🔴 賣出/減碼訊號：趨勢狀態分數過低，多方論點轉弱",
              "🟠 風險示警：近期背離/誘多警報，建議嚴設停損或減碼防禦"],
             default="⚪ 無明確賣出訊號"
         )

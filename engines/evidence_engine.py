@@ -6,13 +6,13 @@ class EvidenceEngine:
     """
     🧾 Evidence Engine 證據引擎 + Confidence Engine 信心模型
 
-    把 Judge Agent 的單一 AI Score 拆解成「看得到的證據」：
+    把 Judge Agent 的單一 趨勢狀態分數 拆解成「看得到的證據」：
       1. evidence_list   : 每一筆訊號至少 3 個有星等(★)的證據，含多/空/風險極性
       2. confidence_pct   : 模型對目前判斷的信心程度（多空證據是否一致、強度是否足夠）
       3. data_quality_pct : 計算當下指標所用資料的完整度（避免假訊號建立在缺值資料上）
 
     設計理念對應規劃文件：
-        AI Score 90 / Confidence 84% / 資料品質 95%
+        趨勢狀態分數 90 / Confidence 84% / 資料品質 95%
     """
 
     # 用來檢查資料完整度的核心欄位
@@ -53,7 +53,7 @@ class EvidenceEngine:
         # 多空雙方共識程度：bull_score 與 (100 - bear_score) 越接近，代表兩個 Agent 看法一致 → 信心越高
         agreement = 100 - (bull_score - (100 - bear_score)).abs()
 
-        # AI Score 越極端（接近 0 或 100），代表判斷越果斷 → 信心加分；越接近 50（曖昧不明）→ 信心扣分
+        # 趨勢狀態分數 越極端（接近 0 或 100），代表判斷越果斷 → 信心加分；越接近 50（曖昧不明）→ 信心扣分
         decisiveness = (ai_score - 50).abs() * 2
 
         raw_confidence = (agreement * 0.5) + (decisiveness * 0.3) + (df["data_quality_pct"] * 0.2)

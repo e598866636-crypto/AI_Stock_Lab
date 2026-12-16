@@ -48,9 +48,16 @@ from research.event_inventory import run_inventory, backfill_event_etf_classific
 from research.bagger_lab_ui import render_bagger_lab
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.28", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.29", page_icon="📈")
 
-# v2.9.28：提升自動資料更新的清洗診斷、來源狀態視覺層級，以及同步結果的原始／最終品質區分。
+# v2.9.29 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
+try:
+    from engines.seed_bootstrap import ensure_seed_directory as _ensure_seed
+    _ensure_seed()
+except Exception:
+    pass
+
+# v2.9.29：提升自動資料更新的清洗診斷、來源狀態視覺層級，以及同步結果的原始／最終品質區分。
 st.markdown("""
 <style>
 :root { --tqai-ink:#14243a; --tqai-muted:#64748b; --tqai-accent:#0f9f91; --tqai-line:#dce5ef; }
@@ -120,7 +127,7 @@ html, body, [class*="css"] { font-family: Inter, "Noto Sans TC", "Microsoft Jhen
 </style>
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.28</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.29</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -298,7 +305,7 @@ with st.sidebar:
             "🌍 總經戰情室：抓取美元指數／美元台幣／VIX／黃金／原油／美國十年期公債殖利率／"
             "那斯達克／標普500／費半(SOX)／台灣加權指數，作為判斷大盤環境的背景參考。"
         )
-        st.caption("⚠️ 這裡的訊號是常見經驗法則的方向性參考，不是嚴謹統計檢定，也不會用來計算任何個股的 AI Score。")
+        st.caption("⚠️ 這裡的訊號是常見經驗法則的方向性參考，不是嚴謹統計檢定，也不會用來計算任何個股的 趨勢狀態分數。")
         macro_btn = st.button("🌍 抓取最新總經數據", width="stretch", type="primary")
         run_btn = False
         scan_btn = False
@@ -323,7 +330,7 @@ with st.sidebar:
         st.caption(
             "🔬 事件研究實驗室（Research Lab）：對現有 BreakoutEngine 的箱型突破訊號"
             "做歷史事件盤點（Phase A Event Inventory）——只統計「發生過幾次、分布在哪、"
-            "有量/無量確認各占多少」，不計算報酬率、不做回測，也不會影響 AI Score 或任何"
+            "有量/無量確認各占多少」，不計算報酬率、不做回測，也不會影響 趨勢狀態分數 或任何"
             "既有的個股分析/決策邏輯。"
         )
         st.caption(
@@ -369,7 +376,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.28")
+    st.caption("版本：TQAI Pro Enterprise v2.9.29")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # ==========================================
@@ -444,7 +451,7 @@ if mode == "🚀 百倍股研究室":
 if mode == "🧰 資料修復中心":
     current_report = _data_health or {"status": "unknown", "issues": []}
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.28</div><h1>資料診斷與修復中心</h1>
+      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.29</div><h1>資料診斷與修復中心</h1>
       <p>依照「診斷 → 同步 → 修復 → 驗收」完成資料維護。所有修復都保留來源證據；不確定的價格、ETF 身分與持股變化不會被猜測補值。</p>
       <div class="tqai-hero-steps"><span>1 診斷問題</span><span>2 同步官方來源</span><span>3 修復或隔離</span><span>4 重新驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -763,7 +770,7 @@ if mode == "📡 全台股掃描":
         else:
             st.success(f"✅ 掃描完成，成功 {len(result_df)} 檔，失敗 {len(error_df)} 檔。")
 
-            st.markdown(f"### 🏆 Top {top_n} 排行榜（依 AI Score 排序）")
+            st.markdown(f"### 🏆 Top {top_n} 排行榜（依 趨勢狀態分數 排序）")
             top_df = ScannerEngine.get_top_n(result_df, top_n)
             st.dataframe(top_df, width="stretch", hide_index=True)
 
@@ -799,7 +806,7 @@ if mode == "📡 全台股掃描":
                 with fcol2:
                     st.metric("最終通過候選數", f"{len(gate_result['passed'])} / {len(result_df)}")
             if not gate_result["passed"].empty:
-                gate_show_cols = [c for c in ["排名", "代碼", "標的", "產業", "AI Score", "市場狀態",
+                gate_show_cols = [c for c in ["排名", "代碼", "標的", "產業", "趨勢狀態分數", "市場狀態",
                                                "流動性", "CANSLIM評分", "RS Rating", "飆股等級"]
                                    if c in gate_result["passed"].columns]
                 st.dataframe(gate_result["passed"][gate_show_cols], width="stretch", hide_index=True)
@@ -820,7 +827,7 @@ if mode == "📡 全台股掃描":
                 # 版本相容性保護：只顯示目前 result_df 實際存在的欄位，避免
                 # scanner_engine.py 版本沒對齊（例如缺少新版才有的短線/波段/
                 # 長線/未來走向欄位）時整頁直接 KeyError 崩潰。
-                preferred_cols = ["排名", "標的", "市場別", "收盤價", "飆股評分", "飆股等級", "AI Score",
+                preferred_cols = ["排名", "標的", "市場別", "收盤價", "飆股評分", "飆股等級", "趨勢狀態分數",
                                   "買進訊號", "誘盤警報", "操作建議", "短線建議", "波段建議", "長線建議", "未來走向"]
                 show_cols = [c for c in preferred_cols if c in a_grade_df.columns]
                 missing_cols = [c for c in preferred_cols if c not in a_grade_df.columns]
@@ -831,12 +838,12 @@ if mode == "📡 全台股掃描":
 
             st.markdown("---")
             st.markdown("### 🛡️ 誘盤警報雷達 (Fake-Signal / Trap Radar)")
-            st.caption("彙整近期觸發 MACD 背離或假突破/假跌破（誘多/誘空）警報的標的，依 AI Score 排序。")
+            st.caption("彙整近期觸發 MACD 背離或假突破/假跌破（誘多/誘空）警報的標的，依 趨勢狀態分數 排序。")
             trap_df = ScannerEngine.get_trap_alerts(result_df)
             if trap_df.empty:
                 st.caption("✅ 掃描名單中目前無標的觸發背離或假突破/假跌破警報。")
             else:
-                preferred_cols_trap = ["排名", "標的", "市場別", "收盤價", "AI Score", "飆股評分",
+                preferred_cols_trap = ["排名", "標的", "市場別", "收盤價", "趨勢狀態分數", "飆股評分",
                                        "誘盤警報", "賣出訊號", "操作建議", "短線建議", "波段建議", "未來走向"]
                 show_cols_trap = [c for c in preferred_cols_trap if c in trap_df.columns]
                 missing_cols_trap = [c for c in preferred_cols_trap if c not in trap_df.columns]
@@ -895,7 +902,7 @@ if mode == "📡 全台股掃描":
                 st.caption("目前掃描名單中沒有符合 B 級以上門檻的標的（快速模式下基本面/財務面為中性分數，門檻天生較難達到）。")
             else:
                 preferred_cols_ac = ["排名", "標的", "市場別", "收盤價", "選股評級", "選股評分",
-                                     "市場面評分", "基本面評分", "技術面評分", "籌碼面評分", "財務面評分", "AI Score", "飆股等級"]
+                                     "市場面評分", "基本面評分", "技術面評分", "籌碼面評分", "財務面評分", "趨勢狀態分數", "飆股等級"]
                 show_cols_ac = [c for c in preferred_cols_ac if c in academy_top_df.columns]
                 st.dataframe(academy_top_df[show_cols_ac], width="stretch", hide_index=True)
 
@@ -904,13 +911,13 @@ if mode == "📡 全台股掃描":
                 st.caption(f"📊 本次掃描名單維度分析：最弱維度為「{dim_weakest['最弱維度']}」(平均 {dim_weakest['最弱維度平均分']} 分)，最強維度為「{dim_weakest['最強維度']}」(平均 {dim_weakest['最強維度平均分']} 分)。")
 
             st.markdown("---")
-            st.markdown("### ⚡ 三信號共識 (AI Score + 飆股評分 + 選股評級 三者皆看好)")
+            st.markdown("### ⚡ 三信號共識 (趨勢狀態分數 + 飆股評分 + 選股評級 三者皆看好)")
             st.caption("三套評分系統分別回答短期/動能/中長期三個不同時間尺度的問題，三者同時共識代表短中長期角度一致，非保證獲利。")
             consensus_df = ScannerEngine.get_multi_signal_consensus(result_df)
             if consensus_df.empty:
                 st.caption("目前掃描名單中沒有三個信號同時共識看好的標的。")
             else:
-                preferred_cols_cs = ["排名", "標的", "市場別", "收盤價", "AI Score", "飆股評分", "選股評分", "共識強度", "選股評級", "飆股等級"]
+                preferred_cols_cs = ["排名", "標的", "市場別", "收盤價", "趨勢狀態分數", "飆股評分", "選股評分", "共識強度", "選股評級", "飆股等級"]
                 show_cols_cs = [c for c in preferred_cols_cs if c in consensus_df.columns]
                 st.dataframe(consensus_df[show_cols_cs], width="stretch", hide_index=True)
 
@@ -924,7 +931,7 @@ if mode == "📡 全台股掃描":
             with pf_col1:
                 pf_top_n = st.number_input("最多持股檔數", min_value=2, max_value=30, value=10, key="pf_top_n")
             with pf_col2:
-                pf_min_score = st.number_input("AI Score 門檻", min_value=0, max_value=100, value=70, key="pf_min_score")
+                pf_min_score = st.number_input("趨勢狀態分數 門檻", min_value=0, max_value=100, value=70, key="pf_min_score")
             with pf_col3:
                 pf_industry_cap = st.number_input("單一產業權重上限(%)", min_value=10, max_value=100, value=30, key="pf_industry_cap")
             with pf_col4:
@@ -1324,7 +1331,7 @@ if mode == "📰 自選股新聞中心":
 # ⚠️ 這裡只負責觸發 research/event_inventory.py 的 Phase A 事件盤點、並把
 # 結果用 Streamlit 呈現出來——統計邏輯、Stop Rule 門檻、Registry 一致性
 # 驗證全部都在 research/ 模組裡，這裡不重複實作，也不修改任何既有的
-# AI Score / Decision Engine 邏輯，兩邊完全獨立（見上傳的 research/ 說明）。
+# 趨勢狀態分數 / Decision Engine 邏輯，兩邊完全獨立（見上傳的 research/ 說明）。
 if mode == "🔬 事件研究實驗室":
     if research_btn:
         universe_scope = "full" if ei_universe_label.startswith("全市場") else "watchlist"
@@ -1587,7 +1594,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
             report = {
                 'total_return': 0.0, 'win_rate': 0.0, 'max_drawdown': 0.0,
                 'total_fees_paid': 0.0,
-                'exit_breakdown': {'停損出場': 0, '停利出場': 0, 'AI Score轉弱出場': 0},
+                'exit_breakdown': {'停損出場': 0, '停利出場': 0, '趨勢狀態分數轉弱出場': 0},
                 'note': "⚠️ 排除盤中即時估計值後，可用歷史資料不足，暫不執行回測。",
             }
 
@@ -1829,7 +1836,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
         
         r1.metric("即時收盤價", f"{latest_close:.2f}")
         r2.metric("🌍 市場狀態 (Market Regime)", f"{latest['market_regime']}")
-        r3.metric("🤖 綜合 AI 評分 (AI Score)", f"{latest['ai_score']:.1f} / 100")
+        r3.metric("🤖 綜合 AI 評分 (趨勢狀態分數)", f"{latest['ai_score']:.1f} / 100")
         r4.metric("🛡️ 決策信心 (Confidence)", f"{latest['confidence']}")
         
         st.info(f"**⚖️ 主審裁決 (Judge Action Guide)：** {latest['action_guide']}")
@@ -1837,7 +1844,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
         sig_col1, sig_col2 = st.columns(2)
         sig_col1.markdown(f"**🎯 買進訊號：** {latest.get('entry_signal', 'N/A')}")
         sig_col2.markdown(f"**🚪 賣出訊號：** {latest.get('exit_signal', 'N/A')}")
-        st.caption("ℹ️ 買賣訊號已納入近期背離/誘多假突破防禦訊號（見下方風險中心與誘盤警報），與 AI Score 為互補資訊，仍請自行評估風險。")
+        st.caption("ℹ️ 買賣訊號已納入近期背離/誘多假突破防禦訊號（見下方風險中心與誘盤警報），與 趨勢狀態分數 為互補資訊，仍請自行評估風險。")
 
         if bool(latest.get('trap_alert', False)):
             trap_msg = latest.get('trap_note', '') or latest.get('divergence_note', '') or "近期偵測到背離或假突破/假跌破警報。"
@@ -1849,7 +1856,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
         st.markdown("### 🧾 證據與信心模型 (Evidence & Confidence Engine)")
         
         e1, e2, e3 = st.columns([1, 1, 2])
-        e1.metric("🤖 AI Score", f"{latest['ai_score']:.1f}")
+        e1.metric("🤖 趨勢狀態分數", f"{latest['ai_score']:.1f}")
         e2.metric("📊 資料品質 (Data Quality)", f"{latest['data_quality_pct']:.0f}%")
         e3.metric("🧠 信心程度 (Confidence)", f"{latest['confidence_pct']:.0f}%  ·  {latest['confidence_label']}")
         
@@ -2147,7 +2154,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
             for tip in academy_report.get("關鍵提示", []):
                 st.markdown(f"- {tip}")
 
-            st.caption("⚠️ 選股大師評級是「中長期體質」視角，跟上方 AI Score（短期波段）、飆股評分（動能結構）是三套獨立、互不加權混合的評分系統，刻意分開呈現，避免同一組事實被重複計分。三者請並參，不應只依賴其中一項下單。")
+            st.caption("⚠️ 選股大師評級是「中長期體質」視角，跟上方 趨勢狀態分數（短期波段）、飆股評分（動能結構）是三套獨立、互不加權混合的評分系統，刻意分開呈現，避免同一組事實被重複計分。三者請並參，不應只依賴其中一項下單。")
         else:
             st.caption("⚠️ 選股大師評分計算失敗，請確認 stock_academy_engine.py 是否已正確放入 engines 資料夾。")
 
@@ -2535,7 +2542,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
         else:
             st.caption("⚠️ 尚無足夠資料生成飆股評分明細。")
 
-        st.caption("⚠️ 飆股評分與 AI Score 是兩套獨立邏輯，刻意不互相加權平均：AI Score 回答『值不值得操作』，飆股評分回答『技術結構像不像飆股』，請兩者並參，不應單獨依賴其中一項下單。")
+        st.caption("⚠️ 飆股評分與 趨勢狀態分數 是兩套獨立邏輯，刻意不互相加權平均：趨勢狀態分數 回答『值不值得操作』，飆股評分回答『技術結構像不像飆股』，請兩者並參，不應單獨依賴其中一項下單。")
 
         st.markdown("---")
         
@@ -2579,7 +2586,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
                 st.caption(
                     f"出場原因分布 — 停損: {breakdown.get('停損出場', 0)} 次 / "
                     f"停利: {breakdown.get('停利出場', 0)} 次 / "
-                    f"AI Score轉弱: {breakdown.get('AI Score轉弱出場', 0)} 次"
+                    f"趨勢狀態分數轉弱: {breakdown.get('趨勢狀態分數轉弱出場', 0)} 次"
                 )
             # v2.9.7 新增：流動性/參與率真實性檢查（見 backtest_engine.py 說明）
             liq_check = report.get('liquidity_realism')
@@ -2930,7 +2937,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
 
 if mode == "🤖 自動資料更新":
     st.markdown("""<section class='tqai-page-hero'>
-      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.28</div>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.29</div>
       <h1>自動資料更新</h1>
       <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
       <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>

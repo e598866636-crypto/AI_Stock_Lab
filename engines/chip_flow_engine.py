@@ -37,7 +37,7 @@ COMPUTE_CHIP_SCORE 用的權重（外資連買+25、投信連買+35...）是主�
 這個限制後，仍選擇要現在就要，而不是等驗證。為了不讓這個限制被忽略：
   1. 回傳值裡永遠帶 "is_validated": False 與完整的權重明細，不只給
      一個總分數字，讓呼叫端有能力自行決定要不要信任、要不要重新加權。
-  2. 不直接混入 decision_engine.py 既有的 AI Score 投票邏輯（那裡的
+  2. 不直接混入 decision_engine.py 既有的 趨勢狀態分數 投票邏輯（那裡的
      設計刻意避免加權合成單一分數）。這裡是用跟 news_report 的
      event_confidence 相同的模式接進 build_consensus()：當作一則
      「有明確標示未驗證」的額外註記，不改變任何投票權重。
