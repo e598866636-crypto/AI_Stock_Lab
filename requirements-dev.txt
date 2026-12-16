@@ -5,3 +5,4 @@
 #
 pyarrow      # tests/golden 用 parquet 存放凍結的原始 OHLCV
 pyyaml       # tests/golden/tolerance.yaml 的讀取
+pytest>=8,<10   # 單元測試（CI 使用）

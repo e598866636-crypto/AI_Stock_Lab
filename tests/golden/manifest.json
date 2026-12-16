@@ -1,0 +1,32 @@
+{
+  "golden_created_utc": "2026-12-16T14:56:51.447025+00:00",
+  "symbols": [
+    "0050",
+    "1515",
+    "2317",
+    "2330",
+    "2382",
+    "2454",
+    "6901"
+  ],
+  "environment": {
+    "python": "3.12.3",
+    "pandas": "3.1.2",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1"
+  },
+  "engine_file_hashes": {
+    "engines/indicator_engine.py": "6ef1b9618404d57788381c87d9c9082bd508023c693a710e184a422472e28daf",
+    "engines/structure_engine.py": "a8147028e549028874d24030349209772881bc6d6cc73f9a10c4b4c5dfecf833",
+    "engines/pattern_engine.py": "39abc09421f810433a4a4f215f4706b458005adce161213c027206a00dcba0da",
+    "engines/stage_engine.py": "958db66c0ca3606ca876c64a8961b2a10b9e9ce7d6d3de192e87a8288d1aeb7d",
+    "engines/risk_engine.py": "e2abc8885cfb9e4f6b8b1c059cfc7e0e6ea3388486df69b40f425bb677061dcd",
+    "engines/divergence_engine.py": "8f26aef1f22b5d54381ed489a9d7682705073c019b855ce5395c40dc5b805319",
+    "engines/strategy_engine.py": "1575f41821c2175e7755664ef303d6f1986de62dc6bafa5468b358aafa57a0b8",
+    "engines/momentum_engine.py": "904a12ba4eb592e89aca706f864c970999a002ea48c11dfceda064d1f1dd0c6f",
+    "engines/evidence_engine.py": "c454b7731e72b9c70299a7aedfd92306842262995e7e2f005b0cbe4df6ebeac4",
+    "engines/feature_provider.py": "8dc9bc7c5945a8d6c0c0b3047d46fc5884219f80a339e42dcf35bc3ef0320677",
+    "tests/golden/pipeline.py": "b92ce6c2e1c20e52603c876ae9bd08b390bd7fb48d6e06fae7ac201789445c4b"
+  },
+  "note": "engine_file_hashes 是凍結當下每個檔案的 SHA256。之後跑 run_golden.py 前，可以重新算一次 hash 比對，任何差異都代表這份 Golden 基準已經不是對應目前程式碼版本，PASS 的意義要打折扣（應該重新凍結而不是照樣信任舊基準）。environment 記錄了凍結當下的 Python/pandas/numpy/scipy 版本——如果之後這些套件升版，rolling()/ewm()/quantile() 等實作可能有浮點層級的差異，run_golden.py 若 FAIL 但 engine_file_hashes 完全沒變，先檢查是不是這裡的版本不一致，而不是急著懷疑 Engine 邏輯。"
+}

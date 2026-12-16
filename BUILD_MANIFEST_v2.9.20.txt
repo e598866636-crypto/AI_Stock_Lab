@@ -1,0 +1,22 @@
+TQAI Pro Enterprise v2.9.20 — precision and UI quality release
+Primary deliverable: 15_TQAI_v2.9.20_完整替換版.zip
+
+Scope:
+- Full application source, engines, research tools, SQLite database, tests, requirements, UI theme, Windows launch and scheduler utilities.
+- Source data freshness / per-ticker coverage checks.
+- OHLCV validation and distinct counts for malformed dates, missing numerics, invalid geometry, future bars, duplicates, and incomplete current-day bars.
+- Batch response anomaly counts separated from final accepted data quality; per-symbol fallback recovery is auditable.
+- Date-regression protection for equity prices and Taiwan benchmark index.
+- Timezone-aware health checks normalized to Asia/Taipei.
+- Enhanced automatic data update UI and source-status KPI cards.
+
+Validation performed in build environment:
+- pytest: 173 passed (re-run after archive extraction before release)
+- Python compileall: pass (re-run after archive extraction before release)
+- Streamlit browser click test: not performed (Streamlit unavailable in build environment)
+- Live external source sync: not performed in build environment
+
+Important:
+- Yahoo Finance/yfinance adjusted OHLC is suitable for a consistent research series, not raw exchange execution prices.
+- `repair=True` is best-effort only and does not certify the data.
+- Latest source date, last retrieval time, and market-day availability are distinct facts.
