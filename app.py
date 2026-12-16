@@ -48,16 +48,16 @@ from research.event_inventory import run_inventory, backfill_event_etf_classific
 from research.bagger_lab_ui import render_bagger_lab
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.32", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.33", page_icon="📈")
 
-# v2.9.32 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
+# v2.9.33 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
     from engines.seed_bootstrap import ensure_seed_directory as _ensure_seed
     _ensure_seed()
 except Exception:
     pass
 
-# v2.9.32：提升自動資料更新的清洗診斷、來源狀態視覺層級，以及同步結果的原始／最終品質區分。
+# v2.9.33：提升自動資料更新的清洗診斷、來源狀態視覺層級，以及同步結果的原始／最終品質區分。
 st.markdown("""
 <style>
 :root { --tqai-ink:#14243a; --tqai-muted:#64748b; --tqai-accent:#0f9f91; --tqai-line:#dce5ef; }
@@ -129,7 +129,7 @@ html, body, [class*="css"] { font-family: Inter, "Noto Sans TC", "Microsoft Jhen
 .stMultiSelect [data-baseweb="tag"] { background:#0f766e; }
 @media (max-width: 720px) { [data-testid="stSidebar"] { min-width:240px; } .tqai-version-pill { display:none; } .block-container { padding: .8rem .8rem 2rem; } .tqai-global-header { padding:12px 14px; } .tqai-page-hero { padding:19px; } .tqai-page-hero h1 { font-size:1.55rem; } }
 
-/* v2.9.32 全版面美化：深色專業終端風 */
+/* v2.9.33 全版面美化：深色專業終端風 */
 [data-testid="stAppViewContainer"] { background: radial-gradient(1200px 600px at 80% -10%, #16324a 0%, #0b1220 55%) !important; color:#e6eef7; }
 [data-testid="stHeader"] { background: rgba(11,18,32,.85) !important; backdrop-filter: blur(8px); }
 [data-testid="stSidebar"] { background: linear-gradient(180deg,#0e1a2c,#0b1220) !important; border-right:1px solid #1e344d !important; }
@@ -154,7 +154,7 @@ hr { border-color:#213a57 !important; }
 </style>
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.32</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.33</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -185,6 +185,29 @@ try:
 except Exception as _health_exc:
     # 健康檢查不可讓主介面起不來，但要明確揭露無法檢查的狀態。
     st.warning(f"資料品質檢查暫時無法完成：{type(_health_exc).__name__}: {_health_exc}")
+
+# v2.9.33 頂部市場條：一眼看指數與權值股（本機快取，不發網路請求）
+try:
+    import sqlite3 as _sq
+    _conn = _sq.connect("data/tqai.db")
+    _strip = []
+    for _sym, _label in [("^TWII", "加權指數"), ("2330", "台積電"), ("0050", "元大台灣50"), ("2317", "鴻海"), ("2454", "聯發科")]:
+        _rows = _conn.execute(
+            "SELECT date, close FROM stock_prices WHERE ticker=? ORDER BY date DESC LIMIT 2",
+            (_sym,)).fetchall()
+        if _rows:
+            _chg = ((_rows[0][1] / _rows[1][1] - 1) * 100) if len(_rows) > 1 and _rows[1][1] else 0.0
+            _arrow = "▲" if _chg > 0 else ("▼" if _chg < 0 else "—")
+            _color = "#f87171" if _chg > 0 else ("#4ade80" if _chg < 0 else "#94a3b8")
+            _strip.append(f'<span style="margin-right:18px">{_label} <b>{_rows[0][1]:,.2f}</b> '
+                          f'<span style="color:{_color}">{_arrow} {_chg:+.2f}%</span></span>')
+    _conn.close()
+    if _strip:
+        st.markdown('<div style="padding:10px 16px;border:1px solid #213a57;border-radius:12px;'
+                    'background:#0f1c30;margin-bottom:14px;font-size:.92rem">'
+                    + "".join(_strip) + "</div>", unsafe_allow_html=True)
+except Exception:
+    pass
 
 def _set_ticker_scoped_state(key: str, ticker: str, value):
     """
@@ -237,8 +260,14 @@ with st.sidebar:
     st.markdown("---")
     
     if mode == "🔍 個股深度分析":
+        _quick = st.columns(4)
+        for _i, (_code, _nm) in enumerate([("2330", "台積電"), ("2317", "鴻海"),
+                                           ("2454", "聯發科"), ("0050", "台灣50")]):
+            if _quick[_i].button(_nm, key=f"quick_{_code}"):
+                st.session_state["stock_search_input"] = _code
         search_input = st.text_input(
-            "輸入股票代碼或中文名稱 (例: 2330 或 台積電)", value="2330"
+            "輸入股票代碼或中文名稱 (例: 2330 或 台積電)", value="2330",
+            key="stock_search_input"
         )
 
         # ⚠️ 新增：中文名稱搜尋解析（見上方 _resolve_stock_search 說明）。
@@ -405,7 +434,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.32")
+    st.caption("版本：TQAI Pro Enterprise v2.9.33")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # ==========================================
@@ -480,7 +509,7 @@ if mode == "🚀 百倍股研究室":
 if mode == "🧰 資料修復中心":
     current_report = _data_health or {"status": "unknown", "issues": []}
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.32</div><h1>資料診斷與修復中心</h1>
+      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.33</div><h1>資料診斷與修復中心</h1>
       <p>依照「診斷 → 同步 → 修復 → 驗收」完成資料維護。所有修復都保留來源證據；不確定的價格、ETF 身分與持股變化不會被猜測補值。</p>
       <div class="tqai-hero-steps"><span>1 診斷問題</span><span>2 同步官方來源</span><span>3 修復或隔離</span><span>4 重新驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -2982,7 +3011,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
 
 if mode == "🤖 自動資料更新":
     st.markdown("""<section class='tqai-page-hero'>
-      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.32</div>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.33</div>
       <h1>自動資料更新</h1>
       <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
       <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>
