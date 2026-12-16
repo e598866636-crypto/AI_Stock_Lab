@@ -219,7 +219,8 @@ def backfill_event_etf_classification(events_csv_path: str = None, summary_json_
 
     path = events_csv_path or EVENTS_CSV
     if not os.path.exists(path):
-        raise FileNotFoundError(f"找不到事件 CSV：{path}")
+        # 雲端/新環境尚無事件研究產出屬正常狀態，略過而非錯誤（v2.9.27）。
+        return {"status": "skipped", "reason": f"尚無事件 CSV：{path}"}
     df = pd.read_csv(path, encoding="utf-8-sig", dtype={"ticker": str})
     if not {"ticker", "event_date"}.issubset(df.columns):
         raise ValueError("事件 CSV 缺少 ticker/event_date 欄位")

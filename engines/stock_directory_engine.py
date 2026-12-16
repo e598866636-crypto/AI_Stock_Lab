@@ -143,7 +143,16 @@ class StockDirectoryEngine:
             type_col = next((c for c, n in col_pairs if "證券種類" in str(c) or "typesecurity" in n or "securitytype" in n), None)
             if combined_col is None and not (code_col is not None and name_col is not None):
                 continue
+            section = ""
             for _, row in frame.iterrows():
+                # ISIN 頁面以區段標題列分隔股票/ETF/權證/債券等（v2.9.27）：
+                # 未依區段過濾會把數萬筆權證寫進名錄（雲端實測 57,947 筆）。
+                raw_cell = str(row.get(combined_col, "") if combined_col is not None else "").strip()
+                if raw_cell and not cls._COMBINED_RE.match(raw_cell) and len(raw_cell) <= 20:
+                    section = raw_cell
+                    continue
+                if section and not any(k in section for k in ("股票", "ETF", "受益證券", "存託憑證")):
+                    continue
                 if combined_col is not None:
                     code, name = cls._parse_code_name_cell(row.get(combined_col))
                 else:
@@ -165,12 +174,19 @@ class StockDirectoryEngine:
                 if type_text and any(word in type_text for word in ("warrant", "權證", "bond", "債券", "債", "存託憑證")):
                     continue
                 heuristic = cls._is_etf_heuristic(code, name, industry)
+                # 區段本身就是官方分類證據：ETF 區段=True、股票區段=False。
+                if "ETF" in section.upper() or "受益證券" in section:
+                    sec_is_etf, sec_status, sec_source = True, "official", "TWSE ISIN section"
+                elif "股票" in section:
+                    sec_is_etf, sec_status, sec_source = False, "official", "TWSE ISIN section"
+                else:
+                    sec_is_etf, sec_status, sec_source = None, "unknown", None
                 records.append({
                     "code": code, "name": name, "market": market,
-                    "industry": industry, "is_etf": None,
+                    "industry": industry, "is_etf": sec_is_etf,
                     "yf_suffix": cls.SUFFIX_MAP[market],
-                    "etf_classification_status": "unknown",
-                    "etf_source": None, "etf_heuristic": bool(heuristic),
+                    "etf_classification_status": sec_status,
+                    "etf_source": sec_source, "etf_heuristic": bool(heuristic),
                 })
         df = pd.DataFrame(records)
         if df.empty:
@@ -296,7 +312,7 @@ class StockDirectoryEngine:
                     combined.at[idx, "is_etf"] = bool(typed["is_etf"])
                     combined.at[idx, "etf_classification_status"] = "official"
                     combined.at[idx, "etf_source"] = typed.get("source")
-                else:
+                elif str(row.get("etf_classification_status", "")).lower() != "official":
                     combined.at[idx, "is_etf"] = None
                     combined.at[idx, "etf_classification_status"] = "unknown"
                     combined.at[idx, "etf_source"] = None
