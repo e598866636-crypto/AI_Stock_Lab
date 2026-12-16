@@ -1,4 +1,7 @@
 import streamlit as st
+import json
+import os
+from html import escape as html_escape
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as fgo
@@ -33,29 +36,115 @@ from engines.rs_rating_engine import RSRatingEngine
 from engines.canslim_engine import CanslimEngine
 from engines.stage_engine import StageEngine
 from engines.decision_engine import DecisionEngine
+from engines.decision_audit_engine import DecisionAuditEngine
 from engines.news_engine import NewsEngine
 from engines.data_quality_engine import DataQualityEngine
-from research.event_inventory import run_inventory
+from engines.data_maintenance_engine import DataMaintenanceEngine
+from engines.auto_data_sync_engine import AutoDataSyncEngine
+from research.event_inventory import run_inventory, backfill_event_etf_classification
+from research.bagger_lab_ui import render_bagger_lab
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.13", page_icon="🏦")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.20", page_icon="📈")
+
+# v2.9.20：提升自動資料更新的清洗診斷、來源狀態視覺層級，以及同步結果的原始／最終品質區分。
+st.markdown("""
+<style>
+:root { --tqai-ink:#14243a; --tqai-muted:#64748b; --tqai-accent:#0f9f91; --tqai-line:#dce5ef; }
+html, body, [class*="css"] { font-family: Inter, "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+[data-testid="stAppViewContainer"] { background: linear-gradient(180deg, #f7f9fc 0%, #f3f6fb 100%); }
+[data-testid="stHeader"] { background: rgba(247,249,252,.86); }
+.block-container { max-width: 1600px; padding-top: 1.35rem; padding-bottom: 3rem; }
+[data-testid="stSidebar"] { background: #eef3f8; border-right: 1px solid #d9e3ee; }
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p { color: #42536b; }
+[data-testid="stMetric"] { background:#ffffff; border:1px solid var(--tqai-line); border-radius:14px; padding:14px 16px; box-shadow:0 3px 12px rgba(20,36,58,.035); }
+[data-testid="stMetricLabel"] { color:#64748b; font-weight:600; }
+[data-testid="stMetricValue"] { color:var(--tqai-ink); font-weight:750; }
+[data-testid="stExpander"] { background:#ffffff; border:1px solid var(--tqai-line); border-radius:12px; overflow:hidden; }
+[data-testid="stTabs"] button { font-weight:650; }
+.stButton > button, .stDownloadButton > button, [data-testid="stFormSubmitButton"] button { border-radius:10px; min-height:2.65rem; font-weight:650; border:1px solid #d4dfeb; transition:all .15s ease; }
+.stButton > button[kind="primary"], [data-testid="stFormSubmitButton"] button[kind="primary"] { background:linear-gradient(135deg,#0f766e,#0f9f91); border-color:#0f766e; color:white; box-shadow:0 4px 10px rgba(15,118,110,.15); }
+.stButton > button:hover, .stDownloadButton > button:hover { border-color:#0f9f91; transform:translateY(-1px); }
+[data-testid="stTextInput"] input, [data-testid="stNumberInput"] input, [data-testid="stSelectbox"] > div, [data-testid="stTextArea"] textarea { border-radius:9px; }
+[data-testid="stDataFrame"], [data-testid="stTable"] { border:1px solid var(--tqai-line); border-radius:12px; overflow:hidden; background:#fff; }
+[data-testid="stAlert"] { border-radius:12px; }
+[data-testid="stTabs"] [role="tab"] { border-radius:9px 9px 0 0; padding:9px 13px; }
+.stButton > button:focus-visible, .stDownloadButton > button:focus-visible, input:focus-visible, textarea:focus-visible { outline:3px solid rgba(15,159,145,.35); outline-offset:2px; }
+.stButton > button:disabled { opacity:.52; cursor:not-allowed; transform:none; }
+.tqai-section-kicker { color:#0f766e; font-size:.76rem; text-transform:uppercase; font-weight:800; letter-spacing:.12em; }
+.tqai-action-card { height:100%; padding:15px 16px; border-radius:14px; background:#fff; border:1px solid var(--tqai-line); }
+.tqai-action-card p { color:var(--tqai-muted); font-size:.86rem; line-height:1.55; margin-bottom:0; }
+.tqai-step-note { padding:12px 14px; background:#f8fafc; border:1px solid #dce5ef; border-left:4px solid #0f9f91; border-radius:10px; color:#334155; }
+.tqai-global-header { display:flex; align-items:center; justify-content:space-between; gap:1rem; padding:14px 20px; margin:0 0 18px 0; color:white; border-radius:16px; background:linear-gradient(110deg,#14243a 0%,#203b5c 60%,#0f766e 100%); box-shadow:0 8px 24px rgba(20,36,58,.12); }
+.tqai-global-brand { font-size:1.06rem; font-weight:800; letter-spacing:.02em; }
+.tqai-global-sub { margin-top:3px; color:#d8e5f3; font-size:.78rem; }
+.tqai-version-pill { flex:0 0 auto; border:1px solid rgba(255,255,255,.26); color:#e5fff9; padding:6px 10px; border-radius:999px; font-size:.78rem; font-weight:700; background:rgba(255,255,255,.08); }
+.tqai-page-hero { padding:25px 27px 23px; margin-bottom:18px; border-radius:18px; background:linear-gradient(115deg,#13243b 0%,#24466a 67%,#0f766e 100%); color:white; box-shadow:0 9px 24px rgba(20,36,58,.12); }
+.tqai-page-hero h1 { color:white; margin:.2rem 0 .55rem; font-size:2rem; letter-spacing:.01em; }
+.tqai-page-hero p { color:#dce8f5; max-width:900px; line-height:1.65; margin-bottom:.8rem; }
+.tqai-eyebrow { color:#8ce3d7; font-size:.75rem; font-weight:800; letter-spacing:.14em; }
+.tqai-hero-steps { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+.tqai-hero-steps span { background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.18); color:#eaf6ff; padding:5px 10px; border-radius:999px; font-size:.78rem; }
+.tqai-home-card { height:100%; background:#fff; border:1px solid #dce5ef; border-radius:15px; padding:18px 18px 15px; box-shadow:0 4px 14px rgba(20,36,58,.035); }
+.tqai-home-card h3 { margin:0 0 8px; color:#14243a; font-size:1.05rem; }
+.tqai-home-card p { margin:0; color:#64748b; line-height:1.55; font-size:.9rem; }
+.tqai-small-note { color:#64748b; font-size:.82rem; }
+.tqai-source-card { min-height:190px; height:100%; padding:17px 17px 15px; margin-bottom:10px; position:relative; overflow:hidden; background:rgba(255,255,255,.98); border:1px solid #dce5ef; border-radius:15px; box-shadow:0 4px 15px rgba(20,36,58,.035); transition:transform .16s ease, box-shadow .16s ease; }
+.tqai-source-card:before { content:""; position:absolute; left:0; right:0; top:0; height:3px; background:linear-gradient(90deg,#0f766e,#45c7b2,#93c5fd); }
+.tqai-source-card:hover { transform:translateY(-2px); box-shadow:0 8px 22px rgba(20,36,58,.075); }
+.tqai-source-head { display:flex; align-items:flex-start; justify-content:space-between; gap:8px; margin-bottom:8px; }
+.tqai-source-name { font-size:.99rem; font-weight:800; color:#14243a; line-height:1.4; }
+.tqai-source-provider { font-size:.76rem; color:#64748b; line-height:1.4; margin-top:4px; }
+.tqai-source-pill { white-space:nowrap; display:inline-block; padding:4px 8px; border-radius:999px; font-weight:800; font-size:.72rem; border:1px solid transparent; }
+.tqai-source-pill.fresh { color:#166534; background:#dcfce7; border-color:#bbf7d0; }
+.tqai-source-pill.degraded, .tqai-source-pill.due { color:#92400e; background:#fef3c7; border-color:#fde68a; }
+.tqai-source-pill.stale, .tqai-source-pill.error, .tqai-source-pill.blocked { color:#991b1b; background:#fee2e2; border-color:#fecaca; }
+.tqai-source-pill.unknown, .tqai-source-pill.running { color:#475569; background:#f1f5f9; border-color:#cbd5e1; }
+.tqai-source-meta { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:11px 0; }
+.tqai-source-meta div { padding:8px 9px; background:#f8fafc; border-radius:9px; border:1px solid #edf2f7; }
+.tqai-source-meta small { display:block; font-size:.69rem; color:#64748b; margin-bottom:3px; }
+.tqai-source-meta strong { display:block; font-size:.79rem; color:#1e293b; overflow-wrap:anywhere; }
+.tqai-source-action { font-size:.79rem; color:#475569; line-height:1.5; margin:6px 0 0; }
+.tqai-health-banner { display:block; padding:14px 17px; margin:12px 0 16px; border:1px solid #dce5ef; border-left:5px solid #94a3b8; border-radius:12px; background:#fff; color:#334155; box-shadow:0 3px 12px rgba(20,36,58,.025); line-height:1.6; }
+.tqai-health-banner.critical { border-left-color:#dc2626; background:linear-gradient(90deg,#fff7f7,#fff 45%); }
+.tqai-health-banner.warning { border-left-color:#d97706; background:linear-gradient(90deg,#fffbeb,#fff 45%); }
+.tqai-health-banner.healthy { border-left-color:#059669; background:linear-gradient(90deg,#f0fdf4,#fff 45%); }
+[data-testid="stForm"] { background:rgba(255,255,255,.82); padding:18px 18px 14px; border:1px solid #dce5ef; border-radius:16px; box-shadow:0 4px 15px rgba(20,36,58,.025); }
+[data-testid="stForm"] [data-testid="stMarkdownContainer"] p { color:#475569; }
+.tqai-result-strip { display:flex; flex-wrap:wrap; gap:10px; margin:8px 0 14px; }
+.tqai-result-chip { border:1px solid #dce5ef; background:#fff; border-radius:11px; padding:9px 12px; color:#334155; font-size:.82rem; }
+@media (max-width: 720px) { .block-container { padding: .8rem .8rem 2rem; } .tqai-global-header { padding:12px 14px; } .tqai-page-hero { padding:19px; } .tqai-page-hero h1 { font-size:1.55rem; } }
+</style>
+<div class="tqai-global-header">
+  <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.20</div>
+</div>
+""", unsafe_allow_html=True)
+
+_data_health = {"status": "unknown", "issues": []}
+_data_health_messages = []
 
 # 每次 Streamlit session 載入時先檢查本機資料新鮮度與研究輸出一致性。
 # 此檢查只讀取 SQLite/CSV/JSON，不會發送網路請求，也不會自動改寫資料。
 try:
     _data_health = DataQualityEngine.inspect()
     _data_health_messages = DataQualityEngine.format_messages(_data_health)
-    if _data_health.get("status") in {"blocked", "stale"}:
+    _health_status_for_banner = str(_data_health.get("status", "unknown")).lower()
+    if _health_status_for_banner in {"blocked", "stale"}:
         st.error(
-            "資料品質警示：目前部分行情資料不可用或已過期。歷史分析仍可開啟，"
-            "但請先確認同步狀態，再把結果用於當前交易。\n\n"
-            + "\n".join(f"• {m}" for m in _data_health_messages)
+            f"資料品質狀態：{_health_status_for_banner.upper()}。部分行情不可用或已過期；歷史分析仍可查看，但近期交易訊號應先停止採用並檢查資料。"
         )
+        if _data_health_messages:
+            with st.expander(f"查看 {len(_data_health_messages)} 項資料品質警示"):
+                for _message in _data_health_messages:
+                    st.markdown(f"- {_message}")
     elif _data_health_messages:
-        st.warning(
-            "資料品質提醒：某些資料源尚未完整，部分分析可能不完整。\n\n"
-            + "\n".join(f"• {m}" for m in _data_health_messages)
-        )
+        st.warning(f"資料品質提醒：共有 {len(_data_health_messages)} 項需要確認，部分分析可能不完整。")
+        with st.expander("查看資料品質詳細原因"):
+            for _message in _data_health_messages:
+                st.markdown(f"- {_message}")
+    elif _health_status_for_banner == "unknown":
+        st.warning("資料品質狀態未知：健康檢查未能提供完整結果。請先到資料修復中心重新診斷。")
 except Exception as _health_exc:
     # 健康檢查不可讓主介面起不來，但要明確揭露無法檢查的狀態。
     st.warning(f"資料品質檢查暫時無法完成：{type(_health_exc).__name__}: {_health_exc}")
@@ -177,10 +266,28 @@ def _get_ticker_scoped_state(key: str, ticker: str):
 
 
 
+def _set_navigation_mode(target: str):
+    st.session_state["navigation_mode"] = target
+
+# 預設旗標讓首頁等純導覽頁也能安全共用下方既有分支。
+run_btn = scan_btn = rank_btn = chip_flow_btn = macro_btn = news_center_btn = research_btn = False
+force_refresh = False
+
 with st.sidebar:
-    st.header("⚙️ TQAI 決策中樞")
-    mode = st.radio("功能選擇", ["🔍 個股深度分析", "📡 全台股掃描", "🏆 全市場排行榜",
-                                 "📊 籌碼戰情室", "🌍 總經戰情室", "📰 自選股新聞中心", "🔬 事件研究實驗室"])
+    st.header("TQAI 決策中樞")
+    st.caption("先確認資料，再做分析；分數不等於機率。")
+    mode_options = ["🏠 操作總覽", "🔍 個股深度分析", "📡 全台股掃描", "🏆 全市場排行榜",
+                    "📊 籌碼戰情室", "🌍 總經戰情室", "📰 自選股新聞中心", "🔬 事件研究實驗室",
+                    "🚀 百倍股研究室", "🧰 資料修復中心", "🤖 自動資料更新"]
+    mode = st.selectbox("選擇工作區", mode_options, key="navigation_mode",
+                        help="可輸入關鍵字快速找到工作區。先由操作總覽查看資料狀態，再進入研究功能。")
+    _sidebar_status = str(_data_health.get("status", "unknown")).upper()
+    if _sidebar_status in {"STALE", "BLOCKED"}:
+        st.warning(f"資料狀態：{_sidebar_status}。建議先進入資料修復中心。")
+    elif _sidebar_status == "DEGRADED":
+        st.info("資料狀態：DEGRADED。部分分析證據不足。")
+    else:
+        st.caption(f"資料狀態：{_sidebar_status}")
     st.markdown("---")
     
     if mode == "🔍 個股深度分析":
@@ -302,7 +409,7 @@ with st.sidebar:
         macro_btn = False
         force_refresh = False
         research_btn = False
-    else:
+    elif mode == "🔬 事件研究實驗室":
         st.caption(
             "🔬 事件研究實驗室（Research Lab）：對現有 BreakoutEngine 的箱型突破訊號"
             "做歷史事件盤點（Phase A Event Inventory）——只統計「發生過幾次、分布在哪、"
@@ -334,6 +441,15 @@ with st.sidebar:
         rank_btn = False
         macro_btn = False
         news_center_btn = False
+    elif mode == "🚀 百倍股研究室":
+        st.caption("以財務事實、估值情境與明確風險假設研究長期成長企業。")
+        st.info("先填已核對的財報數據，再閱讀熊／基準／牛情境；研究分數不是百倍機率。")
+        run_btn = scan_btn = rank_btn = chip_flow_btn = macro_btn = news_center_btn = research_btn = False
+        force_refresh = False
+    elif mode == "🧰 資料修復中心":
+        st.caption("診斷、同步和修復本機資料。外部同步只會在使用者按下按鈕後執行；未知值不會被推測填補。")
+        run_btn = scan_btn = rank_btn = chip_flow_btn = macro_btn = news_center_btn = research_btn = False
+        force_refresh = False
     
     st.markdown("---")
     try:
@@ -343,8 +459,317 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("架構版本: TQAI Pro v2.5 (Bridge)")
-    st.caption("核心引擎: 13-Layer Multi-Agent")
+    st.caption("版本：TQAI Pro Enterprise v2.9.20")
+    st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
+
+# ==========================================
+# 🏠 操作總覽：首次進入即提供清楚的工作流程與捷徑
+# ==========================================
+if mode == "🏠 操作總覽":
+    st.markdown("""<section class="tqai-page-hero">
+      <div class="tqai-eyebrow">WELCOME TO TQAI PRO</div><h1>量化決策工作台</h1>
+      <p>用一致的工作流程完成個股研究、全市場篩選、籌碼觀察與長期成長企業研究。每個分數都需要資料支持，每個交易想法都需要風險與反證。</p>
+      <div class="tqai-hero-steps"><span>1 先檢查資料</span><span>2 研究候選標的</span><span>3 查看反證與風險</span><span>4 保存研究證據</span></div>
+    </section>""", unsafe_allow_html=True)
+    try:
+        _home_db = DatabaseEngine.get_db_stats()
+    except Exception:
+        _home_db = {"cached_tickers": 0, "total_rows": 0}
+    try:
+        _home_status = _data_health.get("status", "unknown")
+        _home_prices = _data_health.get("prices", {}) or {}
+        _home_rows = int(_home_prices.get("rows", 0) or 0)
+        _home_tickers = int(_home_prices.get("tickers", 0) or 0)
+        _home_latest = _home_prices.get("latest_date") or "未知"
+    except Exception:
+        _home_status, _home_rows, _home_tickers, _home_latest = "unknown", 0, 0, "未知"
+    _home_issue_count = len(_data_health.get("issues", []) or [])
+    hm1, hm2, hm3, hm4, hm5 = st.columns(5)
+    hm1.metric("資料品質", str(_home_status).upper())
+    hm2.metric("快取股票", f"{_home_db.get('cached_tickers', 0):,} 檔")
+    hm3.metric("行情筆數", f"{_home_db.get('total_rows', 0):,}")
+    hm4.metric("資料最新日期", str(_home_latest))
+    hm5.metric("待處理項目", f"{_home_issue_count:,}")
+    st.caption("這些是資料狀態指標，不是策略績效。行情日期、名錄覆蓋和研究證據必須分開檢查。")
+    if _home_status in {"blocked", "stale"}:
+        st.error("建議下一步：先修復資料，再做近期交易判斷。舊行情只能用於明確標記日期的歷史研究。")
+        st.button("前往資料修復中心 →", key="home_fix_data_priority", type="primary",
+                  on_click=_set_navigation_mode, args=("🧰 資料修復中心",), use_container_width=True)
+    elif _home_status == "degraded":
+        st.warning("建議下一步：先查看未完成的資料源與研究警示，再決定哪些分析可用。")
+        st.button("查看資料與來源狀態 →", key="home_review_data_priority",
+                  on_click=_set_navigation_mode, args=("🧰 資料修復中心",), use_container_width=True)
+    elif _home_status == "ok":
+        st.success("資料健康檢查未發現目前已知的重大問題；這仍不代表交易訊號已具備獲利優勢。")
+    else:
+        st.warning("目前無法確認資料狀態。請前往資料修復中心重新診斷，暫勿將未驗證資料用於近期交易決策。")
+    st.markdown("### 選擇工作流程")
+    hcols = st.columns(3)
+    home_cards = [
+        ("🔍 個股深度分析", "查看技術、基本面、籌碼、風險及決策依據。", "🔍 個股深度分析"),
+        ("📡 全台股掃描", "用候選清單快速篩選；掃描結果仍需個股複核。", "📡 全台股掃描"),
+        ("🚀 百倍股研究室", "輸入已核對財報數據，檢視長期成長與估值情境。", "🚀 百倍股研究室"),
+        ("🏆 全市場排行榜", "觀察最新可取得的法人交易資料及其限制。", "🏆 全市場排行榜"),
+        ("📊 籌碼戰情室", "檢視連續籌碼變化，注意資料缺漏和訊號未驗證限制。", "📊 籌碼戰情室"),
+        ("🔬 事件研究實驗室", "檢視歷史突破事件及研究資料品質。", "🔬 事件研究實驗室"),
+        ("🧰 資料修復中心", "定位無效行情、同步官方名錄、累積集保持股快照、回填 ETF 證據。", "🧰 資料修復中心"),
+        ("🤖 自動資料更新", "一鍵更新股票日 K、指數、官方名錄與到期集保持股，並保留每次同步紀錄。", "🤖 自動資料更新"),
+    ]
+    for i, (title, body, target) in enumerate(home_cards):
+        with hcols[i % 3]:
+            st.markdown(f'<div class="tqai-home-card"><h3>{title}</h3><p>{body}</p></div>', unsafe_allow_html=True)
+            st.button("開啟工作區 →", key=f"home_nav_{i}", use_container_width=True,
+                      on_click=_set_navigation_mode, args=(target,))
+    st.markdown("### 建議操作順序")
+    st.markdown("""1. **先看資料品質**：行情日期、股票名錄、資料覆蓋與財報期別。
+2. **再研究個股或掃描候選**：初步排名不能直接當成買進結論。
+3. **閱讀風險、反證與估值情境**：包含股數稀釋、流動性、成交成本與模型假設。
+4. **保存決策／研究快照**：每次更新保留當時資料期別，後續才可比較原始假設與結果。""")
+    if _data_health.get("status") in {"blocked", "stale"}:
+        st.warning("目前資料品質尚未達當前交易使用門檻。建議先更新行情與股票名錄，再分析近期機會。")
+
+if mode == "🚀 百倍股研究室":
+    render_bagger_lab(st)
+
+if mode == "🧰 資料修復中心":
+    current_report = _data_health or {"status": "unknown", "issues": []}
+    st.markdown("""<section class="tqai-page-hero">
+      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.20</div><h1>資料診斷與修復中心</h1>
+      <p>依照「診斷 → 同步 → 修復 → 驗收」完成資料維護。所有修復都保留來源證據；不確定的價格、ETF 身分與持股變化不會被猜測補值。</p>
+      <div class="tqai-hero-steps"><span>1 診斷問題</span><span>2 同步官方來源</span><span>3 修復或隔離</span><span>4 重新驗收</span></div>
+    </section>""", unsafe_allow_html=True)
+    price_detail = current_report.get("prices", {}) or {}
+    quality_detail = price_detail.get("ohlcv_quality", {}) or {}
+    directory_detail = current_report.get("stock_directory", {}) or {}
+    holder_detail = current_report.get("shareholding_history", {}) or {}
+    event_detail = current_report.get("research_events", {}) or {}
+    stale_tickers = int(price_detail.get("stale_ticker_count", 0) or 0)
+    invalid_rows = quality_detail.get("invalid_unique_rows")
+
+    overview_cols = st.columns(5)
+    overview_cols[0].metric("整體狀態", str(current_report.get("status", "unknown")).upper())
+    overview_cols[1].metric("過期代碼", f"{stale_tickers:,}")
+    overview_cols[2].metric("無效 OHLCV 列", str(invalid_rows if invalid_rows is not None else "未知"))
+    overview_cols[3].metric("名錄代碼", f"{int(directory_detail.get('rows', 0) or 0):,}")
+    overview_cols[4].metric("事件 ETF 未驗證", str(event_detail.get("etf_unknown_rows", "未知")))
+
+    st.markdown("<div class='tqai-step-note'><b>安全順序：</b>先查看診斷明細，再同步來源，然後只修復已定位的問題。隔離無效列會改變有效行情表，執行前請先備份 <code>data/tqai.db</code>。</div>", unsafe_allow_html=True)
+
+    last_result = st.session_state.get("data_maintenance_last_result")
+    if last_result:
+        action = last_result.get("action", "維護操作")
+        nested_result = last_result.get("result") if isinstance(last_result.get("result"), dict) else {}
+        has_error = bool(last_result.get("error")) or nested_result.get("status") == "error"
+        with st.container(border=True):
+            st.markdown(f"**最近操作：{action}**")
+            is_degraded = (nested_result.get("status") == "degraded"
+                           or bool(nested_result.get("refresh_errors"))
+                           or bool(nested_result.get("classification_error"))
+                           or (nested_result.get("after_invalid_rows") not in (None, 0)))
+            if has_error:
+                st.error(str(last_result.get("error") or nested_result.get("error") or nested_result.get("message") or "操作未成功，請查看結果明細。"))
+            elif is_degraded:
+                st.warning("操作已執行，但仍有部分資料源或資料列未通過驗證。請查看回傳細節與最新診斷，不要把降級狀態視為完整成功。")
+            elif action != "audit":
+                st.success("操作已執行。請以本次診斷與來源同步狀態確認結果；不以 HTTP 成功作為資料完整的唯一依據。")
+            with st.expander("查看操作回傳細節"):
+                st.json(last_result)
+
+    maint_tabs = st.tabs(["🧭 診斷總覽", "🔄 同步官方來源", "🛠️ 修復行情", "📊 詳細資料", "📄 匯出報告"])
+    with maint_tabs[0]:
+        st.markdown("### 目前需要處理的項目")
+        issue_rows = [{"等級": str(item.get("severity", "info")).upper(),
+                       "項目": item.get("code", ""), "說明": item.get("message", "")}
+                      for item in current_report.get("issues", [])]
+        if issue_rows:
+            st.dataframe(pd.DataFrame(issue_rows), use_container_width=True, hide_index=True)
+        else:
+            st.success("目前診斷未發現已知資料品質警示；策略預測能力仍須另外驗證。")
+        c1, c2 = st.columns([1, 2])
+        with c1:
+            if st.button("🔎 重新執行完整診斷", key="maint_audit", type="primary", use_container_width=True):
+                st.session_state["data_maintenance_last_result"] = {"action": "audit", "status": "completed"}
+                st.rerun()
+        with c2:
+            st.caption(f"報告產生時間：{current_report.get('generated_at', '未知')}；檢查基準日：{current_report.get('as_of_date', '未知')}。診斷只讀取本機資料，不會自動發出網路請求或改寫行情。")
+        if current_report.get("status") in {"blocked", "stale", "degraded"}:
+            st.warning("系統目前有資料缺口。先處理可修復項目，其他尚無可靠來源的欄位應保留未知。")
+
+    with maint_tabs[1]:
+        st.markdown("### 官方來源同步")
+        st.caption("同步動作會連線到官方或設定的外部來源。同步後請檢查來源日期、筆數與剩餘未知值。")
+        sync_c1, sync_c2, sync_c3 = st.columns(3)
+        with sync_c1:
+            st.markdown("**股票名錄**")
+            st.caption("上市／上櫃／興櫃名稱與市場別；若證券種類來源不可用，ETF 分類會維持未知。")
+            if st.button("📚 同步全市場名錄", key="maint_directory", type="primary", use_container_width=True):
+                with st.spinner("正在下載並驗證官方市場名錄…"):
+                    sync_result = StockDirectoryEngine.refresh_all()
+                st.session_state["data_maintenance_last_result"] = {"action": "refresh_directory", "result": sync_result}
+                st.rerun()
+        with sync_c2:
+            st.markdown("**集保持股**")
+            st.caption("TDCC 週資料。第一次同步只建立基準，至少兩個不同報告日期才可比較變化。")
+            if st.button("👥 同步 TDCC 快照", key="maint_shareholding", type="primary", use_container_width=True):
+                try:
+                    with st.spinner("正在下載、驗證並保存 TDCC 集保持股…"):
+                        holder_df = ChipEngine._fetch_shareholding_distribution_full(use_cache=False)
+                    if holder_df is None or holder_df.empty:
+                        message = getattr(ChipEngine, "_last_fetch_error", {}).get("shareholding", "資料來源未回傳有效資料")
+                        st.session_state["data_maintenance_last_result"] = {"action": "sync_shareholding", "error": message}
+                    else:
+                        source_frame = DatabaseEngine.load_data_source_sync()
+                        meta = source_frame[source_frame["source_key"] == "tdcc_shareholding"] if not source_frame.empty else source_frame
+                        meta_row = meta.iloc[0].to_dict() if not meta.empty else {}
+                        st.session_state["data_maintenance_last_result"] = {"action": "sync_shareholding", "status": "ok", "raw_rows": len(holder_df), "metadata": meta_row}
+                except Exception as exc:
+                    st.session_state["data_maintenance_last_result"] = {"action": "sync_shareholding", "error": f"{type(exc).__name__}: {exc}"}
+                st.rerun()
+        with sync_c3:
+            st.markdown("**事件 ETF 分類**")
+            st.caption("只回填具官方來源證據的分類；當前分類不一定代表事件發生當日的歷史身分。")
+            if st.button("🏷️ 回填事件 ETF 身分", key="maint_event_etf", use_container_width=True):
+                try:
+                    event_result = backfill_event_etf_classification()
+                    st.session_state["data_maintenance_last_result"] = {"action": "backfill_event_etf", "result": event_result}
+                except Exception as exc:
+                    st.session_state["data_maintenance_last_result"] = {"action": "backfill_event_etf", "error": f"{type(exc).__name__}: {exc}"}
+                st.rerun()
+        with st.expander("最近同步結果與來源紀錄"):
+            source_map = current_report.get("data_sources", {}) or {}
+            if source_map:
+                source_rows = [{"資料源": key, "狀態": value.get("status"), "最新成功時間": value.get("last_success_at"),
+                                "資料日期": value.get("source_data_date"), "筆數": value.get("record_count"), "訊息": value.get("message")}
+                               for key, value in source_map.items()]
+                st.dataframe(pd.DataFrame(source_rows), use_container_width=True, hide_index=True)
+            else:
+                st.info("尚無資料源同步紀錄。先執行一次同步，再查看此處結果。")
+
+    with maint_tabs[2]:
+        st.markdown("### OHLCV 行情安全修復")
+        st.markdown("修復會先保存原始資料與原因，再嘗試可信來源重抓。來源無法驗證的列會被隔離，不會用鄰近價格或推測值補齊。")
+        examples = quality_detail.get("invalid_examples", []) or []
+        if examples:
+            invalid_rows_view = [{"代碼": row.get("ticker"), "日期": row.get("date"),
+                                  "問題原因": "、".join(row.get("reasons", []) or []),
+                                  "開盤": (row.get("values") or {}).get("open"),
+                                  "最高": (row.get("values") or {}).get("high"),
+                                  "最低": (row.get("values") or {}).get("low"),
+                                  "收盤": (row.get("values") or {}).get("close"),
+                                  "成交量": (row.get("values") or {}).get("volume")}
+                                 for row in examples]
+            invalid_df = pd.DataFrame(invalid_rows_view)
+            st.dataframe(invalid_df, use_container_width=True, hide_index=True)
+            st.download_button("下載無效行情清單 CSV", invalid_df.to_csv(index=False).encode("utf-8-sig"),
+                               "tqai_invalid_ohlcv_rows.csv", "text/csv", use_container_width=True)
+        elif invalid_rows == 0:
+            st.success("目前 OHLCV 審核未發現無效唯一列。這不代表行情已更新到最新交易日。")
+        else:
+            st.warning("目前無法取得可顯示的無效列明細。請先重新診斷，並檢查 stock_prices 必要欄位是否完整。")
+        stale_examples = price_detail.get("stale_ticker_examples", []) or []
+        if stale_tickers:
+            st.warning(f"另有 {stale_tickers} 檔股票的最新行情超出門檻；名單僅列出前 20 檔。")
+            stale_df = pd.DataFrame([{"代碼": code} for code in stale_examples])
+            st.dataframe(stale_df, use_container_width=True, hide_index=True)
+            st.download_button("下載過期代碼樣本 CSV（前 20 檔）", stale_df.to_csv(index=False).encode("utf-8-sig"),
+                               "tqai_stale_tickers_sample.csv", "text/csv", use_container_width=True)
+        confirm_quarantine = st.checkbox("我已備份資料庫，並理解無法由來源驗證的無效行情會移入隔離表", key="maint_confirm_quarantine")
+        if st.button("🛠️ 嘗試來源修復並隔離無效列", key="maint_repair_ohlcv", disabled=not confirm_quarantine,
+                     type="primary", use_container_width=True):
+            with st.spinner("正在重抓來源並逐列驗證；此操作可能需要一些時間…"):
+                try:
+                    repair_result = DataMaintenanceEngine.repair_invalid_ohlcv(refresh_from_source=True)
+                    st.session_state["data_maintenance_last_result"] = {"action": "repair_invalid_ohlcv", "result": repair_result}
+                except Exception as exc:
+                    st.session_state["data_maintenance_last_result"] = {"action": "repair_invalid_ohlcv", "error": f"{type(exc).__name__}: {exc}"}
+            st.rerun()
+
+    with maint_tabs[3]:
+        detail_tabs = st.tabs(["📈 行情", "📚 名錄／ETF", "👥 集保持股", "🔬 事件研究", "🗃️ 隔離資料", "🔌 資料源"])
+        with detail_tabs[0]:
+            st.markdown("#### 行情完整性")
+            d1, d2, d3, d4 = st.columns(4)
+            d1.metric("行情列數", f"{int(price_detail.get('rows', 0) or 0):,}")
+            d2.metric("代碼數", f"{int(price_detail.get('tickers', 0) or 0):,}")
+            d3.metric("日期範圍起點", str(price_detail.get("first_date") or "未知"))
+            d4.metric("最新行情", str(price_detail.get("latest_date") or "未知"))
+            qtable = quality_detail
+            qrows = [{"檢查項目": label, "列數": qtable.get(key)} for label, key in [
+                ("OHLC 核心欄位缺漏", "missing_core_ohlc_rows"), ("非正價格", "nonpositive_price_rows"),
+                ("不可能 OHLC 組合", "impossible_ohlc_rows"), ("負成交量", "negative_volume_rows"),
+                ("缺漏成交量", "missing_volume_rows"), ("零成交量（資訊項）", "zero_volume_rows"),
+                ("盤中估計 K 棒（資訊項）", "intraday_estimate_rows")]]
+            st.dataframe(pd.DataFrame(qrows), use_container_width=True, hide_index=True)
+            st.caption(f"重複 ticker/date 組數：{price_detail.get('duplicate_ticker_date_groups', '未知')}；過期代碼數：{stale_tickers}。原因筆數可能重疊，無效唯一列應看單獨欄位。")
+        with detail_tabs[1]:
+            st.markdown("#### 股票名錄與 ETF 證據")
+            st.metric("名錄筆數", f"{int(directory_detail.get('rows', 0) or 0):,}")
+            market_counts = directory_detail.get("market_counts") or {}
+            if market_counts:
+                st.dataframe(pd.DataFrame([{"市場": k, "代碼數": v} for k, v in market_counts.items()]), use_container_width=True, hide_index=True)
+            class_counts = directory_detail.get("etf_classification_counts") or {}
+            if class_counts:
+                st.dataframe(pd.DataFrame([{"分類狀態": k, "筆數": v} for k, v in class_counts.items()]), use_container_width=True, hide_index=True)
+            st.caption(f"官方分類已驗證：{directory_detail.get('official_etf_known_rows', 0)}；未知／未驗證：{directory_detail.get('etf_unknown_rows', '未知')}。推測分類只作提示，不視為官方證據。")
+        with detail_tabs[2]:
+            st.markdown("#### 集保持股歷史")
+            h1, h2, h3 = st.columns(3)
+            h1.metric("快照列數", f"{int(holder_detail.get('rows', 0) or 0):,}")
+            h2.metric("代碼數", f"{int(holder_detail.get('codes', 0) or 0):,}")
+            h3.metric("不同報告日期", f"{int(holder_detail.get('snapshot_dates', 0) or 0):,}")
+            st.info({"missing": "尚無快照；請同步 TDCC 建立基準。", "baseline_only": "已有基準快照；需累積至少另一個不同週期日期才能比較變化。", "comparable": "已具備兩個以上不同報告日期，可進行歷史比較。"}.get(holder_detail.get("state"), str(holder_detail.get("state", "狀態未知"))))
+            if holder_detail.get("latest_date"):
+                st.caption(f"資料範圍：{holder_detail.get('first_date')} 至 {holder_detail.get('latest_date')}；最新快照年齡：{holder_detail.get('age_days', '未知')} 天。")
+        with detail_tabs[3]:
+            st.markdown("#### 突破事件資料")
+            ecols = st.columns(4)
+            ecols[0].metric("CSV 原始列", str(event_detail.get("csv_rows_raw", "未知")))
+            ecols[1].metric("唯一事件", str(event_detail.get("event_rows_unique", "未知")))
+            ecols[2].metric("ETF 未驗證", str(event_detail.get("etf_unknown_rows", "未知")))
+            ecols[3].metric("摘要一致", str(event_detail.get("summary_consistent", "未知")))
+            st.caption(f"官方 ETF 驗證覆蓋率：{event_detail.get('etf_verified_coverage_pct', '未知')}%；重複事件：{event_detail.get('duplicate_event_rows', '未知')}；無效事件：{event_detail.get('invalid_rows', '未知')}。")
+        with detail_tabs[4]:
+            st.markdown("#### 隔離資料（可稽核，不自動恢復）")
+            qcount = ((current_report.get("quarantine", {}) or {}).get("rows", 0))
+            st.caption(f"目前隔離表共 {qcount} 筆。為避免每次頁面重跑都解析完整原始載荷，明細採手動載入。")
+            if st.checkbox("載入最近 100 筆隔離明細", key="maint_load_quarantine", value=False):
+                quarantine_info = DataMaintenanceEngine.list_quarantine(limit=100)
+                st.caption(quarantine_info.get("message") or f"共 {quarantine_info.get('total_rows', 0)} 筆隔離紀錄；目前顯示最近 {quarantine_info.get('returned_rows', 0)} 筆。")
+                if quarantine_info.get("state_counts"):
+                    st.dataframe(pd.DataFrame([{"狀態": k, "筆數": v} for k, v in quarantine_info["state_counts"].items()]), use_container_width=True, hide_index=True)
+                if quarantine_info.get("rows"):
+                    qdisplay = [{"ID": row.get("id"), "代碼": row.get("ticker"), "日期": row.get("date"),
+                                 "原因": "、".join(row.get("reasons") or []), "處理狀態": row.get("restoration_state"),
+                                 "隔離時間": row.get("quarantined_at"), "SHA-256 前 12 碼": str(row.get("payload_sha256", ""))[:12]}
+                                for row in quarantine_info["rows"]]
+                    st.dataframe(pd.DataFrame(qdisplay), use_container_width=True, hide_index=True)
+                    st.download_button("下載最近 100 筆隔離紀錄 JSON", json.dumps(quarantine_info, ensure_ascii=False, indent=2, default=str).encode("utf-8"),
+                                       "tqai_quarantine_records_recent_100.json", "application/json", use_container_width=True)
+        with detail_tabs[5]:
+            st.markdown("#### 資料來源狀態")
+            source_map = current_report.get("data_sources", {}) or {}
+            if source_map:
+                source_rows = [{"資料源": key, "狀態": value.get("status"), "最後嘗試": value.get("last_attempt_at"),
+                                "最後成功": value.get("last_success_at"), "資料日期": value.get("source_data_date"),
+                                "筆數": value.get("record_count"), "訊息": value.get("message")}
+                               for key, value in source_map.items()]
+                st.dataframe(pd.DataFrame(source_rows), use_container_width=True, hide_index=True)
+            else:
+                st.info("尚無外部資料源紀錄。同步後可在此查看成功時間、資料日期和錯誤訊息。")
+
+    with maint_tabs[4]:
+        report_text = json.dumps(current_report, ensure_ascii=False, indent=2, default=str)
+        issue_markdown = "# TQAI Pro 資料品質摘要\n\n" + "\n".join(
+            f"- **{item.get('severity', 'info').upper()} · {item.get('code')}**：{item.get('message')}"
+            for item in current_report.get("issues", []))
+        dl1, dl2 = st.columns(2)
+        dl1.download_button("下載完整診斷 JSON", report_text.encode("utf-8"), "tqai_data_quality_report.json",
+                            "application/json", use_container_width=True)
+        dl2.download_button("下載人類可讀摘要", issue_markdown, "tqai_data_quality_summary.md",
+                            "text/markdown", use_container_width=True)
+        st.caption("建議在每次資料同步或修復前後各保存一份報告，以便比較資料筆數、日期與未知項目是否真的改善。")
+        with st.expander("查看完整技術 JSON"):
+            st.json(current_report)
 
 if mode == "🔍 個股深度分析" and force_refresh and ticker:
     try:
@@ -412,6 +837,19 @@ if mode == "📡 全台股掃描":
 
         if result_df.empty:
             st.error("掃描失敗，所有股票皆無法取得資料，請確認代碼是否正確或網路連線。")
+            # v2.9.21：把每檔真正的失敗原因攤開來（先前只顯示上面那句，無法判斷是限流、斷線或代碼錯誤）
+            if error_df is not None and not error_df.empty and "錯誤訊息" in error_df.columns:
+                _msg_counts = error_df["錯誤訊息"].astype(str).str.slice(0, 300).value_counts()
+                st.markdown("**失敗原因統計（同一原因合併）：**")
+                for _msg, _cnt in _msg_counts.head(5).items():
+                    st.code(f"{_cnt} 檔：{_msg}", language=None)
+                _lower = " ".join(_msg_counts.index).lower()
+                if any(k in _lower for k in ("ratelimit", "rate limit", "too many requests", "429")):
+                    st.info("看起來是 Yahoo Finance 速率限制：請等待數分鐘後再掃描，或縮小掃描清單、勾選使用快取。")
+                elif any(k in _lower for k in ("connection", "timeout", "timed out", "resolve", "ssl", "網路")):
+                    st.info("看起來是網路連線問題：請檢查本機網路、代理或防火牆是否能連到 Yahoo Finance。")
+            with st.expander("⚠️ 完整失敗清單"):
+                st.dataframe(error_df, width="stretch", hide_index=True)
         else:
             st.success(f"✅ 掃描完成，成功 {len(result_df)} 檔，失敗 {len(error_df)} 檔。")
 
@@ -1898,6 +2336,66 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
                     for m in consensus['macro_context']:
                         st.caption(m)
             st.caption(consensus['disclosure'])
+            if consensus.get("decision_reasons"):
+                with st.expander("為什麼得到這個結論？查看理由與未通過閘門"):
+                    st.markdown("**決策理由**")
+                    for _reason in consensus["decision_reasons"]:
+                        st.markdown(f"- {_reason}")
+                    if consensus.get("failed_gates"):
+                        st.markdown("**未通過的硬性閘門**")
+                        for _gate in consensus["failed_gates"]:
+                            st.markdown(f"- `{_gate['code']}`：{_gate['message']}")
+                    else:
+                        st.caption("本次沒有觸發已實作的硬性閘門；這不代表訊號已被證明具有預測能力。")
+
+            # v2.9.14：使用者明確按下按鈕才保存快照，避免 Streamlit 每次 rerun
+            # 都把同一個畫面記成新的決策事件。日誌採 JSONL + SHA-256 hash chain。
+            with st.expander("🧾 決策 DNA：保存可追溯快照"):
+                st.caption(
+                    "只有按下保存才會新增紀錄。快照包含當下票數、閘門、行情日期與有限的特徵欄位；"
+                    "不會送出網路，也不會下單。雜湊鏈可偵測一般性修改，但不是防止檔案管理者重寫整份日誌的不可變儲存。"
+                )
+                _audit_col1, _audit_col2 = st.columns(2)
+                with _audit_col1:
+                    if st.button("保存本次決策快照", key=f"decision_audit_save_{ticker}"):
+                        try:
+                            _saved_audit = DecisionAuditEngine.append_snapshot(
+                                ticker=ticker, latest=latest, consensus=consensus,
+                                extra_context={"screen": "individual_stock_analysis"},
+                            )
+                            st.success(
+                                f"已保存第 {_saved_audit['sequence']} 筆決策快照。"
+                                f"雜湊：{_saved_audit['record_hash'][:16]}…"
+                            )
+                        except Exception as _audit_exc:
+                            st.error(f"決策快照保存失敗：{type(_audit_exc).__name__}: {_audit_exc}")
+                with _audit_col2:
+                    if st.button("驗證決策紀錄鏈", key=f"decision_audit_verify_{ticker}"):
+                        _verification = DecisionAuditEngine.verify_journal()
+                        if _verification["valid"]:
+                            st.success(f"驗證通過：{_verification['records_checked']} 筆紀錄，雜湊鏈完整。")
+                        else:
+                            st.error(f"驗證失敗：{_verification.get('error')}")
+                _recent_audit = DecisionAuditEngine.read_recent(limit=10)
+                _verification = _recent_audit.get("verification", {})
+                if not _verification.get("valid", False):
+                    st.error("本機決策紀錄目前無法通過雜湊鏈驗證；請先保留檔案並調查，系統不會自動覆寫修復。")
+                elif _verification.get("records_checked", 0):
+                    st.caption(f"本機目前有 {_verification['records_checked']} 筆快照；最新 10 筆如下。")
+                    _audit_rows = []
+                    for _record in _recent_audit.get("records", []):
+                        _audit_rows.append({
+                            "序號": _record.get("sequence"),
+                            "紀錄時間": _record.get("recorded_at"),
+                            "股票": _record.get("ticker"),
+                            "決策": _record.get("decision"),
+                            "行情新鮮度": (_record.get("market_data") or {}).get("market_data_freshness"),
+                            "資料覆蓋率%": (_record.get("counts") or {}).get("data_coverage_pct"),
+                            "雜湊前綴": str(_record.get("record_hash", ""))[:16],
+                        })
+                    st.dataframe(pd.DataFrame(_audit_rows), use_container_width=True, hide_index=True)
+                else:
+                    st.caption("尚無決策快照。為避免在每次畫面刷新時重複記錄，請在需要留存判斷時手動保存。")
         except Exception as e:
             st.caption(f"⚠️ 共識儀表板計算失敗：{e}")
 
@@ -2567,3 +3065,285 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
                             st.caption(f"📌 可能受影響個股（示範性對照表，非投資建議）: {concept_str}")
                         if item.get("link"):
                             st.caption(f"[原文連結]({item['link']})")
+
+if mode == "🤖 自動資料更新":
+    st.markdown("""<section class='tqai-page-hero'>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.20</div>
+      <h1>自動資料更新</h1>
+      <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
+      <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>
+    </section>""", unsafe_allow_html=True)
+    st.info("本功能會對外部資料源發出網路請求。股票日 K 每次採輪替批次，優先補缺漏／過期代碼；單一代碼未出現在批次回應時，會有限度地再做單檔重抓。批次原始異常與最後採用資料的異常分開統計；單檔重抓若成功修復，會標示為「已恢復」，而不是把暫時性批次異常等同最終落庫錯誤。未來日期、無效 OHLC、重複日期與當日未收盤 K 棒分開統計；缺資料不會用猜測值補齊。")
+
+    try:
+        _auto_latest = AutoDataSyncEngine.get_latest_run()
+        _auto_history = AutoDataSyncEngine.get_run_history(limit=20)
+    except Exception as _auto_history_exc:
+        _auto_latest, _auto_history = None, []
+        st.warning(f"無法讀取自動同步歷史：{type(_auto_history_exc).__name__}: {_auto_history_exc}")
+
+    _last_summary = (_auto_latest or {}).get("summary", {}) if _auto_latest else {}
+    _last_prices = ((_last_summary.get("sources") or {}).get("stock_prices") or {})
+    _last_dq = _last_summary.get("data_quality") or {}
+    try:
+        _pipeline_health = AutoDataSyncEngine.get_pipeline_health(db_path=DatabaseEngine.DEFAULT_DB_PATH)
+    except Exception as _pipeline_exc:
+        _pipeline_health = {"sources": [], "coverage": {}}
+        st.warning(f"無法建立來源新鮮度總覽：{type(_pipeline_exc).__name__}: {_pipeline_exc}")
+    _coverage = _pipeline_health.get("coverage", {}) or {}
+    _auto_cols = st.columns(4)
+    _auto_cols[0].metric("最近執行狀態", str((_auto_latest or {}).get("status", "尚未執行")).upper())
+    _auto_cols[1].metric("本次更新股票", f"{int(_last_prices.get('updated', 0) or 0):,} 檔")
+    _auto_cols[2].metric("本機行情最新日期", str(_coverage.get("price_latest_date") or _last_prices.get("latest_data_date") or _last_dq.get("latest_price_date") or "未知"))
+    _auto_cols[3].metric("最後執行時間", str((_auto_latest or {}).get("finished_at") or (_auto_latest or {}).get("started_at") or "—"))
+
+    _coverage_cols = st.columns(6)
+    _coverage_cols[0].metric("名錄代碼", f"{int(_coverage.get('directory_count', 0) or 0):,}")
+    _coverage_cols[1].metric("行情代碼", f"{int(_coverage.get('price_ticker_count', 0) or 0):,}")
+    _coverage_cols[2].metric("過期／缺日期代碼", f"{int(_coverage.get('price_stale_ticker_count', 0) or 0):,}")
+    _coverage_cols[3].metric("落後最新指數日", f"{int(_coverage.get('price_lagging_benchmark_count', 0) or 0):,}",
+                              help="只作為檢查線索；停牌或當日無成交個股可能合法落後，不等於一定缺資料。")
+    _coverage_cols[4].metric("ETF 官方分類", f"{int(_coverage.get('etf_official_count', 0) or 0):,}")
+    _coverage_cols[5].metric("集保最新日期", str(_coverage.get("shareholding_latest_date") or "未建立"))
+
+    def _quality_metric_value(value):
+        return "未知" if value is None else f"{int(value):,}"
+    st.markdown("#### 本機行情完整性（直接檢查 SQLite）")
+    _stored_quality_cols = st.columns(4)
+    _stored_quality_cols[0].metric("未來日期行情列", _quality_metric_value(_coverage.get("price_future_rows", 0)),
+                                    help="以台北日期為基準；未來日期通常代表來源日期或時區異常，應優先處理。")
+    _stored_quality_cols[1].metric("無效 OHLCV 列", _quality_metric_value(_coverage.get("price_invalid_ohlcv_rows", 0)),
+                                    help="檢查缺值、非正價格、負成交量及 OHLC 高低區間關係。")
+    _stored_quality_cols[2].metric("無效日期列", _quality_metric_value(_coverage.get("price_invalid_date_rows", 0)),
+                                    help="依 YYYY-MM-DD 日期解析；不能解析的日期不會被算成未來日期。")
+    _stored_quality_cols[3].metric("盤中估計 K 棒", _quality_metric_value(_coverage.get("price_intraday_estimate_rows", 0)),
+                                    help="歷史日 K 模型應排除尚未收盤的估計棒。")
+    _dup_quality_cols = st.columns(3)
+    _dup_quality_cols[0].metric("重複代碼／日期群組", _quality_metric_value(_coverage.get("price_duplicate_key_groups", 0)))
+    _dup_quality_cols[1].metric("重複額外列", _quality_metric_value(_coverage.get("price_duplicate_extra_rows", 0)))
+    _dup_quality_cols[2].metric("行情表缺少必要欄位", f"{len(_coverage.get('price_schema_missing_columns') or []):,}")
+    st.caption("注意：這些是獨立診斷指標，同一列資料可能同時符合不同條件，不能把各項數字直接相加當作唯一錯誤列數。")
+    if _coverage.get("price_schema_missing_columns"):
+        st.warning("目前行情表缺少必要欄位：" + "、".join(map(str, _coverage["price_schema_missing_columns"])))
+
+    _source_status_labels = {"fresh": "正常", "due": "待更新", "stale": "資料過期", "degraded": "部分異常",
+                             "error": "同步失敗", "unknown": "未知／未同步", "blocked": "受阻", "running": "執行中"}
+    _source_health = _pipeline_health.get("sources", []) or []
+    _state_counts = {}
+    for _source in _source_health:
+        _state_counts[_source.get("status", "unknown")] = _state_counts.get(_source.get("status", "unknown"), 0) + 1
+    _critical_bad = sum(_state_counts.get(_state, 0) for _state in ("error", "stale", "blocked"))
+    _warn_bad = sum(_state_counts.get(_state, 0) for _state in ("degraded", "due", "unknown", "running"))
+    _fresh_count = int(_state_counts.get("fresh", 0))
+    _unknown_etf_count = int(_coverage.get("etf_unknown_count", 0) or 0)
+    _health_total = max(1, len(_source_health))
+    st.markdown("### 資料管線概況")
+    _status_cols = st.columns(4)
+    _status_cols[0].metric("正常來源", f"{_fresh_count}/{len(_source_health)}", help="新鮮度和最近成功狀態符合目前來源政策，不代表來源完整或絕對正確。")
+    _status_cols[1].metric("需優先處理", f"{_critical_bad}", help="過期、同步失敗或被必要條件阻擋的來源。")
+    _status_cols[2].metric("待驗證／警示", f"{_warn_bad}", help="包含待更新、未知、執行中或部分異常的來源。")
+    _status_cols[3].metric("ETF 分類未知", f"{_unknown_etf_count:,}", help="未知不等於非 ETF；只有具備可追溯來源的分類才算官方確認。")
+    if _critical_bad:
+        st.markdown(f"<div class='tqai-health-banner critical'><strong>資料來源需要處理</strong><br>有 {_critical_bad} 個來源過期、失敗或受阻。請依下方來源卡片逐一處理；「同步成功」不等於來源資料日期已新鮮。</div>", unsafe_allow_html=True)
+    elif _warn_bad:
+        st.markdown(f"<div class='tqai-health-banner warning'><strong>資料來源尚未全數驗證</strong><br>有 {_warn_bad} 個來源待更新、未知或部分異常。先檢查日期口徑和失敗原因，再進行近期分析。</div>", unsafe_allow_html=True)
+    else:
+        st.markdown("<div class='tqai-health-banner healthy'><strong>來源狀態正常</strong><br>仍需檢查全市場覆蓋率、缺漏代碼與資料來源限制；這不是預測準確或獲利能力的證明。</div>", unsafe_allow_html=True)
+
+    st.markdown("### 資料來源健康狀態")
+    st.caption("精準度原則：最後成功同步時間 ≠ 來源資料日期。系統分開記錄來源回傳異常與最終採用資料；若來源日期倒退，會拒絕覆寫來源狀態。個股行情採 Yahoo Finance 調整後 OHLC（repair 為供應商盡力修復），適合一致口徑的歷史研究，不是交易所原始成交價或可成交委託價。")
+    for _offset in range(0, len(_source_health), 3):
+        _cards = st.columns(3)
+        for _card_col, _source in zip(_cards, _source_health[_offset:_offset + 3]):
+            _state = str(_source.get("status", "unknown")).lower()
+            _state_label = _source_status_labels.get(_state, _state)
+            _source_date_text = str(_source.get("source_data_date") or "來源未提供")
+            _date_semantics = str(_source.get("source_date_semantics") or "日期口徑未說明")
+            _success_text = str(_source.get("last_success_at") or "尚無成功紀錄")
+            _record_count = _source.get("record_count")
+            _record_text = f"{int(_record_count):,}" if isinstance(_record_count, (int, float)) and pd.notna(_record_count) else "未提供"
+            _recommended = str(_source.get("recommended_action") or "檢查來源狀態")
+            _provider_text = str(_source.get("provider") or "—")
+            _card_html = f"""<div class='tqai-source-card'>
+              <div class='tqai-source-head'><div><div class='tqai-source-name'>{html_escape(str(_source.get('label') or _source.get('source_key') or '資料源'))}</div>
+              <div class='tqai-source-provider'>{html_escape(_provider_text)}</div></div>
+              <span class='tqai-source-pill {html_escape(_state)}'>{html_escape(_state_label)}</span></div>
+              <div class='tqai-source-meta'><div><small>來源資料日期</small><strong>{html_escape(_source_date_text)}</strong></div>
+              <div><small>紀錄筆數</small><strong>{html_escape(_record_text)}</strong></div>
+              <div><small>最後成功同步</small><strong>{html_escape(_success_text)}</strong></div>
+              <div><small>資料距今</small><strong>{html_escape(str(_source.get('source_age_days') if _source.get('source_age_days') is not None else '未知'))} 天</strong></div></div>
+              <div class='tqai-source-action'><strong>日期口徑：</strong>{html_escape(_date_semantics)}</div>
+              <div class='tqai-source-action'><strong>建議下一步：</strong>{html_escape(_recommended)}</div>
+              {('<div class="tqai-source-action">' + html_escape(str(_source.get('message') or '')) + '</div>') if _source.get('message') else ''}
+            </div>"""
+            _card_col.markdown(_card_html, unsafe_allow_html=True)
+
+    if _source_health:
+        _source_table = pd.DataFrame([{
+            "資料源": _source.get("label"), "狀態": _source_status_labels.get(_source.get("status"), _source.get("status")),
+            "來源日期／口徑": _source.get("source_data_date") or "—", "日期解讀": _source.get("source_date_semantics"), "最後嘗試": _source.get("last_attempt_at") or "—",
+            "最後成功": _source.get("last_success_at") or "—", "距上次成功（小時）": _source.get("success_age_hours"),
+            "紀錄數": _source.get("record_count"), "來源": _source.get("provider"),
+            "建議": _source.get("recommended_action"), "回報": _source.get("message")
+        } for _source in _source_health])
+        with st.expander("查看可下載的來源診斷明細", expanded=False):
+            st.dataframe(_source_table, use_container_width=True, hide_index=True)
+            st.download_button("下載來源健康報告 JSON", json.dumps(_pipeline_health, ensure_ascii=False, indent=2, default=str).encode("utf-8"),
+                               "tqai_source_health.json", "application/json")
+
+    with st.expander("精準度規則與資料日期口徑", expanded=False):
+        st.markdown("""
+        **行情清洗規則**
+        
+        - 缺失或無法解析的日期、缺失／無限數值、非正價格、負成交量與不合理 OHLC 高低區間會分項計數。
+        - 未來日期會排除；當日日 K 在台北時間 17:30 前視為尚未收盤並排除。
+        - 同一代碼同一天重複時只保留最後一筆，並獨立記錄重複數，不與無效列混加。
+        - 批次回應的原始異常與單檔重抓後的最終異常分開；只有最終採用資料異常才直接使行情結果降級，成功重抓則保留稽核計數。
+        - 來源最新日期早於本機最新日期時拒絕寫入該次同步，避免將較舊來源結果覆蓋近期狀態。
+        
+        **資料解讀限制**
+        
+        yfinance 的 `auto_adjust=True` 會使用調整後 OHLC，適合一致口徑的歷史研究，但不等於交易所原始成交價。`repair=True` 是盡力修復，不保證資料一定正確。資料來源日期落後、停牌、無成交或來源覆蓋不足時，必須看個股實際日期與失敗清單，不能只看「最近同步成功」。
+        """)
+
+    st.markdown("### 執行一次更新")
+    with st.form("auto_data_sync_form", clear_on_submit=False):
+        _sync_col1, _sync_col2, _sync_col3 = st.columns([1.2, 1, 1])
+        with _sync_col1:
+            _sync_universe_label = st.selectbox("行情股票池", ["全市場上市／上櫃輪替", "自選追蹤清單", "本機已快取代碼"], index=0,
+                help="全市場模式會按游標逐批輪替；已建立的追蹤清單會優先另行更新。興櫃不納入日 K 批量下載，因 yfinance 覆蓋不足。")
+        with _sync_col2:
+            _sync_max_tickers = st.select_slider("本次最多更新股票", options=[20, 40, 60, 80, 100, 150, 200, 300, 500], value=300,
+                help="日常排程預設 300 檔；引擎會先選缺行情／過期標的，再依輪替游標補足名額。初次建立大量歷史資料時，可先從 40–100 檔開始。")
+        with _sync_col3:
+            _sync_batch_size = st.select_slider("每批代碼數", options=[5, 10, 15, 20, 30, 40, 50], value=20,
+                help="批次過大可能被上游限制；批次過小則請求次數增加。")
+        _sync_pause = st.select_slider("批次間隔（秒）", options=[0.0, 0.25, 0.5, 1.0, 2.0], value=0.5,
+            help="在不同行情批次之間暫停，以降低上游資料源壓力；即使設定為 0，也仍使用分批請求。")
+        _sync_flags1, _sync_flags2 = st.columns(2)
+        with _sync_flags1:
+            _sync_directory = st.checkbox("檢查／更新官方股票名錄（24 小時內成功會跳過）", value=True)
+            _sync_prices = st.checkbox("下載上市／上櫃股票歷史日 K", value=True)
+            _sync_benchmark = st.checkbox("更新加權指數歷史日 K", value=True)
+            _sync_macro = st.checkbox("更新總經代理指標（美元、VIX、利率、商品等；6 小時內成功會跳過）", value=True)
+        with _sync_flags2:
+            _sync_shareholding = st.checkbox("同步 TDCC 集保持股（6 天內成功會跳過）", value=True)
+            _sync_news = st.checkbox("更新追蹤清單新聞（12 小時內成功會跳過）", value=True)
+            _sync_news_max = st.select_slider("本次最多調取新聞的追蹤股票", options=[5, 10, 15, 20, 30, 50], value=20)
+            _sync_event = st.checkbox("回填本地事件 ETF 分類（只用現有官方證據）", value=True)
+            _sync_force = st.checkbox("強制重抓名錄、總經與集保持股", value=False,
+                help="不建議日常使用；會忽略來源的更新期限，但不會跳過資料驗證。")
+        _sync_submit = st.form_submit_button("▶ 立即執行自動資料更新", type="primary", use_container_width=True)
+
+    if _sync_submit:
+        _universe = {"全市場上市／上櫃輪替": "directory", "自選追蹤清單": "watchlist", "本機已快取代碼": "cached"}[_sync_universe_label]
+        _progress_bar = st.progress(0.0)
+        _progress_text = st.empty()
+        def _sync_progress(event):
+            _message = str(event.get("message", "同步中…"))
+            _progress_text.caption(_message)
+            _total = int(event.get("total", 0) or 0)
+            _completed = int(event.get("completed", 0) or 0)
+            if _total > 0:
+                _progress_bar.progress(max(0.0, min(1.0, _completed / _total)))
+        with st.spinner("自動資料管線執行中；請勿同時啟動另一個同步工作…"):
+            _auto_result = AutoDataSyncEngine.run(
+                profile="manual", trigger_type="streamlit_ui", db_path=DatabaseEngine.DEFAULT_DB_PATH,
+                project_root=os.path.dirname(os.path.abspath(__file__)), universe=_universe,
+                max_tickers=int(_sync_max_tickers), batch_size=int(_sync_batch_size),
+                refresh_directory=bool(_sync_directory), update_prices=bool(_sync_prices),
+                update_benchmark=bool(_sync_benchmark), update_macro=bool(_sync_macro),
+                update_watchlist_news=bool(_sync_news), news_max_tickers=int(_sync_news_max),
+                sync_shareholding=bool(_sync_shareholding), backfill_events=bool(_sync_event),
+                force=bool(_sync_force), progress=_sync_progress, request_pause_seconds=float(_sync_pause))
+        st.session_state["auto_data_sync_last_ui_result"] = _auto_result
+        st.rerun()
+
+    _ui_result = st.session_state.get("auto_data_sync_last_ui_result")
+    if _ui_result:
+        st.markdown("### 最近一次操作結果")
+        if _ui_result.get("status") == "ok":
+            st.success("同步工作完成。請以各來源狀態和最終資料品質報告作為驗收依據。")
+        elif _ui_result.get("status") == "busy":
+            st.warning(_ui_result.get("message", "已有工作執行中。"))
+        elif _ui_result.get("status") == "degraded":
+            st.warning("同步工作已執行，但有來源失敗、部分股票無資料或資料品質仍有警示。")
+        else:
+            st.error(_ui_result.get("error", "同步工作未完成。"))
+        _source_results = _ui_result.get("sources", {}) or {}
+        _price_sync_result = _source_results.get("stock_prices", {}) if isinstance(_source_results, dict) else {}
+        _quality_counts = _price_sync_result.get("source_quality_counts", {}) if isinstance(_price_sync_result, dict) else {}
+        if _quality_counts:
+            st.markdown("#### 最終採用行情的清洗統計")
+            _quality_labels = [
+                ("原始回應列", "raw_rows"), ("最終有效列", "valid_rows"), ("無效日期列", "invalid_date_rows"),
+                ("數值缺失／無限值", "missing_numeric_rows"), ("OHLC 不合理", "invalid_ohlc_rows"),
+                ("未來日期列", "future_dated_rows"), ("重複日期（已去重）", "duplicate_date_rows"),
+                ("當日未收盤（排除）", "partial_current_day_rows"), ("缺必要欄位列", "required_columns_missing_rows"),
+                ("缺必要欄位回應", "required_columns_missing_responses"),
+            ]
+            for _quality_start in range(0, len(_quality_labels), 4):
+                _qcols = st.columns(4)
+                for _qcol, (_qlabel, _qkey) in zip(_qcols, _quality_labels[_quality_start:_quality_start + 4]):
+                    _qcol.metric(_qlabel, f"{int(_quality_counts.get(_qkey, 0) or 0):,}")
+            _final_bad = int(_price_sync_result.get("final_quality_anomaly_rows", _price_sync_result.get("invalid_source_rows", 0)) or 0)
+            _batch_counts = _price_sync_result.get("batch_quality_counts", {}) or {}
+            _batch_bad = sum(int(_batch_counts.get(k, 0) or 0) for k in ("invalid_date_rows", "missing_numeric_rows", "invalid_ohlc_rows", "future_dated_rows", "duplicate_date_rows", "required_columns_missing_rows"))
+            _batch_schema_bad = int(_batch_counts.get("required_columns_missing_responses", 0) or 0)
+            _fallback_attempts = int(_price_sync_result.get("single_symbol_fallback_attempts", 0) or 0)
+            if _fallback_attempts:
+                st.caption(f"單檔品質重試：嘗試 {_fallback_attempts} 檔，選用較佳結果 {int(_price_sync_result.get('single_symbol_fallback_recovered', 0) or 0)} 檔；沒有改善的重試 {int(_price_sync_result.get('single_symbol_fallback_failed', 0) or 0)} 檔。")
+            if _price_sync_result.get("quality_recovered_by_fallback") and _final_bad == 0:
+                st.success(f"單檔重抓已恢復批次回應品質：原始批次異常計數 {_batch_bad}，最終採用資料異常列 {_final_bad}。原始異常仍保留在報告中供稽核。")
+            elif _final_bad:
+                st.warning(f"最終採用資料仍有 {_final_bad} 項來源列異常；請查看失敗代碼及完整 JSON，不要直接把結果用於近期交易。")
+            elif _batch_bad or _batch_schema_bad:
+                st.info(f"批次來源曾出現異常（列異常 {_batch_bad}、缺必要欄位回應 {_batch_schema_bad} 次）；請分辨單檔重試是否已恢復，原始計數保留供稽核。")
+            _basis = _price_sync_result.get("price_basis") or {}
+            if _basis:
+                st.caption(f"價格基礎：{_basis.get('provider')}；auto_adjust={_basis.get('auto_adjust')}；repair={_basis.get('repair')}。{_basis.get('meaning', '')}")
+        if _source_results:
+            _source_rows = []
+            for _source_name, _source_result in _source_results.items():
+                if not isinstance(_source_result, dict):
+                    continue
+                _source_rows.append({"資料源": _source_name, "狀態": _source_result.get("status", "unknown"),
+                    "更新筆數／股票數": _source_result.get("updated", _source_result.get("rows", _source_result.get("raw_rows", _source_result.get("record_count", "—")))),
+                    "本次補更新缺漏／過期": _source_result.get("stale_selected", "—"),
+                    "待更新候選數": _source_result.get("stale_candidate_count", "—"),
+                    "失敗數": len(_source_result.get("failed", []) or []) if isinstance(_source_result.get("failed"), list) else "—",
+                    "最新資料日期": _source_result.get("latest_data_date", _source_result.get("source_data_date", "—")),
+                    "說明": _source_result.get("message", _source_result.get("reason", _source_result.get("error", "—")))})
+            if _source_rows:
+                st.dataframe(pd.DataFrame(_source_rows), use_container_width=True, hide_index=True)
+        _failed_tickers = _price_sync_result.get("failed", []) if isinstance(_price_sync_result, dict) else []
+        if _failed_tickers:
+            with st.expander(f"查看行情失敗／拒絕寫入代碼（{len(_failed_tickers)} 檔）", expanded=True):
+                _failed_df = pd.DataFrame(_failed_tickers)
+                st.dataframe(_failed_df, use_container_width=True, hide_index=True)
+                st.download_button("下載失敗代碼 CSV", _failed_df.to_csv(index=False).encode("utf-8-sig"),
+                                   "tqai_failed_price_tickers.csv", "text/csv")
+        with st.expander("查看完整同步結果 JSON"):
+            st.json(_ui_result)
+
+    st.markdown("### Windows 自動排程")
+    st.markdown("排程會更新官方名錄、輪替式個股日 K、加權指數、總經代理指標，以及到期的 TDCC 集保持股與追蹤清單新聞；事件 ETF 分類只回填本地研究資料。請先完成依賴安裝，再用 PowerShell 執行專案根目錄內的 `安裝每日自動資料更新排程.ps1`。預設於每個工作日 19:15 執行，單次最多更新 300 檔、每批 20 檔並間隔 0.5 秒、最多調取 20 檔追蹤清單新聞；電腦需要開機且目前使用者已登入。")
+    st.code("Set-ExecutionPolicy -Scope Process Bypass\n.\\安裝每日自動資料更新排程.ps1\n\n# 手動觸發已建立的排程\nStart-ScheduledTask -TaskName 'TQAI-Pro-AutoDataSync'\n\n# 查詢最近執行結果\nGet-ScheduledTaskInfo -TaskName 'TQAI-Pro-AutoDataSync'", language="powershell")
+    st.caption("更簡單的方式：在 Windows 直接雙擊 `安裝自動資料更新排程.bat`；要停用時雙擊 `移除自動資料更新排程.bat`。")
+    st.caption("預設每晚最多處理 300 檔，先更新缺行情或過期代碼，再以輪替游標公平涵蓋其餘股票。每批之間暫停 0.5 秒，不會一次對全市場發出數千個個別請求。當名錄含約 2,000 檔時，完整輪替仍需要多次執行；自選清單模式可用於更頻繁地更新主要追蹤股票。")
+
+    st.markdown("### 最近 20 次同步紀錄")
+    if _auto_history:
+        _history_rows = []
+        for _run in _auto_history:
+            _sum = _run.get("summary", {}) or {}
+            _price = ((_sum.get("sources") or {}).get("stock_prices") or {})
+            _history_rows.append({"開始時間": _run.get("started_at"), "完成時間": _run.get("finished_at"),
+                "觸發方式": _run.get("trigger_type"), "模式": _run.get("profile"), "狀態": _run.get("status"),
+                "更新股票數": _price.get("updated", 0), "失敗股票數": len(_price.get("failed", []) or []),
+                "資料品質": (_sum.get("data_quality") or {}).get("status", "—"), "Run ID": _run.get("run_id")})
+        st.dataframe(pd.DataFrame(_history_rows), use_container_width=True, hide_index=True)
+        st.download_button("下載最近同步紀錄 CSV", pd.DataFrame(_history_rows).to_csv(index=False).encode("utf-8-sig"),
+                           "tqai_auto_sync_history.csv", "text/csv")
+    else:
+        st.info("目前尚無自動資料同步紀錄。可先按上方按鈕執行一次，或安裝 Windows 排程。")

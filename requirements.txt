@@ -4,4 +4,6 @@ numpy
 plotly
 requests
 scipy
-yfinance
+yfinance>=1.0
+
+lxml>=5.0
