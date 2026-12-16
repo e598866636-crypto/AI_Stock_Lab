@@ -48,9 +48,9 @@ from research.event_inventory import run_inventory, backfill_event_etf_classific
 from research.bagger_lab_ui import render_bagger_lab
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.27", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.28", page_icon="📈")
 
-# v2.9.27：提升自動資料更新的清洗診斷、來源狀態視覺層級，以及同步結果的原始／最終品質區分。
+# v2.9.28：提升自動資料更新的清洗診斷、來源狀態視覺層級，以及同步結果的原始／最終品質區分。
 st.markdown("""
 <style>
 :root { --tqai-ink:#14243a; --tqai-muted:#64748b; --tqai-accent:#0f9f91; --tqai-line:#dce5ef; }
@@ -120,7 +120,7 @@ html, body, [class*="css"] { font-family: Inter, "Noto Sans TC", "Microsoft Jhen
 </style>
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.27</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.28</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -369,7 +369,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.27")
+    st.caption("版本：TQAI Pro Enterprise v2.9.28")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # ==========================================
@@ -444,7 +444,7 @@ if mode == "🚀 百倍股研究室":
 if mode == "🧰 資料修復中心":
     current_report = _data_health or {"status": "unknown", "issues": []}
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.27</div><h1>資料診斷與修復中心</h1>
+      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.28</div><h1>資料診斷與修復中心</h1>
       <p>依照「診斷 → 同步 → 修復 → 驗收」完成資料維護。所有修復都保留來源證據；不確定的價格、ETF 身分與持股變化不會被猜測補值。</p>
       <div class="tqai-hero-steps"><span>1 診斷問題</span><span>2 同步官方來源</span><span>3 修復或隔離</span><span>4 重新驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -2661,79 +2661,31 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
         # 互動式 K 線圖與斐波那契矩陣
         # ==========================================
         st.markdown("---")
-        recent_df = df.tail(150)
-        
-        fig = fgo.Figure()
-        
-        # 繪製 K 線
-        fig.add_trace(fgo.Candlestick(
-            x=recent_df['date'], open=recent_df['open'], 
-            high=recent_df['high'], low=recent_df['low'], close=recent_df['close'], name="K線"
-        ))
-        
-        # 繪製 ZigZag 市場結構線 (過濾掉 NaN)
-        if 'zigzag' in recent_df.columns:
-            zigzag_df = recent_df.dropna(subset=['zigzag'])
-            if not zigzag_df.empty:
-                fig.add_trace(fgo.Scatter(
-                    x=zigzag_df['date'], y=zigzag_df['zigzag'],
-                    mode='lines+markers', name='市場結構 (ZigZag)',
-                    line=dict(color='cyan', width=1, dash='dot'),
-                    marker=dict(size=6, color='cyan')
-                ))
-
-        # 標註 MACD 背離與誘多/誘空防禦警報（均為因果安全的「確認當下」標記，
-        # 不是回填到轉折發生的那一天，詳見 divergence_engine.py 說明）
-        marker_specs = [
-            ('bearish_divergence', '🔴 頂背離', 'high', 12, 'triangle-down', '#ff4d4d'),
-            ('bullish_divergence', '🟢 底背離', 'low', -12, 'triangle-up', '#33cc33'),
-            ('bull_trap_confirmed', '⚠️ 誘多假突破', 'high', 20, 'x', '#ffcc00'),
-            ('bear_trap_confirmed', '⚠️ 誘空假跌破', 'low', -20, 'x', '#ff9933'),
-        ]
-        for col, label, ref_col, offset, symbol, color in marker_specs:
+        st.markdown("#### 📈 K-Zone 多子圖（共用時間軸、同步十字線）")
+        _range_days = st.radio("區間", [60, 120, 250, 500], index=1, horizontal=True,
+                               format_func=lambda d: f"近{d}日", key="kzone_range")
+        from engines.kzone_chart import PANELS as _KZ_PANELS, build_kzone_figure
+        from engines.trend_score import add_trend_score as _add_trend
+        _panels = st.multiselect("子圖（最多 6 個）", _KZ_PANELS,
+                                 default=["成交量", "MACD", "KD"], key="kzone_panels")
+        recent_df = _add_trend(df).tail(_range_days)
+        fig = build_kzone_figure(recent_df, panels=_panels[:6])
+        # 背離/誘多誘空標記疊在價格子圖
+        for col, label, ref_col, symbol, color in [
+            ('bearish_divergence', '🔴 頂背離', 'high', 'triangle-down', '#ff4d4d'),
+            ('bullish_divergence', '🟢 底背離', 'low', 'triangle-up', '#33cc33'),
+            ('bull_trap_confirmed', '⚠️ 誘多假突破', 'high', 'x', '#ffcc00'),
+            ('bear_trap_confirmed', '⚠️ 誘空假跌破', 'low', 'x', '#ff9933'),
+        ]:
             if col in recent_df.columns:
                 hits = recent_df[recent_df[col] == True]
                 if not hits.empty:
-                    y_vals = hits[ref_col] + offset if offset > 0 else hits[ref_col] + offset
                     fig.add_trace(fgo.Scatter(
-                        x=hits['date'], y=y_vals, mode='markers', name=label,
-                        marker=dict(size=11, symbol=symbol, color=color, line=dict(width=1, color='white'))
-                    ))
-        
-        # 自動繪製近期斐波那契回撤線
-        max_h = recent_df['high'].max()
-        min_l = recent_df['low'].min()
-        diff = max_h - min_l
-        
-        fib_levels = {
-            "100% (High)": max_h,
-            "61.8% (Golden)": min_l + 0.618 * diff,
-            "50.0% (Mid)": min_l + 0.500 * diff,
-            "38.2% (Support)": min_l + 0.382 * diff,
-            "0% (Low)": min_l
-        }
-        
-        colors = ['#ff4d4d', '#ffcc00', '#33cc33', '#3399ff', '#cccccc']
-        for (label, price), color in zip(fib_levels.items(), colors):
-            # 確保價格為純數值類型
-            val_price = float(price.iloc[0] if isinstance(price, (np.ndarray, list, pd.Series)) else price)
-            fig.add_hline(
-                y=val_price, line_dash="dash", line_color=color, opacity=0.4,
-                annotation_text=f"Fib {label}  {val_price:.1f}", 
-                annotation_position="top left",
-                annotation_font=dict(color=color, size=10)
-            )
-
-        fig.update_layout(
-            template="plotly_dark", 
-            height=700,
-            xaxis_rangeslider_visible=False,
-            margin=dict(l=20, r=20, t=30, b=20),
-            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
-        )
-        fig.update_xaxes(rangebreaks=[dict(bounds=["sat", "mon"])])
-        
+                        x=hits['date'], y=hits[ref_col], mode='markers', name=label,
+                        marker=dict(size=11, symbol=symbol, color=color,
+                                    line=dict(width=1, color='white'))), row=1, col=1)
         st.plotly_chart(fig, width="stretch")
+        st.caption("分數子圖：ai_score 為趨勢狀態描述、trend_score 驗證中，皆非買賣訊號（見因子 IC 報告）。")
 
         st.markdown("---")
         with st.expander("🏦 大戶持股／千張大戶分析 — 資料源：TDCC集保戶股權分散表，點擊展開後執行"):
@@ -2978,7 +2930,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
 
 if mode == "🤖 自動資料更新":
     st.markdown("""<section class='tqai-page-hero'>
-      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.27</div>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.28</div>
       <h1>自動資料更新</h1>
       <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
       <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>
