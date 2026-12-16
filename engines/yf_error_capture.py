@@ -12,6 +12,8 @@ yfinance 的 download()/history() 遇到限流、斷線、DNS 失敗時通常不
 import logging
 from contextlib import contextmanager
 from typing import Optional
+from engines.logging_config import get_logger
+logger = get_logger(__name__)
 
 # 這些訊息代表「來源明確表示查無此代碼的資料」，不是網路／限流錯誤
 _NOT_FOUND_MARKERS = (
@@ -30,7 +32,7 @@ class _Collector(logging.Handler):
         try:
             self.messages.append(record.getMessage())
         except Exception:
-            pass
+            logger.exception('suppressed exception in %s', __name__)
 
 
 @contextmanager

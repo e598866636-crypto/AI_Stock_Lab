@@ -1,9 +1,11 @@
-streamlit
-pandas
-numpy
-plotly
-requests
-scipy
-yfinance>=1.0
-
-lxml>=5.0
+# 版本區間以 2026-12-16 實測組合為準（188 項測試通過）：
+# streamlit 1.68.0 / pandas 3.1.2 / numpy 2.5.5 / plotly 7.2.0 /
+# requests 2.34.2 / scipy 1.18.1 / yfinance 1.8.0 / lxml 6.2.1
+streamlit>=1.68,<2
+pandas>=3.0,<4
+numpy>=2.0,<3
+plotly>=7.0,<8
+requests>=2.32,<3
+scipy>=1.14,<2
+yfinance>=1.0,<2
+lxml>=5.0,<7

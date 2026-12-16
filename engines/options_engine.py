@@ -85,7 +85,7 @@ class OptionsEngine:
                 try:
                     return pd.DataFrame(cached["payload"]["records"])
                 except Exception:
-                    pass
+                    logger.exception('suppressed exception in %s', __name__)
 
         try:
             resp = requests.get(OptionsEngine.PCR_URL, headers=OptionsEngine.HEADERS, timeout=15)
@@ -127,7 +127,7 @@ class OptionsEngine:
             try:
                 DatabaseEngine.set_cache(cache_key, {"records": df.to_dict(orient="records")}, db_path=None)
             except Exception:
-                pass
+                logger.exception('suppressed exception in %s', __name__)
 
         return df
 

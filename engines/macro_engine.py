@@ -131,7 +131,7 @@ class MacroEngine:
                 try:
                     return cached["payload"]
                 except Exception:
-                    pass
+                    logger.exception('suppressed exception in %s', __name__)
 
         results = {}
         for name, symbol in MacroEngine.TICKERS.items():
@@ -165,7 +165,7 @@ class MacroEngine:
             try:
                 DatabaseEngine.set_cache(cache_key, results, db_path=db_path)
             except Exception:
-                pass
+                logger.exception('suppressed exception in %s', __name__)
 
         return results
 

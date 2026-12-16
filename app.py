@@ -5,6 +5,8 @@ from html import escape as html_escape
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as fgo
+from engines.logging_config import get_logger
+logger = get_logger(__name__)
 from engines.data_engine import DataEngine
 from engines.indicator_engine import IndicatorEngine
 from engines.structure_engine import StructureEngine
@@ -45,9 +47,9 @@ from research.event_inventory import run_inventory, backfill_event_etf_classific
 from research.bagger_lab_ui import render_bagger_lab
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.23", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.24", page_icon="📈")
 
-# v2.9.23：提升自動資料更新的清洗診斷、來源狀態視覺層級，以及同步結果的原始／最終品質區分。
+# v2.9.24：提升自動資料更新的清洗診斷、來源狀態視覺層級，以及同步結果的原始／最終品質區分。
 st.markdown("""
 <style>
 :root { --tqai-ink:#14243a; --tqai-muted:#64748b; --tqai-accent:#0f9f91; --tqai-line:#dce5ef; }
@@ -117,7 +119,7 @@ html, body, [class*="css"] { font-family: Inter, "Noto Sans TC", "Microsoft Jhen
 </style>
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.23</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.24</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -188,7 +190,7 @@ def _resolve_stock_search(raw_input: str):
                 })
                 seen_codes.add(code)
     except Exception:
-        pass  # 全市場目錄尚未建立或查詢失敗，不影響內建觀察名單的搜尋結果
+        logger.exception('suppressed exception in %s', __name__)  # 全市場目錄尚未建立或查詢失敗，不影響內建觀察名單的搜尋結果
 
     if len(matches) == 1:
         return matches[0]["code"], None, None
@@ -459,7 +461,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.23")
+    st.caption("版本：TQAI Pro Enterprise v2.9.24")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # ==========================================
@@ -534,7 +536,7 @@ if mode == "🚀 百倍股研究室":
 if mode == "🧰 資料修復中心":
     current_report = _data_health or {"status": "unknown", "issues": []}
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.23</div><h1>資料診斷與修復中心</h1>
+      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.24</div><h1>資料診斷與修復中心</h1>
       <p>依照「診斷 → 同步 → 修復 → 驗收」完成資料維護。所有修復都保留來源證據；不確定的價格、ETF 身分與持股變化不會被猜測補值。</p>
       <div class="tqai-hero-steps"><span>1 診斷問題</span><span>2 同步官方來源</span><span>3 修復或隔離</span><span>4 重新驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -776,7 +778,7 @@ if mode == "🔍 個股深度分析" and force_refresh and ticker:
         DatabaseEngine.clear_cache(str(ticker).strip())
         st.sidebar.success(f"已清除 {ticker} 的快取，請重新點擊分析按鈕")
     except Exception:
-        pass
+        logger.exception('suppressed exception in %s', __name__)
 
 # ==========================================
 # 📡 全台股掃描模式
@@ -1548,7 +1550,7 @@ if mode == "🔬 事件研究實驗室":
                 with st.expander(f"⚠️ 有 {len(errors_df)} 檔股票處理失敗，點擊查看"):
                     st.dataframe(errors_df, width="stretch", hide_index=True)
         except Exception:
-            pass
+            logger.exception('suppressed exception in %s', __name__)
 
 # ==========================================
 # 🔍 個股深度分析模式
@@ -1746,7 +1748,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
             )
             latest = df.iloc[-1]
         except Exception:
-            pass
+            logger.exception('suppressed exception in %s', __name__)
 
         try:
             breakout_report = BreakoutEngine.analyze(df, theme_score=0, fundamental_score=0, chip_report=chip_report)
@@ -3034,7 +3036,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
                     except NameError:
                         st.caption("ℹ️ 尚未產生「共識儀表板」結果，暫時無法做新聞×技術面共振檢查。")
                     except Exception:
-                        pass
+                        logger.exception('suppressed exception in %s', __name__)
 
                     st.markdown("**達人視角提醒**")
                     for note in news_report.get("investor_notes", []):
@@ -3068,7 +3070,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
 
 if mode == "🤖 自動資料更新":
     st.markdown("""<section class='tqai-page-hero'>
-      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.23</div>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.24</div>
       <h1>自動資料更新</h1>
       <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
       <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>

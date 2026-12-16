@@ -31,6 +31,8 @@ try:
 except ImportError:  # Allow the app, offline diagnostics, and mocked tests to load.
     yf = None
 
+from engines.logging_config import get_logger
+logger = get_logger(__name__)
 from engines.db_engine import DatabaseEngine
 from engines.yf_error_capture import capture_yf_errors, hidden_error, is_rate_limited
 
@@ -728,7 +730,7 @@ class AutoDataSyncEngine:
                         found = True
                         break
                     except Exception:
-                        pass
+                        logger.exception('suppressed exception in %s', __name__)
             if not found:
                 if symbol_count == 1:
                     parts = []
@@ -1079,7 +1081,7 @@ class AutoDataSyncEngine:
                 record_count=summary["updated"], source_data_date=summary["latest_data_date"],
                 message=message, db_path=db_path)
         except Exception:
-            pass
+            logger.exception('suppressed exception in %s', __name__)
         return summary
 
     @classmethod

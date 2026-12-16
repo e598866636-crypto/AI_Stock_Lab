@@ -81,7 +81,7 @@ class SeasonalityEngine:
                         df["date"] = pd.to_datetime(df["date"])
                     return df
                 except Exception:
-                    pass
+                    logger.exception('suppressed exception in %s', __name__)
 
         try:
             if DataEngine.is_tw_code(ticker):
@@ -132,7 +132,7 @@ class SeasonalityEngine:
                 save_df["date"] = save_df["date"].astype(str)
                 DatabaseEngine.set_cache(cache_key, {"records": save_df.to_dict(orient="records")}, db_path=None)
             except Exception:
-                pass
+                logger.exception('suppressed exception in %s', __name__)
 
         return df
 

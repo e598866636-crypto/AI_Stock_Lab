@@ -1,0 +1,56 @@
+{
+  "_row_count": 582,
+  "_last_date": "2026-12-16",
+  "feature": {
+    "ema_8": 3574.69779867364,
+    "ema_21": 3714.962858120304,
+    "sma_20": 3723.0,
+    "sma_60": 4128.333333333333,
+    "sma_120": 4060.141247558594,
+    "sma_200": 3560.342413330078,
+    "rsi_14": 45.323741006889904,
+    "macd_dif": -122.75748877072874,
+    "macd_dea": -91.89113824101332,
+    "macd_hist": -30.86635052971542,
+    "atr_14": 254.64285714285714,
+    "obv": 101945149.0,
+    "obv_sma": 110860121.4,
+    "k_9": 17.352481306230967,
+    "d_9": 19.010976539085263,
+    "mtm": -415.0,
+    "pagoda_trend": "black",
+    "bb_upper": 4178.474304549948,
+    "bb_lower": 3267.525695450052
+  },
+  "structure_pattern_stage": {
+    "stage": null,
+    "stage_label": "⚠️ 資料不足",
+    "stage_note": ""
+  },
+  "evidence": {
+    "data_quality_pct": 100.0,
+    "confidence_pct": 77.275,
+    "confidence_label": "🟡 中性信心"
+  },
+  "decision_partial": {
+    "market_regime": "📉 弱勢空頭格局",
+    "ai_score": 25.375,
+    "entry_signal": "⚪ 無明確買進訊號",
+    "exit_signal": "🔴 賣出/減碼訊號：AI Score過低，多方論點轉弱",
+    "stop_loss": 3000.714285714286,
+    "target_1": 4146.607142857143,
+    "target_2": 4783.214285714286
+  },
+  "risk": {
+    "volatility_annualized": 97.98667152831455,
+    "drawdown_pct": -33.58561967833491,
+    "rolling_mdd_60d": -36.61305581835383,
+    "var_95_pct": -6.204978493968754,
+    "var_99_pct": -9.932079827021974
+  },
+  "momentum": {
+    "momentum_score": 15.0,
+    "momentum_grade": "D",
+    "momentum_score_complete": false
+  }
+}

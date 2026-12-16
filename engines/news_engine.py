@@ -255,7 +255,7 @@ class NewsEngine:
                     payload["from_cache"] = True
                     return payload
             except Exception:
-                pass  # 快取查詢失敗不影響主流程，繼續往下重新抓取
+                logger.exception('suppressed exception in %s', __name__)  # 快取查詢失敗不影響主流程，繼續往下重新抓取
 
         query = NewsEngine._build_query(code, name)
         params = {"q": query, "hl": "zh-TW", "gl": "TW", "ceid": "TW:zh-Hant"}
@@ -294,7 +294,7 @@ class NewsEngine:
             try:
                 DatabaseEngine.set_cache(cache_key, result, db_path=db_path)
             except Exception:
-                pass  # 寫快取失敗不影響本次回傳結果
+                logger.exception('suppressed exception in %s', __name__)  # 寫快取失敗不影響本次回傳結果
 
         return result
 

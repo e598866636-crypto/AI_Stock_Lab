@@ -236,7 +236,7 @@ class DataEngine:
                 df.iloc[-1, low_col] = min(current_low, real_price)
                 df.iloc[-1, flag_col] = True
         except Exception:
-            pass
+            logger.exception('suppressed exception in %s', __name__)
 
         # 4. 快取寫入
         # 注意：即時估計的最後一筆仍會寫入快取，is_intraday_estimate 會一併保存，
@@ -273,7 +273,7 @@ class DataEngine:
                     if not cached_df.empty:
                         return cached_df.sort_values('date').reset_index(drop=True)
             except Exception:
-                pass
+                logger.exception('suppressed exception in %s', __name__)
 
         if yf is None:
             raise ImportError("缺少 yfinance 套件；請執行 `pip install -r requirements.txt` 後再下載大盤行情。")

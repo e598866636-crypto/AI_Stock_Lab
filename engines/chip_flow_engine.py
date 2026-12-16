@@ -28,8 +28,7 @@ openapi.twse.com.tw 路徑）需要用瀏覽器開發者工具攔截網路請求
 fetch_securities_lending_single_day() 刻意只是一個回傳
 status="not_implemented" 的骨架，不是假裝做完的空殼——呼叫端會清楚
 知道這塊還沒有真正的資料來源，而不是誤以為有資料但其實是 0。
-若確認了正確端點，把該函式內的 TODO 替換掉即可，其餘的累積/連續天數
-邏輯可以直接複用（see StreakAccumulator）。
+v2.9.24 已確認端點 https://www.twse.com.tw/rwd/zh/lending/TWT72U 並實作。
 
 ── 誠實揭露：Chip Score 是未經驗證的假設性公式 ──
 COMPUTE_CHIP_SCORE 用的權重（外資連買+25、投信連買+35...）是主觀指定，
@@ -320,44 +319,66 @@ class ChipFlowEngine:
     # ==========================================
     # 借券（誠實揭露：端點未確認，這裡是骨架，不是完成品）
     # ==========================================
+    TWSE_LENDING_URL = "https://www.twse.com.tw/rwd/zh/lending/TWT72U"
+
     @staticmethod
     def fetch_securities_lending_single_day(date_str: str) -> pd.DataFrame:
-        """
-        ⚠️ 尚未實作：TWSE 官方「借券資訊」頁面
-        (https://www.twse.com.tw/zh/page/trading/exchange/TWT72U.html)
-        確認存在且支援 CSV 下載，但實際的機器可讀 API 端點路徑需要用
-        瀏覽器開發者工具攔截該頁查詢表單送出的請求才能確認（不是
-        openapi.twse.com.tw 常見的 exchangeReport 路徑，這頁是舊式的
-        report-query 表單，端點格式未知）。
+        """抓 TWSE 借券餘額單日全市場快照（TWT72U，2026-12-16 實測端點可用）。
 
-        這個函式故意回傳空的 DataFrame，而不是猜測一個可能是錯的 URL
-        假裝能動——那樣的風險是「安靜地回傳假資料或直接連線失敗」，
-        比「明確告訴呼叫端這裡還沒做」更糟。
-
-        TODO：確認端點後，比照 ChipEngine._fetch_institutional_single_day()
-        的模式實作（regex/開發者工具找出實際 URL、參數、回傳格式），
-        接上後 compute_lending_streaks() 可以直接複用上面
-        _collect_daily_snapshots() + _streak_from_balance_series()，
-        不需要重新設計累積邏輯。
+        回傳 DataFrame 含「證券代號／證券名稱／本日借券餘額股(4)=...」等欄位；
+        非交易日或抓取失敗回傳空 DataFrame 並記錄錯誤，不假裝有資料。
         """
-        logger.warning(
-            f"[securities_lending] 端點尚未確認，fetch_securities_lending_single_day"
-            f"({date_str}) 直接回傳空結果，未發送任何網路請求。"
-        )
-        return pd.DataFrame()
+        try:
+            resp = ChipEngine._get_with_retry(
+                ChipFlowEngine.TWSE_LENDING_URL,
+                params={"date": date_str, "response": "json"},
+                timeout=15,
+            )
+            resp.raise_for_status()
+            data = resp.json()
+        except Exception as e:
+            ChipEngine._record_fetch_error("securities_lending", f"{type(e).__name__}: {e}")
+            return pd.DataFrame()
+        if data.get("stat") != "OK" or not data.get("data"):
+            ChipEngine._record_fetch_error(
+                "securities_lending", f"TWSE回應 stat={data.get('stat')}")
+            return pd.DataFrame()
+        ChipEngine._last_fetch_error.pop("securities_lending", None)
+        df = pd.DataFrame(data["data"], columns=data.get("fields", []))
+        df.columns = [str(c).strip() for c in df.columns]
+        return df
 
     @staticmethod
     def compute_lending_streaks(lookback_days: int = 30) -> dict:
-        return {
-            "status": "not_implemented",
-            "message": (
-                "⚠️ 借券（證券借貸）資料的機器可讀 API 端點尚未確認，"
-                "此功能目前為空骨架。TWSE 官方頁面確認資料存在"
-                "（https://www.twse.com.tw/zh/page/trading/exchange/TWT72U.html，"
-                "支援 CSV 下載），但需要有人用瀏覽器開發者工具找出實際"
-                "查詢端點後才能接上。"
-            ),
-        }
+        """借券餘額連續增減天數，格式與 compute_margin_streaks 對稱。"""
+        snapshots = ChipFlowEngine._collect_daily_snapshots(
+            ChipFlowEngine.fetch_securities_lending_single_day,
+            lookback_days, "securities_lending")
+        if not snapshots:
+            return {"status": "unavailable",
+                    "message": "⚠️ 近期無法取得任何全市場借券餘額快照，無法計算連續天數。"}
+        names = ChipFlowEngine._extract_name_map(snapshots)
+        per_ticker_series = defaultdict(list)
+        for date_str, df in snapshots.items():
+            code_col = ChipEngine._find_col(df.columns, "證券代號")
+            bal_col = ChipEngine._find_col(df.columns, "本日借券餘額")
+            if code_col is None or bal_col is None:
+                continue
+            for _, row in df.iterrows():
+                code = str(row[code_col]).strip()
+                if not code or not code[0].isdigit():
+                    continue
+                per_ticker_series[code].append(
+                    (date_str, ChipEngine._to_int(row[bal_col])))
+        streaks = {}
+        for code, series in per_ticker_series.items():
+            series.sort(key=lambda r: r[0])
+            streaks[code] = {
+                "lending_balance": ChipFlowEngine._streak_from_balance_series(
+                    [r[1] for r in series]),
+            }
+        return {"status": "ok", "as_of_date": max(snapshots.keys()),
+                "days_used": len(snapshots), "streaks": streaks, "names": names}
 
     # ==========================================
     # Chip Score（⚠️ 未經驗證的主觀權重，見檔案開頭誠實揭露）
@@ -646,7 +667,7 @@ class ChipFlowEngine:
                         db_path=db_path,
                     )
                 except Exception:
-                    pass  # 快取寫入失敗不影響本次回傳結果，只是下次會重抓
+                    logger.exception('suppressed exception in %s', __name__)  # 快取寫入失敗不影響本次回傳結果，只是下次會重抓
 
         if inst_result.get("status") != "ok":
             return {"status": "unavailable",

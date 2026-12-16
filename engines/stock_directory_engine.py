@@ -18,6 +18,8 @@ from typing import Dict, Optional, Tuple
 
 import pandas as pd
 import requests
+from engines.logging_config import get_logger
+logger = get_logger(__name__)
 
 
 class StockDirectoryEngine:
@@ -342,7 +344,7 @@ class StockDirectoryEngine:
             try:
                 DatabaseEngine.record_data_source_sync("stock_directory", "error", message=message, db_path=db_path)
             except Exception:
-                pass
+                logger.exception('suppressed exception in %s', __name__)
             return {"status": "error", "error": message, "cache_preserved": True}
 
     @staticmethod

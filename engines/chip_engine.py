@@ -558,7 +558,7 @@ class ChipEngine:
                         db_path=db_path,
                     )
                 except Exception:
-                    pass
+                    logger.exception('suppressed exception in %s', __name__)
 
         work = work.copy()
         work["標的"] = "[" + work["代碼"].astype(str) + "] " + work["名稱"].astype(str)
@@ -688,7 +688,7 @@ class ChipEngine:
             try:
                 DatabaseEngine.record_data_source_sync("tdcc_shareholding", "error", message=message, db_path=db_path)
             except Exception:
-                pass
+                logger.exception('suppressed exception in %s', __name__)
             return pd.DataFrame()
 
         if df.empty:
@@ -697,7 +697,7 @@ class ChipEngine:
             try:
                 DatabaseEngine.record_data_source_sync("tdcc_shareholding", "error", message=message, db_path=db_path)
             except Exception:
-                pass
+                logger.exception('suppressed exception in %s', __name__)
             return df
 
         df.columns = [str(c).strip().replace("\ufeff", "") for c in df.columns]
@@ -724,7 +724,7 @@ class ChipEngine:
             try:
                 DatabaseEngine.record_data_source_sync("tdcc_shareholding", "error", message=message, db_path=db_path)
             except Exception:
-                pass
+                logger.exception('suppressed exception in %s', __name__)
             return pd.DataFrame()
 
         df["證券代號"] = df["證券代號"].astype(str).str.strip()
@@ -740,7 +740,7 @@ class ChipEngine:
             try:
                 DatabaseEngine.record_data_source_sync("tdcc_shareholding", "error", message=message, db_path=db_path)
             except Exception:
-                pass
+                logger.exception('suppressed exception in %s', __name__)
             return pd.DataFrame()
 
         persisted = ChipEngine._persist_shareholding_snapshot_history(df, db_path=db_path)
@@ -750,7 +750,7 @@ class ChipEngine:
             try:
                 DatabaseEngine.record_data_source_sync("tdcc_shareholding", "error", message=message, db_path=db_path)
             except Exception:
-                pass
+                logger.exception('suppressed exception in %s', __name__)
             return pd.DataFrame()
 
         ChipEngine._last_fetch_error.pop("shareholding", None)
@@ -758,7 +758,7 @@ class ChipEngine:
             try:
                 DatabaseEngine.set_cache(cache_key, {"records": df.to_dict(orient="records")}, db_path=db_path)
             except Exception:
-                pass
+                logger.exception('suppressed exception in %s', __name__)
         return df
 
     @staticmethod
@@ -829,7 +829,7 @@ class ChipEngine:
                 date_fmt, stock_code_clean, large_holder_pct, total_holders, total_shares
             )
         except Exception:
-            pass
+            logger.exception('suppressed exception in %s', __name__)
 
         return {
             "status": "ok",
@@ -878,7 +878,7 @@ class ChipEngine:
                 try:
                     return pd.DataFrame(cached["payload"]["records"])
                 except Exception:
-                    pass
+                    logger.exception('suppressed exception in %s', __name__)
 
         try:
             resp = ChipEngine._get_with_retry(ChipEngine.TWSE_INSIDER_HOLDINGS_URL, timeout=30)
@@ -923,7 +923,7 @@ class ChipEngine:
             try:
                 DatabaseEngine.set_cache(cache_key, {"records": df.to_dict(orient="records")}, db_path=db_path)
             except Exception:
-                pass
+                logger.exception('suppressed exception in %s', __name__)
 
         return df
 

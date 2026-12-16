@@ -15,6 +15,8 @@ from engines.pattern_engine import PatternEngine
 from engines.rs_rating_engine import RSRatingEngine
 from engines.canslim_engine import CanslimEngine
 from engines.stage_engine import StageEngine
+from engines.logging_config import get_logger
+logger = get_logger(__name__)
 
 class ScannerEngine:
     """
@@ -203,7 +205,7 @@ class ScannerEngine:
                 df = StockAcademyEngine.add_academy_score(df)
                 latest = df.iloc[-1]
             except Exception:
-                pass  # 重算失敗時沿用第一輪的不完整評分，不中斷整列結果
+                logger.exception('suppressed exception in %s', __name__)  # 重算失敗時沿用第一輪的不完整評分，不中斷整列結果
 
             try:
                 canslim_report = CanslimEngine.analyze(
