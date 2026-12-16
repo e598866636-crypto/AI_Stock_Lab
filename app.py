@@ -7,6 +7,7 @@ import pandas as pd
 import plotly.graph_objects as fgo
 from engines.logging_config import get_logger
 logger = get_logger(__name__)
+from engines.ui_search_helpers import _resolve_stock_search, _resolve_custom_scan_list
 from engines.data_engine import DataEngine
 from engines.indicator_engine import IndicatorEngine
 from engines.structure_engine import StructureEngine
@@ -47,9 +48,9 @@ from research.event_inventory import run_inventory, backfill_event_etf_classific
 from research.bagger_lab_ui import render_bagger_lab
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.24", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.25", page_icon="📈")
 
-# v2.9.24：提升自動資料更新的清洗診斷、來源狀態視覺層級，以及同步結果的原始／最終品質區分。
+# v2.9.25：提升自動資料更新的清洗診斷、來源狀態視覺層級，以及同步結果的原始／最終品質區分。
 st.markdown("""
 <style>
 :root { --tqai-ink:#14243a; --tqai-muted:#64748b; --tqai-accent:#0f9f91; --tqai-line:#dce5ef; }
@@ -119,7 +120,7 @@ html, body, [class*="css"] { font-family: Inter, "Noto Sans TC", "Microsoft Jhen
 </style>
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.24</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.25</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -150,99 +151,6 @@ try:
 except Exception as _health_exc:
     # 健康檢查不可讓主介面起不來，但要明確揭露無法檢查的狀態。
     st.warning(f"資料品質檢查暫時無法完成：{type(_health_exc).__name__}: {_health_exc}")
-
-def _resolve_stock_search(raw_input: str):
-    """
-    ⚠️ 新增功能：查找股票支援輸入中文名稱（不再只能輸入代碼）。
-
-    解析規則：
-      1. 輸入本身若符合台股代碼格式（含槓桿/反向ETF字母尾碼，見
-         DataEngine.is_tw_code）→ 直接當代碼使用，不做名稱搜尋。
-      2. 否則視為名稱搜尋：先查 NameEngine 內建觀察名單（快、不需要
-         資料庫或網路），再查 StockDirectoryEngine 的全市場快取（需要
-         先執行過 refresh_all() 才有資料，涵蓋範圍更廣，包含觀察名單
-         以外的股票）。兩邊結果依代碼去重合併。
-
-    回傳：(resolved_code, candidates, error_message)
-      - 剛好一筆符合 → resolved_code 有值，其餘為 None
-      - 找到多筆 → candidates 為 list，需要使用者從下拉選單挑選
-      - 一筆都找不到 → error_message 說明原因
-    """
-    raw = str(raw_input).strip()
-    if not raw:
-        return None, None, "請輸入股票代碼或名稱"
-
-    if DataEngine.is_tw_code(raw):
-        return raw, None, None
-
-    matches = list(NameEngine.search_by_name(raw))
-    seen_codes = {m["code"] for m in matches}
-
-    try:
-        dir_df = StockDirectoryEngine.search_by_name(raw)
-        for _, row in dir_df.iterrows():
-            code = str(row["code"])
-            if code not in seen_codes:
-                matches.append({
-                    "code": code,
-                    "name": row.get("name", ""),
-                    "market": row.get("market", ""),
-                })
-                seen_codes.add(code)
-    except Exception:
-        logger.exception('suppressed exception in %s', __name__)  # 全市場目錄尚未建立或查詢失敗，不影響內建觀察名單的搜尋結果
-
-    if len(matches) == 1:
-        return matches[0]["code"], None, None
-    elif len(matches) > 1:
-        return None, matches, None
-    else:
-        return None, None, (
-            f"⚠️ 查無名稱包含「{raw}」的股票。可能是：(1) 全市場名稱目錄尚未建立"
-            f"（需先執行過 StockDirectoryEngine.refresh_all()），只能搜尋到內建觀察"
-            f"名單裡的股票；或 (2) 名稱打錯字。請確認名稱，或改用代碼查詢。"
-        )
-
-
-def _resolve_custom_scan_list(raw_list_str: str):
-    """
-    ⚠️ 新增功能：「全台股掃描」的自訂清單原本只吃逗號分隔的代碼
-    （custom_list.split(",")），輸入中文名稱一律查無資料。現在跟個股搜尋框
-    共用同一套解析邏輯（見上方 _resolve_stock_search），逗號分隔的每一項都
-    可以是代碼或中文名稱，兩者也可以混用（例如 "2330,鴻海,00631L"）。
-
-    批次輸入的情境跟單一搜尋框不同——沒有版面可以讓使用者針對每個模糊的
-    項目跳出下拉選單挑選，所以規則是：
-      1. 符合台股代碼格式 → 直接當代碼使用。
-      2. 名稱剛好解析出唯一一檔 → 自動轉成代碼。
-      3. 名稱解析出多筆候選 → 不猜測，直接跳過這一項，並回傳警告訊息列出
-         候選清單，讓使用者自己改成更精確的名稱或直接填代碼，避免掃描到
-         使用者沒有意圖要看的股票。
-      4. 完全查無 → 跳過這一項並回傳警告。
-
-    回傳 (resolved_tickers: list[str], warnings: list[str])
-    """
-    items = [x.strip() for x in str(raw_list_str).split(",") if x.strip()]
-    resolved = []
-    warnings = []
-    for item in items:
-        if DataEngine.is_tw_code(item):
-            resolved.append(item)
-            continue
-
-        code, candidates, _err = _resolve_stock_search(item)
-        if code:
-            resolved.append(code)
-        elif candidates:
-            shown = candidates[:5]
-            option_str = "、".join(f"[{c['code']}]{c['name']}" for c in shown)
-            more = f" 等共 {len(candidates)} 筆" if len(candidates) > 5 else ""
-            warnings.append(f"⚠️「{item}」找到多筆符合的股票（{option_str}{more}），為避免誤判已跳過此項，請改用代碼或更精確的名稱。")
-        else:
-            warnings.append(f"⚠️ 查無「{item}」對應的股票，已跳過此項。")
-
-    return resolved, warnings
-
 
 def _set_ticker_scoped_state(key: str, ticker: str, value):
     """
@@ -461,7 +369,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.24")
+    st.caption("版本：TQAI Pro Enterprise v2.9.25")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # ==========================================
@@ -536,7 +444,7 @@ if mode == "🚀 百倍股研究室":
 if mode == "🧰 資料修復中心":
     current_report = _data_health or {"status": "unknown", "issues": []}
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.24</div><h1>資料診斷與修復中心</h1>
+      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.25</div><h1>資料診斷與修復中心</h1>
       <p>依照「診斷 → 同步 → 修復 → 驗收」完成資料維護。所有修復都保留來源證據；不確定的價格、ETF 身分與持股變化不會被猜測補值。</p>
       <div class="tqai-hero-steps"><span>1 診斷問題</span><span>2 同步官方來源</span><span>3 修復或隔離</span><span>4 重新驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -3070,7 +2978,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
 
 if mode == "🤖 自動資料更新":
     st.markdown("""<section class='tqai-page-hero'>
-      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.24</div>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.25</div>
       <h1>自動資料更新</h1>
       <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
       <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>

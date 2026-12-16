@@ -59,6 +59,7 @@ class BacktestEngine:
         sell_tax_pct: float = 0.30 / 100,
         execution_lag: int = 1,
         max_participation_pct: float = 10.0,
+        slippage_bps: float = 0.0  # 建議實務評估傳 5；預設 0 維持舊口徑相容,
     ):
         """
         執行全樣本內回測（非樣本外 Walk-Forward 驗證）。
@@ -96,6 +97,9 @@ class BacktestEngine:
             raise ValueError("execution_lag 必須是大於或等於 1 的整數。")
         if not np.isfinite(max_participation_pct) or max_participation_pct < 0:
             raise ValueError("max_participation_pct 必須是大於或等於 0 的有限數值。")
+        if not np.isfinite(slippage_bps) or slippage_bps < 0:
+            raise ValueError("slippage_bps 必須是大於或等於 0 的有限數值。")
+        slippage = slippage_bps / 10000.0  # v2.9.25：買進加價、賣出減價
         if df.empty:
             raise ValueError("回測資料為空：請確認行情下載、日期範圍及上游篩選條件；未產生回測績效。")
 
@@ -150,7 +154,7 @@ class BacktestEngine:
                 # execution_lag 是實際等待的 K 棒數，不只是風控欄位的回看偏移。
                 if i - signal_index >= execution_lag:
                     if action == 'buy' and not holding:
-                        fill_price = o
+                        fill_price = o * (1 + slippage)
                         invest_capital = capital * position_size_pct
                         fee = invest_capital * buy_fee_pct
                         net_capital = invest_capital - fee
@@ -171,7 +175,7 @@ class BacktestEngine:
                         trades.append({'type': 'Buy', 'date': current_date, 'price': fill_price,
                                         'fee': fee, 'reason': reason, 'participation_pct': participation_pct})
                     elif action == 'sell' and holding:
-                        fill_price = o
+                        fill_price = o * (1 - slippage)
                         gross = position * fill_price
                         fee = gross * sell_fee_pct
                         tax = gross * sell_tax_pct
@@ -195,7 +199,7 @@ class BacktestEngine:
             exited_intrabar = False
             if holding and use_atr_exit:
                 if pd.notna(entry_stop) and l <= entry_stop:
-                    fill_price = min(entry_stop, o)  # 開盤跳空低於停損則以開盤價出場
+                    fill_price = min(entry_stop, o) * (1 - slippage)  # 開盤跳空低於停損則以開盤價出場
                     gross = position * fill_price
                     fee = gross * sell_fee_pct
                     tax = gross * sell_tax_pct
@@ -215,7 +219,7 @@ class BacktestEngine:
                     entry_target = np.nan
                     exited_intrabar = True
                 elif pd.notna(entry_target) and h >= entry_target:
-                    fill_price = max(entry_target, o)
+                    fill_price = max(entry_target, o) * (1 - slippage)
                     gross = position * fill_price
                     fee = gross * sell_fee_pct
                     tax = gross * sell_tax_pct

@@ -83,3 +83,19 @@ def test_win_rate_uses_net_result_not_gross_price_change():
 def test_invalid_execution_lag_rejected():
     with pytest.raises(ValueError, match="execution_lag"):
         BacktestEngine.run_backtest(bars([10, 11]), execution_lag=0)
+
+
+def test_slippage_reduces_return():
+    import pandas as pd
+    from engines.backtest_engine import BacktestEngine
+    n = 30
+    df = pd.DataFrame({
+        "date": pd.date_range("2026-01-01", periods=n, freq="B"),
+        "open": [100.0] * n, "high": [101.0] * n, "low": [99.0] * n,
+        "close": [100.0] * n,
+        "ai_score": [80] * 5 + [30] * (n - 5),
+        "volume": [10_000_000] * n,
+    })
+    no_slip = BacktestEngine.run_backtest(df, slippage_bps=0)
+    slip = BacktestEngine.run_backtest(df, slippage_bps=50)
+    assert slip[1]["final_equity"] < no_slip[1]["final_equity"]
