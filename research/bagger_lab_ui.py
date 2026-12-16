@@ -52,6 +52,21 @@ def render_bagger_lab(st):
     _metric_card(top[2], "已標記核對來源", f"{verified}", "由使用者確認，不代表程式已獨立查證")
     _metric_card(top[3], "模型輸出", "情境估值", "不輸出無依據的上漲機率")
 
+    # v2.9.38 百倍數學速算：先看需要多誇張的成長，再填研究案例
+    with st.expander("🧮 百倍所需成長速算（先算數學，再談夢想）", expanded=False):
+        _yrs = st.slider("持有年數", 5, 30, 15, key="bagger_years")
+        _mult = st.selectbox("目標倍數", [10, 20, 50, 100], index=3, key="bagger_mult")
+        _need = (_mult ** (1 / _yrs) - 1) * 100
+        st.metric(f"{_yrs} 年 {_mult} 倍所需年化報酬", f"{_need:.1f}%")
+        st.caption("這是股價年化報酬，還沒扣股數稀釋與估值收縮；營收成長通常要更高。"
+                   "若所需年化超過 25%，請先質疑假設，而不是調高假設。")
+    st.markdown("#### 研究前檢查清單")
+    _chk = st.columns(4)
+    _chk[0].markdown('<div class="tqai-home-card"><h3>① 財務事實</h3><p>營收、毛利、ROIC、FCF 來自同一財報期別並已核對。</p></div>', unsafe_allow_html=True)
+    _chk[1].markdown('<div class="tqai-home-card"><h3>② 成長品質</h3><p>成長來自量、價還是併購？護城河證據是什麼？</p></div>', unsafe_allow_html=True)
+    _chk[2].markdown('<div class="tqai-home-card"><h3>③ 估值情境</h3><p>熊／基準／牛三情境都看，終值倍數不要用最高點。</p></div>', unsafe_allow_html=True)
+    _chk[3].markdown('<div class="tqai-home-card"><h3>④ 反證追蹤</h3><p>寫下什麼證據出現就放棄，並保存研究快照。</p></div>', unsafe_allow_html=True)
+
     tab_new, tab_batch, tab_saved, tab_method = st.tabs(["＋ 單檔研究", "⇧ 批次匯入", "▤ 候選資料庫", "ⓘ 方法與操作"])
 
     with tab_new:
