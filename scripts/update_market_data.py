@@ -128,6 +128,8 @@ def parse_yahoo_chart(data):
             continue
         factor = (adj[i] / c) if adj and adj[i] else 1.0
         vol = quote.get("volume", [None] * len(stamps))[i]
+        if vol == 0 and o == h == l == c:
+            continue  # Yahoo 對休市日塞的平盤零量列，不是交易日
         rows.append({
             "date": datetime.fromtimestamp(ts, TAIPEI).strftime("%Y-%m-%d"),
             "open": o * factor, "high": h * factor,
@@ -263,6 +265,21 @@ def main():
     shutil.copy2(args.db, backup)
     print(f"已備份原檔：{backup}")
     inserted = write_updates(conn, table, mapping, plans)
+    tables = {r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
+    if "sync_metadata" in tables:
+        now = datetime.now(TAIPEI).isoformat()
+        with conn:
+            for raw_code, suffix, _rows in plans:
+                count = conn.execute(
+                    f'SELECT COUNT(*) FROM "{table}" WHERE "{mapping["code"]}"=?',
+                    (raw_code,)).fetchone()[0]
+                conn.execute(
+                    "INSERT OR REPLACE INTO sync_metadata "
+                    "(ticker, resolved_symbol, last_updated, row_count) "
+                    "VALUES (?,?,?,?)",
+                    (raw_code, f"{raw_code}{suffix}", now, count))
+        print("sync_metadata 已同步更新。")
     print(f"寫入完成：{inserted} 筆。建議再跑 check_market_data.py 驗證。")
     return 0
 

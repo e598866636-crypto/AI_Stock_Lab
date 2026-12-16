@@ -163,7 +163,7 @@ def collect():
     return records, "OpenAPI 備援（只有上市/上櫃公司，缺 ETF 與興櫃）"
 
 
-def write_db(records, db_path):
+def write_db(records, db_path, source=""):
     backup = f"{db_path}.backup-{datetime.now():%Y%m%d%H%M%S}"
     shutil.copyfile(db_path, backup)
     print(f"已備份原資料庫：{backup}")
@@ -177,12 +177,26 @@ def write_db(records, db_path):
         markets = sorted({r["market"] for r in records})
         for m in markets:
             conn.execute("DELETE FROM stock_directory WHERE market = ?", (m,))
-        conn.executemany(
-            "INSERT OR REPLACE INTO stock_directory "
-            "(code, market, name, industry, is_etf, yf_suffix, last_updated) "
-            "VALUES (?,?,?,?,?,?,?)",
-            [(r["code"], r["market"], r["name"], r["industry"],
-              int(r["is_etf"]), r["yf_suffix"], now) for r in records])
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(stock_directory)")}
+        official = source.startswith("ISIN")
+        if {"etf_classification_status", "etf_source"} <= cols:
+            conn.executemany(
+                "INSERT OR REPLACE INTO stock_directory "
+                "(code, market, name, industry, is_etf, yf_suffix, last_updated, "
+                "etf_classification_status, etf_source) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
+                [(r["code"], r["market"], r["name"], r["industry"],
+                  int(r["is_etf"]), r["yf_suffix"], now,
+                  "official" if official else "unknown",
+                  "TWSE ISIN" if official else "OpenAPI fallback")
+                 for r in records])
+        else:
+            conn.executemany(
+                "INSERT OR REPLACE INTO stock_directory "
+                "(code, market, name, industry, is_etf, yf_suffix, last_updated) "
+                "VALUES (?,?,?,?,?,?,?)",
+                [(r["code"], r["market"], r["name"], r["industry"],
+                  int(r["is_etf"]), r["yf_suffix"], now) for r in records])
         conn.commit()
         total = conn.execute("SELECT COUNT(*) FROM stock_directory").fetchone()[0]
         print(f"已寫入，stock_directory 目前共 {total} 列")
@@ -211,7 +225,7 @@ def main():
             w.writerows(records)
         print(f"已輸出 {args.csv}")
     if args.db:
-        write_db(records, args.db)
+        write_db(records, args.db, source)
     else:
         print("\n（未指定 --db，沒有寫入任何資料庫；確認筆數合理後再加 --db tqai.db）")
     return 0
