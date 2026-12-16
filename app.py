@@ -48,16 +48,16 @@ from research.event_inventory import run_inventory, backfill_event_etf_classific
 from research.bagger_lab_ui import render_bagger_lab
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.29", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.32", page_icon="📈")
 
-# v2.9.29 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
+# v2.9.32 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
     from engines.seed_bootstrap import ensure_seed_directory as _ensure_seed
     _ensure_seed()
 except Exception:
     pass
 
-# v2.9.29：提升自動資料更新的清洗診斷、來源狀態視覺層級，以及同步結果的原始／最終品質區分。
+# v2.9.32：提升自動資料更新的清洗診斷、來源狀態視覺層級，以及同步結果的原始／最終品質區分。
 st.markdown("""
 <style>
 :root { --tqai-ink:#14243a; --tqai-muted:#64748b; --tqai-accent:#0f9f91; --tqai-line:#dce5ef; }
@@ -123,11 +123,38 @@ html, body, [class*="css"] { font-family: Inter, "Noto Sans TC", "Microsoft Jhen
 [data-testid="stForm"] [data-testid="stMarkdownContainer"] p { color:#475569; }
 .tqai-result-strip { display:flex; flex-wrap:wrap; gap:10px; margin:8px 0 14px; }
 .tqai-result-chip { border:1px solid #dce5ef; background:#fff; border-radius:11px; padding:9px 12px; color:#334155; font-size:.82rem; }
-@media (max-width: 720px) { .block-container { padding: .8rem .8rem 2rem; } .tqai-global-header { padding:12px 14px; } .tqai-page-hero { padding:19px; } .tqai-page-hero h1 { font-size:1.55rem; } }
+[data-testid="stSidebar"] [data-testid="stRadio"] label { padding:7px 10px; border-radius:9px; }
+[data-testid="stSidebar"] [data-testid="stRadio"] label:hover { background:#e2ebf5; }
+[data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) { background:#0f766e; color:white; font-weight:700; }
+.stMultiSelect [data-baseweb="tag"] { background:#0f766e; }
+@media (max-width: 720px) { [data-testid="stSidebar"] { min-width:240px; } .tqai-version-pill { display:none; } .block-container { padding: .8rem .8rem 2rem; } .tqai-global-header { padding:12px 14px; } .tqai-page-hero { padding:19px; } .tqai-page-hero h1 { font-size:1.55rem; } }
+
+/* v2.9.32 全版面美化：深色專業終端風 */
+[data-testid="stAppViewContainer"] { background: radial-gradient(1200px 600px at 80% -10%, #16324a 0%, #0b1220 55%) !important; color:#e6eef7; }
+[data-testid="stHeader"] { background: rgba(11,18,32,.85) !important; backdrop-filter: blur(8px); }
+[data-testid="stSidebar"] { background: linear-gradient(180deg,#0e1a2c,#0b1220) !important; border-right:1px solid #1e344d !important; }
+[data-testid="stSidebar"] * { color:#dbe7f3; }
+[data-testid="stMetric"] { background:linear-gradient(160deg,#132238,#0f1c30) !important; border:1px solid #213a57 !important; border-radius:16px !important; box-shadow:0 8px 24px rgba(0,0,0,.35) !important; }
+[data-testid="stMetricLabel"] { color:#8fb3cc !important; letter-spacing:.04em; }
+[data-testid="stMetricValue"] { color:#f2f8ff !important; }
+[data-testid="stExpander"], [data-testid="stForm"] { background:#101d31 !important; border:1px solid #213a57 !important; border-radius:16px !important; }
+[data-testid="stDataFrame"], [data-testid="stTable"] { border:1px solid #213a57 !important; border-radius:14px !important; background:#0f1c30 !important; }
+h1,h2,h3,h4 { color:#f2f8ff !important; letter-spacing:.01em; }
+p, li, .stCaption, [data-testid="stCaptionContainer"] { color:#b9cbdd; }
+.stButton > button { background:#132238; color:#e6eef7; border:1px solid #2a4a6b !important; border-radius:12px !important; }
+.stButton > button[kind="primary"] { background:linear-gradient(135deg,#0d9488,#2dd4bf) !important; color:#04241f !important; font-weight:800; border:none !important; }
+[data-testid="stSidebar"] [data-testid="stRadio"] label:hover { background:#1a2f47 !important; }
+[data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) { background:linear-gradient(90deg,#0d9488,#14b8a6) !important; color:#04241f !important; }
+.tqai-home-card,.tqai-action-card,.tqai-source-card { background:linear-gradient(160deg,#132238,#0f1c30) !important; border:1px solid #213a57 !important; color:#dbe7f3; }
+.tqai-home-card h3,.tqai-source-name { color:#f2f8ff !important; }
+.tqai-home-card p,.tqai-action-card p { color:#9db8cf !important; }
+[data-testid="stAlert"] { border-radius:14px !important; }
+hr { border-color:#213a57 !important; }
+::-webkit-scrollbar { width:10px; height:10px; } ::-webkit-scrollbar-thumb { background:#2a4a6b; border-radius:8px; }
 </style>
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.29</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.32</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -196,8 +223,10 @@ with st.sidebar:
     mode_options = ["🏠 操作總覽", "🔍 個股深度分析", "📡 全台股掃描", "🏆 全市場排行榜",
                     "📊 籌碼戰情室", "🌍 總經戰情室", "📰 自選股新聞中心", "🔬 事件研究實驗室",
                     "🚀 百倍股研究室", "🧰 資料修復中心", "🤖 自動資料更新"]
-    mode = st.selectbox("選擇工作區", mode_options, key="navigation_mode",
-                        help="可輸入關鍵字快速找到工作區。先由操作總覽查看資料狀態，再進入研究功能。")
+    st.markdown("**🧭 工作區**")
+    mode = st.radio("選擇工作區", mode_options, key="navigation_mode",
+                    label_visibility="collapsed",
+                    help="先由操作總覽查看資料狀態，再進入研究功能。")
     _sidebar_status = str(_data_health.get("status", "unknown")).upper()
     if _sidebar_status in {"STALE", "BLOCKED"}:
         st.warning(f"資料狀態：{_sidebar_status}。建議先進入資料修復中心。")
@@ -376,7 +405,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.29")
+    st.caption("版本：TQAI Pro Enterprise v2.9.32")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # ==========================================
@@ -451,7 +480,7 @@ if mode == "🚀 百倍股研究室":
 if mode == "🧰 資料修復中心":
     current_report = _data_health or {"status": "unknown", "issues": []}
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.29</div><h1>資料診斷與修復中心</h1>
+      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.32</div><h1>資料診斷與修復中心</h1>
       <p>依照「診斷 → 同步 → 修復 → 驗收」完成資料維護。所有修復都保留來源證據；不確定的價格、ETF 身分與持股變化不會被猜測補值。</p>
       <div class="tqai-hero-steps"><span>1 診斷問題</span><span>2 同步官方來源</span><span>3 修復或隔離</span><span>4 重新驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -2693,6 +2722,22 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
                                     line=dict(width=1, color='white'))), row=1, col=1)
         st.plotly_chart(fig, width="stretch")
         st.caption("分數子圖：ai_score 為趨勢狀態描述、trend_score 驗證中，皆非買賣訊號（見因子 IC 報告）。")
+        st.markdown("#### ✅ 技術條件清單（勾選條件，AND 邏輯）")
+        from engines.signal_conditions import CONDITIONS as _CONDS, evaluate_conditions as _eval_conds, latest_status as _latest_conds
+        _sel = st.multiselect("條件", list(_CONDS), default=["站上季線", "均線多頭排列"],
+                              key="signal_conditions")
+        _status = _latest_conds(recent_df)
+        _cols = st.columns(4)
+        for _i, (_name, _ok) in enumerate(_status.items()):
+            _cols[_i % 4].markdown(f"{'🟢' if _ok else '⚪'} {_name}")
+        if _sel:
+            _ev = _eval_conds(recent_df, _sel)
+            _hits = recent_df[_ev["全部成立"].values]
+            st.caption(f"所選 {len(_sel)} 個條件在區間內同時成立 {len(_hits)} 天"
+                       f"（最新一日：{'成立' if _ev['全部成立'].iloc[-1] else '未成立'}）。"
+                       "條件為狀態篩選，因子研究顯示多數技術條件短期預測力弱，非買賣建議。")
+            if not _hits.empty:
+                st.dataframe(_hits[["date", "close"]].tail(20), width="stretch", hide_index=True)
 
         st.markdown("---")
         with st.expander("🏦 大戶持股／千張大戶分析 — 資料源：TDCC集保戶股權分散表，點擊展開後執行"):
@@ -2937,7 +2982,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
 
 if mode == "🤖 自動資料更新":
     st.markdown("""<section class='tqai-page-hero'>
-      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.29</div>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.32</div>
       <h1>自動資料更新</h1>
       <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
       <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>
