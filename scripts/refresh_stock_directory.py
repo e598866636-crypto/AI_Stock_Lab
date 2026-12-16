@@ -178,7 +178,9 @@ def write_db(records, db_path):
         for m in markets:
             conn.execute("DELETE FROM stock_directory WHERE market = ?", (m,))
         conn.executemany(
-            "INSERT OR REPLACE INTO stock_directory VALUES (?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO stock_directory "
+            "(code, market, name, industry, is_etf, yf_suffix, last_updated) "
+            "VALUES (?,?,?,?,?,?,?)",
             [(r["code"], r["market"], r["name"], r["industry"],
               int(r["is_etf"]), r["yf_suffix"], now) for r in records])
         conn.commit()
