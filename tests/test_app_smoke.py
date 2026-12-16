@@ -1,0 +1,17 @@
+"""Streamlit 介面煙霧測試：11 個工作區都能渲染且不丟例外（v2.9.26 新增）。"""
+import pytest
+
+pytest.importorskip("streamlit")
+from streamlit.testing.v1 import AppTest
+
+MODES = ["🏠 操作總覽", "🔍 個股深度分析", "📡 全台股掃描", "🏆 全市場排行榜",
+         "📊 籌碼戰情室", "🌍 總經戰情室", "📰 自選股新聞中心", "🔬 事件研究實驗室",
+         "🚀 百倍股研究室", "🧰 資料修復中心", "🤖 自動資料更新"]
+
+
+@pytest.mark.parametrize("mode", MODES)
+def test_workspace_renders(mode):
+    at = AppTest.from_file("../app.py", default_timeout=30)
+    at.session_state["navigation_mode"] = mode
+    at.run()
+    assert not at.exception

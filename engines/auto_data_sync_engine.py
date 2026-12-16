@@ -1084,6 +1084,42 @@ class AutoDataSyncEngine:
             logger.exception('suppressed exception in %s', __name__)
         return summary
 
+
+    @classmethod
+    def _benchmark_chart_fallback(cls, after_date: str) -> pd.DataFrame:
+        """yfinance 的 ^TWII 常落後一個交易日（雲端實測少最新一天，v2.9.27）；
+        改用 Yahoo chart API 補 after_date 之後的完成日 K。失敗回空表，不編造。"""
+        try:
+            import requests
+            r = requests.get(
+                "https://query1.finance.yahoo.com/v8/finance/chart/%5ETWII",
+                params={"range": "10d", "interval": "1d"},
+                headers={"User-Agent": "Mozilla/5.0"}, timeout=20)
+            result = r.json()["chart"]["result"][0]
+            ts = result["timestamp"]
+            q = result["indicators"]["quote"][0]
+            rows = []
+            today = datetime.now(TAIPEI_TZ).date() if TAIPEI_TZ else date.today()
+            for i, t in enumerate(ts):
+                d = datetime.fromtimestamp(t, TAIPEI_TZ).date() if TAIPEI_TZ else date.fromtimestamp(t)
+                if d.isoformat() <= after_date or d >= today:
+                    continue
+                o, h, l, c = q["open"][i], q["high"][i], q["low"][i], q["close"][i]
+                if c is None and i == len(ts) - 1:
+                    # 最新完成日的 quote 常為 None，收盤價在 meta（雲端實測）。
+                    c = result.get("meta", {}).get("regularMarketPrice")
+                    o = o if o is not None else c
+                    h = h if h is not None else c
+                    l = l if l is not None else c
+                if None in (o, h, l, c):
+                    continue
+                rows.append({"date": d.isoformat(), "open": o, "high": h, "low": l,
+                             "close": c, "volume": q["volume"][i] or 0})
+            return pd.DataFrame(rows)
+        except Exception:
+            logger.exception("benchmark chart fallback failed")
+            return pd.DataFrame()
+
     @classmethod
     def sync_benchmarks(cls, db_path: Optional[str] = None) -> Dict[str, Any]:
         last = cls._ticker_last_date("^TWII", db_path)
@@ -1101,6 +1137,9 @@ class AutoDataSyncEngine:
             provider_latest = str(data["date"].max())[:10]
             if last and provider_latest < str(last)[:10]:
                 raise RuntimeError(f"來源日期倒退：^TWII 來源最新 {provider_latest}，本機最新 {last}；拒絕覆寫與更新來源日期")
+            extra = cls._benchmark_chart_fallback(provider_latest)
+            if not extra.empty:
+                data = pd.concat([data, extra], ignore_index=True).drop_duplicates("date", keep="last")
             DatabaseEngine.save_prices("^TWII", data, resolved_symbol="^TWII", db_path=db_path)
             meta = {"status": "ok", "ticker": "^TWII", "bars_saved": len(data), "latest_data_date": str(data["date"].max())}
             DatabaseEngine.record_data_source_sync("auto_benchmark_prices", "ok", record_count=len(data),
