@@ -48,7 +48,7 @@ from research.event_inventory import run_inventory, backfill_event_etf_classific
 from research.bagger_lab_ui import render_bagger_lab
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.44", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.45", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
@@ -154,7 +154,7 @@ hr { border-color:#213a57 !important; }
 </style>
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.44</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.45</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -439,7 +439,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.44")
+    st.caption("版本：TQAI Pro Enterprise v2.9.45")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # ==========================================
@@ -1239,6 +1239,25 @@ if mode == "📊 籌碼戰情室":
                         st.dataframe(_show.nsmallest(15, "法人合計")[["代號","名稱","外資(股)","投信(股)","自營商(股)","法人合計"]], width="stretch", hide_index=True)
             except Exception as _e:
                 st.warning(f"籌碼日報抓取失敗：{_e}")
+    with st.expander("🐋 大戶持股比例 Top（集保快照）"):
+        st.caption("TDCC 集保大戶持股比例，僅個股、排除 ETF；單一快照只能看水準、不能看變化。")
+        try:
+            import sqlite3 as _sq
+            _conn = _sq.connect("data/tqai.db")
+            _lh = __import__("pandas").read_sql(
+                "SELECT s.code AS 代號, d.name AS 名稱, s.large_holder_pct AS 大戶比例, "
+                "s.total_holders AS 股東人數, s.date AS 日期 FROM shareholding_snapshot_history s "
+                "LEFT JOIN stock_directory d ON d.code = s.code "
+                "WHERE s.date = (SELECT MAX(date) FROM shareholding_snapshot_history) "
+                "AND (d.is_etf IS NULL OR d.is_etf = 0) AND s.code NOT LIKE '00%' "
+                "ORDER BY s.large_holder_pct DESC LIMIT 20", _conn)
+            _conn.close()
+            if _lh.empty:
+                st.info("尚無集保快照，先同步資料。")
+            else:
+                st.dataframe(_lh, width="stretch", hide_index=True)
+        except Exception as _e:
+            st.caption(f"大戶持股暫無法產生：{_e}")
     if chip_flow_btn:
         with st.spinner(f"逐日抓取近 {cf_lookback} 個交易日的全市場籌碼快照並計算連續天數中（第一次查詢較慢）..."):
             try:
