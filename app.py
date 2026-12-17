@@ -48,7 +48,7 @@ from research.event_inventory import run_inventory, backfill_event_etf_classific
 from research.bagger_lab_ui import render_bagger_lab
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.42", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.43", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
@@ -154,7 +154,7 @@ hr { border-color:#213a57 !important; }
 </style>
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.42</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.43</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -439,7 +439,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.42")
+    st.caption("版本：TQAI Pro Enterprise v2.9.43")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # ==========================================
@@ -1126,7 +1126,10 @@ if mode == "🏆 全市場排行榜":
     st.caption("強勢 ∩ 60日正報酬 / 弱勢 ∩ 60日負報酬，用 TQAI 自己的趨勢分數做交集；"
                "狀態描述、非買賣建議。已排除 ETF（含槓桿/反向），只留個股；快取檔數越多榜單越完整。")
     try:
-        from engines.trend_signals import scan_cached_strength
+        import importlib as _il
+        import engines.trend_signals as _ts
+        _il.reload(_ts)
+        scan_cached_strength = _ts.scan_cached_strength
         _scan = scan_cached_strength()
         if _scan.empty:
             st.info("本機快取資料不足，先到自動資料更新同步行情。")
