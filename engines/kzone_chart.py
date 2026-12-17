@@ -7,7 +7,7 @@
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-PANELS = ["成交量", "MACD", "KD", "RSI", "分數", "OBV"]
+PANELS = ["成交量", "外資", "投信", "自營商", "MACD", "KD", "RSI", "分數", "OBV"]
 MAX_PANELS = 6
 
 
@@ -32,6 +32,14 @@ def build_kzone_figure(df, panels=None, title=""):
             colors = ["#e74c3c" if c >= o else "#2ecc71" for c, o in zip(df["close"], df["open"])]
             fig.add_trace(go.Bar(x=x, y=df["volume"], name="成交量",
                                  marker_color=colors), row=i, col=1)
+        elif panel in ("外資", "投信", "自營商"):
+            _col = {"外資": "foreign_net", "投信": "trust_net", "自營商": "dealer_net"}[panel]
+            if _col in df.columns:
+                _vals = df[_col].fillna(0)
+                _colors = ["#e74c3c" if v >= 0 else "#2ecc71" for v in _vals]
+                fig.add_trace(go.Bar(x=x, y=_vals / 1000, name=f"{panel}買賣超(千股)",
+                                     marker_color=_colors), row=i, col=1)
+                fig.add_hline(y=0, line_dash="dot", row=i, col=1)
         elif panel == "MACD" and "macd_hist" in df.columns:
             fig.add_trace(go.Bar(x=x, y=df["macd_hist"], name="MACD柱"), row=i, col=1)
             fig.add_trace(go.Scatter(x=x, y=df["macd_dif"], name="DIF", mode="lines"), row=i, col=1)
