@@ -48,7 +48,7 @@ from research.event_inventory import run_inventory, backfill_event_etf_classific
 from research.bagger_lab_ui import render_bagger_lab
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.47", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.48", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
@@ -154,7 +154,7 @@ hr { border-color:#213a57 !important; }
 </style>
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.47</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.48</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -248,9 +248,10 @@ force_refresh = False
 with st.sidebar:
     st.header("TQAI 決策中樞")
     st.caption("先確認資料，再做分析；分數不等於機率。")
-    mode_options = ["🏠 操作總覽", "🔍 個股深度分析", "📡 全台股掃描", "🏆 全市場排行榜",
-                    "📊 籌碼戰情室", "🌍 總經戰情室", "📰 自選股新聞中心", "🔬 事件研究實驗室",
-                    "🚀 百倍股研究室", "🧰 資料修復中心", "🤖 自動資料更新"]
+    # v2.9.48 功能審計：日常看盤在前、研究實驗降級在後、維護最後
+    mode_options = ["🏠 操作總覽", "🔍 個股深度分析", "🏆 全市場排行榜", "📊 籌碼戰情室",
+                    "📡 全台股掃描", "🌍 總經戰情室", "📰 自選股新聞中心",
+                    "🔬 事件研究實驗室", "🚀 百倍股研究室", "🤖 自動資料更新", "🧰 資料修復中心"]
     st.markdown("**🧭 工作區**")
     mode = st.radio("選擇工作區", mode_options, key="navigation_mode",
                     label_visibility="collapsed",
@@ -439,7 +440,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.47")
+    st.caption("版本：TQAI Pro Enterprise v2.9.48")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # ==========================================
