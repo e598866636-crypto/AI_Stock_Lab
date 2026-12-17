@@ -48,7 +48,7 @@ from research.event_inventory import run_inventory, backfill_event_etf_classific
 from research.bagger_lab_ui import render_bagger_lab
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.50", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.51", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
@@ -152,9 +152,21 @@ p, li, .stCaption, [data-testid="stCaptionContainer"] { color:#b9cbdd; }
 hr { border-color:#213a57 !important; }
 ::-webkit-scrollbar { width:10px; height:10px; } ::-webkit-scrollbar-thumb { background:#2a4a6b; border-radius:8px; }
 </style>
+<style>
+/* v2.9.51 美編：卡片層次、間距、圓角、hover */
+.tqai-home-card{border-radius:16px!important;padding:18px!important;transition:transform .15s ease,border-color .15s ease}
+.tqai-home-card:hover{transform:translateY(-2px);border-color:rgba(45,212,191,.55)!important}
+[data-testid="stMetric"]{border-radius:14px!important;padding:14px 16px!important}
+.stButton>button{border-radius:12px!important;font-weight:600}
+[data-testid="stExpander"]{border-radius:14px!important;overflow:hidden}
+h1{letter-spacing:.02em} h2,h3{letter-spacing:.01em}
+[data-testid="stDataFrame"]{border-radius:12px;overflow:hidden}
+section[data-testid="stSidebar"] .stRadio label{border-radius:10px;padding:6px 10px}
+</style>
+
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.50</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.51</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -248,7 +260,7 @@ force_refresh = False
 with st.sidebar:
     st.header("TQAI 決策中樞")
     st.caption("先確認資料，再做分析；分數不等於機率。")
-    # v2.9.50 功能審計：日常看盤在前、研究實驗降級在後、維護最後
+    # v2.9.51 功能審計：日常看盤在前、研究實驗降級在後、維護最後
     mode_options = ["🏠 操作總覽", "🔍 個股深度分析", "🏆 全市場排行榜", "📊 籌碼戰情室",
                     "📡 全台股掃描", "🌍 總經戰情室", "📰 自選股新聞中心",
                     "🔬 事件研究實驗室", "🚀 百倍股研究室", "🤖 自動資料更新", "🧰 資料修復中心"]
@@ -440,7 +452,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.50")
+    st.caption("版本：TQAI Pro Enterprise v2.9.51")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # ==========================================
