@@ -45,3 +45,55 @@ def classify_strength(df: pd.DataFrame) -> str:
     if score < 45 or not above60:
         return "弱勢"
     return "中性"
+
+
+def scan_cached_strength(db_path: str = "data/tqai.db", min_bars: int = 80):
+    """掃描本機快取股票的趨勢強弱（交集榜基礎資料）。
+
+    回傳 DataFrame：ticker, close, trend_score, mom60_pct, strength。
+    只用本機快取、不連網；資料不足的股票跳過，不編造。
+    """
+    import sqlite3
+
+    import pandas as pd
+
+    from engines.trend_score import add_trend_score
+
+    conn = sqlite3.connect(db_path)
+    try:
+        prices = pd.read_sql(
+            "SELECT ticker, date, close FROM stock_prices ORDER BY ticker, date", conn
+        )
+        try:
+            directory = pd.read_sql(
+                "SELECT code, name FROM stock_directory", conn
+            )
+            names = dict(zip(directory["code"].astype(str), directory["name"]))
+        except Exception:
+            names = {}
+    finally:
+        conn.close()
+    rows = []
+    for ticker, grp in prices.groupby("ticker"):
+        if ticker.startswith("^") or len(grp) < min_bars:
+            continue
+        df = grp.copy()
+        df["sma_20"] = df["close"].rolling(20).mean()
+        df["sma_60"] = df["close"].rolling(60).mean()
+        df = add_trend_score(df)
+        last = df.iloc[-1]
+        if pd.isna(last.get("trend_score")):
+            continue
+        mom60 = (float(last["close"]) / float(df["close"].iloc[-61]) - 1) * 100 if len(df) > 61 else float("nan")
+        rows.append({
+            "代號": ticker,
+            "名稱": names.get(str(ticker), ""),
+            "收盤": round(float(last["close"]), 2),
+            "trend_score": round(float(last["trend_score"]), 1),
+            "60日漲幅%": round(mom60, 1),
+            "狀態": classify_strength(df),
+            "日期": str(last["date"]),
+        })
+    if not rows:
+        return pd.DataFrame()
+    return pd.DataFrame(rows).sort_values("trend_score", ascending=False).reset_index(drop=True)
