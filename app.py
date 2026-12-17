@@ -48,7 +48,7 @@ from research.event_inventory import run_inventory, backfill_event_etf_classific
 from research.bagger_lab_ui import render_bagger_lab
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.43", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.44", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
@@ -154,7 +154,7 @@ hr { border-color:#213a57 !important; }
 </style>
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.43</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.44</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -439,7 +439,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.43")
+    st.caption("版本：TQAI Pro Enterprise v2.9.44")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # ==========================================
@@ -1211,6 +1211,34 @@ if mode == "🏆 全市場排行榜":
 # 逐日累積 lookback_days 天的時間序列，排的是「連續天數」，見
 # ChipFlowEngine 檔案開頭「連續性比單日更有參考價值」的設計說明。
 if mode == "📊 籌碼戰情室":
+    with st.expander("📰 籌碼日報（最新交易日法人買賣超 Top）", expanded=True):
+        st.caption("TWSE T86 官方資料，僅上市；狀態描述、非買賣建議。")
+        if st.button("抓取最新籌碼日報", key="chip_daily_btn"):
+            try:
+                from datetime import date as _d, timedelta as _td
+                from engines.institutional import fetch_institutional_day
+                _df = None; _day = None
+                for _i in range(7):
+                    _cand = _d.today() - _td(days=_i)
+                    _tmp = fetch_institutional_day(_cand)
+                    if _tmp is not None and len(_tmp):
+                        _df, _day = _tmp, _cand; break
+                if _df is None:
+                    st.warning("近 7 天無法人資料（假日或來源未更新）。")
+                else:
+                    _df = _df.copy()
+                    _df["法人合計"] = _df["foreign_net"] + _df["trust_net"] + _df["dealer_net"]
+                    _show = _df.rename(columns={"code":"代號","name":"名稱","foreign_net":"外資(股)","trust_net":"投信(股)","dealer_net":"自營商(股)"})
+                    st.success(f"資料日期 {_day}")
+                    _c1, _c2 = st.columns(2)
+                    with _c1:
+                        st.markdown("**法人買超 Top 15**")
+                        st.dataframe(_show.nlargest(15, "法人合計")[["代號","名稱","外資(股)","投信(股)","自營商(股)","法人合計"]], width="stretch", hide_index=True)
+                    with _c2:
+                        st.markdown("**法人賣超 Top 15**")
+                        st.dataframe(_show.nsmallest(15, "法人合計")[["代號","名稱","外資(股)","投信(股)","自營商(股)","法人合計"]], width="stretch", hide_index=True)
+            except Exception as _e:
+                st.warning(f"籌碼日報抓取失敗：{_e}")
     if chip_flow_btn:
         with st.spinner(f"逐日抓取近 {cf_lookback} 個交易日的全市場籌碼快照並計算連續天數中（第一次查詢較慢）..."):
             try:
