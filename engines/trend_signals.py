@@ -12,6 +12,8 @@
 """
 from __future__ import annotations
 
+import re
+
 import pandas as pd
 
 
@@ -47,11 +49,14 @@ def classify_strength(df: pd.DataFrame) -> str:
     return "中性"
 
 
-def scan_cached_strength(db_path: str = "data/tqai.db", min_bars: int = 80):
+def scan_cached_strength(db_path: str = "data/tqai.db", min_bars: int = 80, exclude_etf: bool = True):
     """掃描本機快取股票的趨勢強弱（交集榜基礎資料）。
 
     回傳 DataFrame：ticker, close, trend_score, mom60_pct, strength。
     只用本機快取、不連網；資料不足的股票跳過，不編造。
+    exclude_etf=True（預設）：排除 ETF（含槓桿/反向），交集榜只留個股——
+    大盤跌時反1自然強勢，混進個股榜會誤導。判定優先用名錄官方 is_etf，
+    名錄缺漏時用台股 ETF 代碼慣例（00 開頭）補判。
     """
     import sqlite3
 
@@ -66,16 +71,24 @@ def scan_cached_strength(db_path: str = "data/tqai.db", min_bars: int = 80):
         )
         try:
             directory = pd.read_sql(
-                "SELECT code, name FROM stock_directory", conn
+                "SELECT code, name, is_etf FROM stock_directory", conn
             )
             names = dict(zip(directory["code"].astype(str), directory["name"]))
+            etf_codes = {
+                str(c) for c, v in zip(directory["code"], directory["is_etf"])
+                if str(v).strip() in ("1", "1.0", "True", "true")
+            }
         except Exception:
             names = {}
+            etf_codes = set()
     finally:
         conn.close()
     rows = []
     for ticker, grp in prices.groupby("ticker"):
         if ticker.startswith("^") or len(grp) < min_bars:
+            continue
+        if exclude_etf and (str(ticker) in etf_codes
+                            or re.match(r"^00\d{2,4}[A-Za-z]{0,2}$", str(ticker))):
             continue
         df = grp.copy()
         df["sma_20"] = df["close"].rolling(20).mean()
