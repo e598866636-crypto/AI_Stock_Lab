@@ -27,6 +27,19 @@ def build_kzone_figure(df, panels=None, title=""):
         if col in df.columns:
             fig.add_trace(go.Scatter(x=x, y=df[col], name=name, mode="lines",
                                      line=dict(color=color, width=1)), row=1, col=1)
+    if "marker" in df.columns:
+        _b = df[df["marker"] == "B"]
+        _s = df[df["marker"] == "S"]
+        if len(_b):
+            fig.add_trace(go.Scatter(x=_b["date"], y=_b["low"] * 0.98, mode="markers+text",
+                                     text=["B"] * len(_b), textposition="bottom center",
+                                     marker=dict(symbol="triangle-up", size=14, color="#38bdf8"),
+                                     name="趨勢轉強 B"), row=1, col=1)
+        if len(_s):
+            fig.add_trace(go.Scatter(x=_s["date"], y=_s["high"] * 1.02, mode="markers+text",
+                                     text=["S"] * len(_s), textposition="top center",
+                                     marker=dict(symbol="triangle-down", size=14, color="#fb923c"),
+                                     name="趨勢轉弱 S"), row=1, col=1)
     for i, panel in enumerate(panels, start=2):
         if panel == "成交量":
             colors = ["#e74c3c" if c >= o else "#2ecc71" for c, o in zip(df["close"], df["open"])]
