@@ -48,7 +48,7 @@ from research.event_inventory import run_inventory, backfill_event_etf_classific
 from research.bagger_lab_ui import render_bagger_lab
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.49", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.50", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
@@ -154,7 +154,7 @@ hr { border-color:#213a57 !important; }
 </style>
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.49</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.50</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -248,7 +248,7 @@ force_refresh = False
 with st.sidebar:
     st.header("TQAI 決策中樞")
     st.caption("先確認資料，再做分析；分數不等於機率。")
-    # v2.9.49 功能審計：日常看盤在前、研究實驗降級在後、維護最後
+    # v2.9.50 功能審計：日常看盤在前、研究實驗降級在後、維護最後
     mode_options = ["🏠 操作總覽", "🔍 個股深度分析", "🏆 全市場排行榜", "📊 籌碼戰情室",
                     "📡 全台股掃描", "🌍 總經戰情室", "📰 自選股新聞中心",
                     "🔬 事件研究實驗室", "🚀 百倍股研究室", "🤖 自動資料更新", "🧰 資料修復中心"]
@@ -440,7 +440,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.49")
+    st.caption("版本：TQAI Pro Enterprise v2.9.50")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # ==========================================
@@ -486,20 +486,21 @@ if mode == "🏠 操作總覽":
         st.warning("目前無法確認資料狀態。請前往資料修復中心重新診斷，暫勿將未驗證資料用於近期交易決策。")
     st.markdown("### 今日重點")
     _focus = st.columns(3)
-    _focus[0].markdown('<div class="tqai-home-card"><h3>📈 大盤狀態</h3><p>先看頂部市場條的指數與權值股漲跌，再決定今天研究方向。</p></div>', unsafe_allow_html=True)
-    _focus[1].markdown('<div class="tqai-home-card"><h3>⭐ 我的追蹤</h3><p>個股分析有快速選股；條件清單可篩站上季線與均線多頭排列。</p></div>', unsafe_allow_html=True)
-    _focus[2].markdown('<div class="tqai-home-card"><h3>⚠️ 今日異常</h3><p>資料品質與待處理項目在上方指標；異常先修資料再看訊號。</p></div>', unsafe_allow_html=True)
+    _focus[0].markdown('<div class="tqai-home-card"><h3>📈 大盤狀態</h3><p>先看市場條與排行榜交集多空檔數，判斷今天是進攻還是防守。</p></div>', unsafe_allow_html=True)
+    _focus[1].markdown('<div class="tqai-home-card"><h3>⭐ 我的追蹤</h3><p>從排行榜多方交集挑候選，再進個股分析看 K-Zone 與法人。</p></div>', unsafe_allow_html=True)
+    _focus[2].markdown('<div class="tqai-home-card"><h3>⚠️ 今日異常</h3><p>籌碼日報看法人買賣超集中在哪；資料異常先修再看訊號。</p></div>', unsafe_allow_html=True)
     st.markdown("### 選擇工作流程")
     hcols = st.columns(3)
     home_cards = [
-        ("🔍 個股深度分析", "查看技術、基本面、籌碼、風險及決策依據。", "🔍 個股深度分析"),
-        ("📡 全台股掃描", "用候選清單快速篩選；掃描結果仍需個股複核。", "📡 全台股掃描"),
-        ("🚀 百倍股研究室", "輸入已核對財報數據，檢視長期成長與估值情境。", "🚀 百倍股研究室"),
-        ("🏆 全市場排行榜", "觀察最新可取得的法人交易資料及其限制。", "🏆 全市場排行榜"),
-        ("📊 籌碼戰情室", "檢視連續籌碼變化，注意資料缺漏和訊號未驗證限制。", "📊 籌碼戰情室"),
-        ("🔬 事件研究實驗室", "檢視歷史突破事件及研究資料品質。", "🔬 事件研究實驗室"),
-        ("🧰 資料修復中心", "定位無效行情、同步官方名錄、累積集保持股快照、回填 ETF 證據。", "🧰 資料修復中心"),
-        ("🤖 自動資料更新", "一鍵更新股票日 K、指數、官方名錄與到期集保持股，並保留每次同步紀錄。", "🤖 自動資料更新"),
+        ("🔍 個股深度分析", "K-Zone 多子圖、法人子圖、B/S 標記、技術條件清單。", "🔍 個股深度分析"),
+        ("🏆 全市場排行榜", "趨勢交集榜、產業地圖、法人排行，先看全市場強弱。", "🏆 全市場排行榜"),
+        ("📊 籌碼戰情室", "籌碼日報、大戶持股、法人連續買賣。", "📊 籌碼戰情室"),
+        ("📡 全台股掃描", "條件篩選候選清單，結果需個股複核。", "📡 全台股掃描"),
+        ("🌍 總經戰情室", "總經與市場環境輔助資訊。", "🌍 總經戰情室"),
+        ("📰 自選股新聞中心", "追蹤股新聞彙整。", "📰 自選股新聞中心"),
+        ("🔬 事件研究實驗室", "研究工具，結果需樣本外驗證。", "🔬 事件研究實驗室"),
+        ("🚀 百倍股研究室", "長期成長研究框架，非選股訊號。", "🚀 百倍股研究室"),
+        ("🤖 自動資料更新", "一鍵同步行情、名錄與集保持股。", "🤖 自動資料更新"),
     ]
     for i, (title, body, target) in enumerate(home_cards):
         with hcols[i % 3]:
