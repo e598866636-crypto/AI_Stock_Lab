@@ -48,7 +48,7 @@ from research.event_inventory import run_inventory, backfill_event_etf_classific
 from research.bagger_lab_ui import render_bagger_lab
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.45", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.46", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
@@ -154,7 +154,7 @@ hr { border-color:#213a57 !important; }
 </style>
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.45</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.46</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -439,7 +439,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.45")
+    st.caption("版本：TQAI Pro Enterprise v2.9.46")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # ==========================================
@@ -1145,6 +1145,25 @@ if mode == "🏆 全市場排行榜":
                 st.dataframe(_weak.head(20), width="stretch", hide_index=True)
     except Exception as _e:
         st.caption(f"趨勢交集榜暫無法產生：{_e}")
+    with st.expander("🗺️ 產業地圖（快取成分股趨勢強弱）"):
+        st.caption("依官方產業分類彙總本機快取成分股的 trend_score 平均與強勢檔數；快取越多越完整。")
+        try:
+            import sqlite3 as _sq2
+            _conn2 = _sq2.connect("data/tqai.db")
+            _dir = __import__("pandas").read_sql("SELECT code, industry FROM stock_directory", _conn2)
+            _conn2.close()
+            _scan2 = scan_cached_strength()
+            if _scan2.empty:
+                st.info("快取資料不足。")
+            else:
+                _m = _scan2.merge(_dir, left_on="代號", right_on="code", how="left")
+                _g = _m.groupby("industry").agg(成分股=("代號","count"), 平均trend_score=("trend_score","mean"),
+                                                強勢檔數=("狀態", lambda s: (s=="強勢").sum()),
+                                                平均60日漲幅=("60日漲幅%","mean")).reset_index().rename(columns={"industry":"產業"})
+                _g = _g.sort_values("平均trend_score", ascending=False)
+                st.dataframe(_g.round(1), width="stretch", hide_index=True)
+        except Exception as _e:
+            st.caption(f"產業地圖暫無法產生：{_e}")
     st.divider()
     if rank_btn:
         with st.spinner("抓取 TWSE 全市場三大法人買賣超資料中..."):
