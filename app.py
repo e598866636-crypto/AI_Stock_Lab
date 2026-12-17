@@ -48,7 +48,7 @@ from research.event_inventory import run_inventory, backfill_event_etf_classific
 from research.bagger_lab_ui import render_bagger_lab
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.46", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.47", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
@@ -154,7 +154,7 @@ hr { border-color:#213a57 !important; }
 </style>
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.46</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.47</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -439,7 +439,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.46")
+    st.caption("版本：TQAI Pro Enterprise v2.9.47")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # ==========================================
@@ -1268,7 +1268,7 @@ if mode == "📊 籌碼戰情室":
                 "s.total_holders AS 股東人數, s.date AS 日期 FROM shareholding_snapshot_history s "
                 "LEFT JOIN stock_directory d ON d.code = s.code "
                 "WHERE s.date = (SELECT MAX(date) FROM shareholding_snapshot_history) "
-                "AND (d.is_etf IS NULL OR d.is_etf = 0) AND s.code NOT LIKE '00%' "
+                "AND (d.is_etf IS NULL OR d.is_etf = 0) AND s.code NOT LIKE '00%' AND s.total_holders > 100 AND d.name IS NOT NULL "
                 "ORDER BY s.large_holder_pct DESC LIMIT 20", _conn)
             _conn.close()
             if _lh.empty:
