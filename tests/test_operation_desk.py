@@ -30,3 +30,37 @@ def test_no_intraday_no_short_picks():
     picks = select_picks(ROWS)
     assert picks["短線"] == [] and picks["隔日沖"] == []
     assert any("隔日沖" in r for r in RISK_RULES)
+
+
+def test_prices_use_mis_intraday_not_cached_close():
+    rows = [dict(r, 日期="2026-12-18") for r in ROWS]
+    intra = {"1591": {"price": 48.0, "change_pct": -9.94, "date": "20261221",
+                      "time": "12:58:00", "traded": True}}
+    picks = select_picks(rows, intra)
+    pk = [p for p in picks["波段"] if p["code"] == "1591"][0]
+    assert pk["price"] == 48.0 and pk["change_pct"] == -9.94
+    assert pk["price_source"].startswith("MIS 盤中價 2026-12-21 12:58:00")
+    assert pk["cached_close"] == 48 and pk["cached_date"] == "2026-12-18"
+    assert "盤中價" in pk["entry_zone"] and "45.60" in pk["entry_zone"]  # 48*0.95
+
+
+def test_missing_mis_labels_cached_close_with_date():
+    rows = [dict(r, 日期="2026-12-18") for r in ROWS]
+    picks = select_picks(rows, {})
+    for lst in picks.values():
+        for pk in lst:
+            assert pk["price"] == pk["cached_close"]
+            assert pk["change_pct"] is None
+            assert pk["price_source"] == "快取收盤 2026-12-18（非即時）"
+            assert "非即時" in pk["entry_zone"]
+
+
+def test_attach_intraday_prices_reanchors_levels():
+    from engines.operation_desk import attach_intraday_prices
+    rows = [dict(r, 日期="2026-12-18") for r in ROWS]
+    picks = select_picks(rows, {})
+    attach_intraday_prices(picks, {"2330": {"price": 2200.0, "change_pct": 3.53,
+                                            "date": "20261221", "time": "13:00:00",
+                                            "traded": True}})
+    pk = [p for p in picks["長線"] if p["code"] == "2330"][0]
+    assert pk["price"] == 2200.0 and "2,750.00" in pk["target"]  # 2200*1.25
