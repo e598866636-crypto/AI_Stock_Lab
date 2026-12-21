@@ -119,7 +119,7 @@ def _render_wantgoo_links(keys=None, ticker=None):
         st.caption(f"玩股網連結暫無法產生：{_e}")
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.52", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.53", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
@@ -237,7 +237,7 @@ section[data-testid="stSidebar"] .stRadio label{border-radius:10px;padding:6px 1
 
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.52</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.53</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -505,7 +505,32 @@ with st.sidebar:
         rank_btn = False
         macro_btn = False
         news_center_btn = False
-    el
+    elif mode == "🎯 Anna 股票操作區":
+        st.caption("Anna 從台股挑選短線／隔日沖／波段／長線候選，附理由、進場區、停損、目標與失效條件。")
+        run_btn = scan_btn = rank_btn = chip_flow_btn = macro_btn = news_center_btn = research_btn = False
+        force_refresh = False
+
+    elif mode == "🚀 百倍股研究室":
+        st.caption("以財務事實、估值情境與明確風險假設研究長期成長企業。")
+        st.info("先填已核對的財報數據，再閱讀熊／基準／牛情境；研究分數不是百倍機率。")
+        run_btn = scan_btn = rank_btn = chip_flow_btn = macro_btn = news_center_btn = research_btn = False
+        force_refresh = False
+    elif mode == "🧰 資料修復中心":
+        st.caption("診斷、同步和修復本機資料。外部同步只會在使用者按下按鈕後執行；未知值不會被推測填補。")
+        run_btn = scan_btn = rank_btn = chip_flow_btn = macro_btn = news_center_btn = research_btn = False
+        force_refresh = False
+    
+    st.markdown("---")
+    try:
+        db_stats = DatabaseEngine.get_db_stats()
+        st.caption(f"📦 快取股票數: {db_stats['cached_tickers']} 檔 ／ {db_stats['total_rows']} 筆K線")
+    except Exception:
+        st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
+    
+    st.markdown("---")
+    st.caption("版本：TQAI Pro Enterprise v2.9.53")
+    st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
+
 # 🎯 Anna 股票操作區（v2.9.52）：Anna 選股台（短線/隔日沖/波段/長線）
 if mode == "🎯 Anna 股票操作區":
     from engines.operation_desk import HORIZONS, RISK_RULES, select_picks
@@ -552,27 +577,6 @@ if mode == "🎯 Anna 股票操作區":
         for _r in RISK_RULES:
             st.markdown(f"- {_r}")
         _render_wantgoo_links(keys={"ranking", "major_rank", "foreign_rank", "industry"})
-
-if mode == "🚀 百倍股研究室":
-        st.caption("以財務事實、估值情境與明確風險假設研究長期成長企業。")
-        st.info("先填已核對的財報數據，再閱讀熊／基準／牛情境；研究分數不是百倍機率。")
-        run_btn = scan_btn = rank_btn = chip_flow_btn = macro_btn = news_center_btn = research_btn = False
-        force_refresh = False
-    elif mode == "🧰 資料修復中心":
-        st.caption("診斷、同步和修復本機資料。外部同步只會在使用者按下按鈕後執行；未知值不會被推測填補。")
-        run_btn = scan_btn = rank_btn = chip_flow_btn = macro_btn = news_center_btn = research_btn = False
-        force_refresh = False
-    
-    st.markdown("---")
-    try:
-        db_stats = DatabaseEngine.get_db_stats()
-        st.caption(f"📦 快取股票數: {db_stats['cached_tickers']} 檔 ／ {db_stats['total_rows']} 筆K線")
-    except Exception:
-        st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
-    
-    st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.52")
-    st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # ==========================================
 # 🏠 操作總覽：首次進入即提供清楚的工作流程與捷徑
