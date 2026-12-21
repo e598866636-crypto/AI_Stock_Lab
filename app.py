@@ -47,8 +47,79 @@ from engines.auto_data_sync_engine import AutoDataSyncEngine
 from research.event_inventory import run_inventory, backfill_event_etf_classification
 from research.bagger_lab_ui import render_bagger_lab
 
+
+
+# v2.9.52 盤中當日變化（TWSE MIS 官方即時行情，快取 60 秒節流）
+@st.cache_data(ttl=60, show_spinner=False)
+def _intraday_cached(codes_key: str):
+    import sqlite3 as _sq3
+    from engines.intraday import fetch_intraday
+    codes = [c.strip() for c in codes_key.split(",") if c.strip()]
+    markets = {}
+    try:
+        _c = _sq3.connect("data/tqai.db")
+        for _code, _mkt in _c.execute(
+                "SELECT code, market FROM stock_directory WHERE code IN (%s)"
+                % ",".join("?" * len(codes)), codes):
+            markets[_code] = "otc" if _mkt == "otc" else "tse"
+        _c.close()
+    except Exception:
+        pass
+    return fetch_intraday([(c, markets.get(c, "tse")) for c in codes])
+
+def _render_intraday():
+    st.markdown("### 📡 盤中當日變化（TWSE MIS）")
+    _codes = st.text_input("盤中追蹤代號（逗號分隔）", value="2464,1591,3441,2409,1312",
+                           key="intraday_codes")
+    if st.button("更新盤中資料", key="intraday_refresh"):
+        _intraday_cached.clear()
+    try:
+        _d = _intraday_cached(_codes)
+    except Exception as _e:
+        st.warning(f"盤中資料暫無法取得：{_e}")
+        return
+    if not _d.get("indices"):
+        st.info("目前抓不到 MIS 盤中資料（非交易時段或來源暫時不可用），不顯示推估數字。")
+        return
+    st.caption(f"資料時間：{_d.get('as_of') or '未知'}｜來源：{_d['source']}｜快取 60 秒")
+    _cols = st.columns(len(_d["indices"]))
+    for _i, _q in enumerate(_d["indices"]):
+        _cols[_i].metric(_q["name"], f"{_q['price']:,.2f}",
+                         f"{_q['change']:+,.2f} ({_q['change_pct']:+.2f}%)")
+    if _d["stocks"]:
+        st.markdown("**追蹤個股盤中**")
+        st.dataframe([{"代號": q["code"], "名稱": q["name"], "成交價": q["price"],
+                       "漲跌%": q["change_pct"], "最高": q["high"], "最低": q["low"],
+                       "成交量(張)": q["volume_lots"], "時間": q["time"]}
+                      for q in _d["stocks"]], width="stretch", hide_index=True)
+    if _d["sectors"]:
+        st.markdown("**類股指數盤中漲跌（資金方向）**")
+        st.dataframe([{"類股": q["sector"], "指數": q["price"], "漲跌%": q["change_pct"]}
+                      for q in _d["sectors"]], width="stretch", hide_index=True)
+    st.caption("類股成交比重與漲跌家數請至玩股網類股頁/騰落線查看（下方連結）；"
+               "TQAI 不抓取玩股網專有資料。")
+
+# v2.9.52 玩股網（WantGoo）公開頁面深連結：只連結、不抓取專有/登入資料
+def _render_wantgoo_links(keys=None, ticker=None):
+    try:
+        from engines.wantgoo import market_links as _wg_links, stock_url as _wg_stock
+        st.markdown("#### 🔗 玩股網資訊（WantGoo）")
+        if ticker:
+            st.link_button(f"玩股網個股頁：{ticker}（即時走勢、壓力支撐、法人、主力）",
+                           _wg_stock(ticker), use_container_width=True)
+        _links = [l for l in _wg_links() if keys is None or l["key"] in keys]
+        _cols = st.columns(3)
+        for _i, _l in enumerate(_links):
+            with _cols[_i % 3]:
+                st.link_button(_l["label"], _l["url"], use_container_width=True,
+                               help=_l["description"])
+        st.caption("玩股網為外部資訊來源，點擊後於玩股網查看即時資料；主力分點等登入/專有資料 TQAI 不抓取、不編造。"
+                   "TQAI 內建數字來自官方來源（TWSE T86、集保 TDCC、官方產業分類）。")
+    except Exception as _e:
+        st.caption(f"玩股網連結暫無法產生：{_e}")
+
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.51", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.52", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
@@ -153,7 +224,7 @@ hr { border-color:#213a57 !important; }
 ::-webkit-scrollbar { width:10px; height:10px; } ::-webkit-scrollbar-thumb { background:#2a4a6b; border-radius:8px; }
 </style>
 <style>
-/* v2.9.51 美編：卡片層次、間距、圓角、hover */
+/* v2.9.52 美編：卡片層次、間距、圓角、hover */
 .tqai-home-card{border-radius:16px!important;padding:18px!important;transition:transform .15s ease,border-color .15s ease}
 .tqai-home-card:hover{transform:translateY(-2px);border-color:rgba(45,212,191,.55)!important}
 [data-testid="stMetric"]{border-radius:14px!important;padding:14px 16px!important}
@@ -166,7 +237,7 @@ section[data-testid="stSidebar"] .stRadio label{border-radius:10px;padding:6px 1
 
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.51</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.52</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -260,8 +331,8 @@ force_refresh = False
 with st.sidebar:
     st.header("TQAI 決策中樞")
     st.caption("先確認資料，再做分析；分數不等於機率。")
-    # v2.9.51 功能審計：日常看盤在前、研究實驗降級在後、維護最後
-    mode_options = ["🏠 操作總覽", "🔍 個股深度分析", "🏆 全市場排行榜", "📊 籌碼戰情室",
+    # v2.9.52 功能審計：日常看盤在前、研究實驗降級在後、維護最後
+    mode_options = ["🏠 操作總覽", "🎯 Anna 股票操作區", "🔍 個股深度分析", "🏆 全市場排行榜", "📊 籌碼戰情室",
                     "📡 全台股掃描", "🌍 總經戰情室", "📰 自選股新聞中心",
                     "🔬 事件研究實驗室", "🚀 百倍股研究室", "🤖 自動資料更新", "🧰 資料修復中心"]
     st.markdown("**🧭 工作區**")
@@ -434,7 +505,55 @@ with st.sidebar:
         rank_btn = False
         macro_btn = False
         news_center_btn = False
-    elif mode == "🚀 百倍股研究室":
+    el
+# 🎯 Anna 股票操作區（v2.9.52）：Anna 選股台（短線/隔日沖/波段/長線）
+if mode == "🎯 Anna 股票操作區":
+    from engines.operation_desk import HORIZONS, RISK_RULES, select_picks
+    st.markdown("### 🎯 Anna 股票操作區")
+    st.caption("Anna 從台股挑選短線／隔日沖／波段／長線候選，附理由、進場區、停損、目標與失效條件。"
+               "狀態描述、非買賣建議、無獲利保證；機率為判斷式估計未校準；最終交易由你本人執行，不自動下單。")
+    try:
+        import importlib as _il2
+        import engines.trend_signals as _ts2
+        _il2.reload(_ts2)
+        @st.cache_data(ttl=600, show_spinner=False)
+        def _desk_scan():
+            return _ts2.scan_cached_strength()
+        _scan = _desk_scan()
+    except Exception as _e:
+        _scan = None
+        st.warning(f"掃描暫無法產生：{_e}")
+    if _scan is None or _scan.empty:
+        st.info("本機快取資料不足，先到自動資料更新同步行情後再看選股。")
+    else:
+        st.caption(f"掃描範圍：本機快取 {len(_scan)} 檔（已排除 ETF）；快取越多選股越完整，"
+                   "非全市場即時排名。短線/隔日沖另用 TWSE MIS 盤中資料。")
+        _rows = _scan.to_dict("records")
+        # 盤中：只查強勢候選前 30 檔，節流官方端點
+        _cand = [r for r in _rows if (r.get("trend_score") or 0) >= 45][:30]
+        _d = _intraday_cached(",".join(str(r["代號"]) for r in _cand)) if _cand else {}
+        _intra = {q["code"]: q for q in _d.get("stocks", [])}
+        st.caption(f"盤中資料時間：{_d.get('as_of') or '未知'}｜來源：{_d.get('source','')}")
+        _picks = select_picks(_rows, _intra)
+        for _hz in HORIZONS:
+            st.markdown(f"#### {_hz}推薦")
+            if _hz in ("短線", "隔日沖"):
+                st.warning("高風險週期：TQAI 證據弱，追價與隔日跳空虧損常見，部位請嚴格控制。")
+            if not _picks[_hz]:
+                st.info(f"目前無符合{_hz}判準的候選（不硬湊名單）。")
+                continue
+            st.dataframe([{"代號": pk["code"], "名稱": pk["name"], "價格": pk["price"],
+                           "trend_score": round(pk["trend_score"], 1) if pk["trend_score"] is not None else None,
+                           "理由": pk["rationale"], "進場區": pk["entry_zone"],
+                           "停損": pk["stop"], "目標": pk["target"],
+                           "失效條件": pk["invalidation"], "機率": pk["probability"]}
+                          for pk in _picks[_hz]], width="stretch", hide_index=True)
+        st.markdown("#### 風控規則")
+        for _r in RISK_RULES:
+            st.markdown(f"- {_r}")
+        _render_wantgoo_links(keys={"ranking", "major_rank", "foreign_rank", "industry"})
+
+if mode == "🚀 百倍股研究室":
         st.caption("以財務事實、估值情境與明確風險假設研究長期成長企業。")
         st.info("先填已核對的財報數據，再閱讀熊／基準／牛情境；研究分數不是百倍機率。")
         run_btn = scan_btn = rank_btn = chip_flow_btn = macro_btn = news_center_btn = research_btn = False
@@ -452,7 +571,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.51")
+    st.caption("版本：TQAI Pro Enterprise v2.9.52")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # ==========================================
@@ -501,6 +620,8 @@ if mode == "🏠 操作總覽":
     _focus[0].markdown('<div class="tqai-home-card"><h3>📈 大盤狀態</h3><p>先看市場條與排行榜交集多空檔數，判斷今天是進攻還是防守。</p></div>', unsafe_allow_html=True)
     _focus[1].markdown('<div class="tqai-home-card"><h3>⭐ 我的追蹤</h3><p>從排行榜多方交集挑候選，再進個股分析看 K-Zone 與法人。</p></div>', unsafe_allow_html=True)
     _focus[2].markdown('<div class="tqai-home-card"><h3>⚠️ 今日異常</h3><p>籌碼日報看法人買賣超集中在哪；資料異常先修再看訊號。</p></div>', unsafe_allow_html=True)
+    _render_intraday()
+    _render_wantgoo_links()
     st.markdown("### 選擇工作流程")
     hcols = st.columns(3)
     home_cards = [
@@ -1180,6 +1301,7 @@ if mode == "🏆 全市場排行榜":
                 st.dataframe(_g.round(1), width="stretch", hide_index=True)
         except Exception as _e:
             st.caption(f"產業地圖暫無法產生：{_e}")
+    _render_wantgoo_links(keys={"industry","ranking","adl","foreign_rank","major_rank","dividend_yield"})
     st.divider()
     if rank_btn:
         with st.spinner("抓取 TWSE 全市場三大法人買賣超資料中..."):
@@ -1658,6 +1780,7 @@ analysis_ticker = st.session_state.get("analysis_ticker")
 
 if mode == "🔍 個股深度分析" and analysis_ticker:
     ticker = analysis_ticker  # 讓下面既有的渲染邏輯繼續沿用 ticker 這個變數名稱
+    _render_wantgoo_links(keys={"institutional","margin","dividend_calendar"}, ticker=ticker)
     with st.spinner("啟動底層特徵引擎與 Agent 辯論中..."):
         # AI Decision Pipeline 流水線執行
         # ⚠️ 修正說明：這段原本完全沒有 try/except。DataEngine.get_stock_data()
