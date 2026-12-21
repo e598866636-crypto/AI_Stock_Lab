@@ -119,7 +119,7 @@ def _render_wantgoo_links(keys=None, ticker=None):
         st.caption(f"玩股網連結暫無法產生：{_e}")
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.53", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.54", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
@@ -237,7 +237,7 @@ section[data-testid="stSidebar"] .stRadio label{border-radius:10px;padding:6px 1
 
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.53</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.54</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -528,12 +528,12 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.53")
+    st.caption("版本：TQAI Pro Enterprise v2.9.54")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # 🎯 Anna 股票操作區（v2.9.52）：Anna 選股台（短線/隔日沖/波段/長線）
 if mode == "🎯 Anna 股票操作區":
-    from engines.operation_desk import HORIZONS, RISK_RULES, select_picks
+    from engines.operation_desk import HORIZONS, RISK_RULES, attach_intraday_prices, select_picks
     st.markdown("### 🎯 Anna 股票操作區")
     st.caption("Anna 從台股挑選短線／隔日沖／波段／長線候選，附理由、進場區、停損、目標與失效條件。"
                "狀態描述、非買賣建議、無獲利保證；機率為判斷式估計未校準；最終交易由你本人執行，不自動下單。")
@@ -558,8 +558,17 @@ if mode == "🎯 Anna 股票操作區":
         _cand = [r for r in _rows if (r.get("trend_score") or 0) >= 45][:30]
         _d = _intraday_cached(",".join(str(r["代號"]) for r in _cand)) if _cand else {}
         _intra = {q["code"]: q for q in _d.get("stocks", [])}
-        st.caption(f"盤中資料時間：{_d.get('as_of') or '未知'}｜來源：{_d.get('source','')}")
         _picks = select_picks(_rows, _intra)
+        # 補抓所有入選股的 MIS 盤中價（波段/長線入選者可能不在前 30 候選內）
+        _missing = sorted({pk["code"] for _l in _picks.values() for pk in _l} - set(_intra))
+        if _missing:
+            _d2 = _intraday_cached(",".join(str(c) for c in _missing))
+            _intra.update({q["code"]: q for q in _d2.get("stocks", [])})
+            if _d2.get("as_of"):
+                _d = _d2
+            _picks = attach_intraday_prices(_picks, _intra)
+        st.caption(f"盤中資料時間：{_d.get('as_of') or '未知'}｜來源：{_d.get('source','')}｜"
+                   "價格欄為 MIS 盤中價；抓不到者標明快取收盤日期（非即時）。")
         for _hz in HORIZONS:
             st.markdown(f"#### {_hz}推薦")
             if _hz in ("短線", "隔日沖"):
@@ -567,7 +576,11 @@ if mode == "🎯 Anna 股票操作區":
             if not _picks[_hz]:
                 st.info(f"目前無符合{_hz}判準的候選（不硬湊名單）。")
                 continue
-            st.dataframe([{"代號": pk["code"], "名稱": pk["name"], "價格": pk["price"],
+            st.dataframe([{"代號": pk["code"], "名稱": pk["name"],
+                           "盤中價/價格": pk["price"], "漲跌%": pk.get("change_pct"),
+                           "價格來源": pk.get("price_source"),
+                           "快取收盤": pk.get("cached_close"),
+                           "快取日期": pk.get("cached_date"),
                            "trend_score": round(pk["trend_score"], 1) if pk["trend_score"] is not None else None,
                            "理由": pk["rationale"], "進場區": pk["entry_zone"],
                            "停損": pk["stop"], "目標": pk["target"],
