@@ -506,77 +506,52 @@ with st.sidebar:
         macro_btn = False
         news_center_btn = False
     el
-# 🎯 Anna 股票操作區（v2.9.52）：持股操作判斷台
+# 🎯 Anna 股票操作區（v2.9.52）：Anna 選股台（短線/隔日沖/波段/長線）
 if mode == "🎯 Anna 股票操作區":
-    from engines.operation_desk import DEFAULT_HOLDINGS, RISK_RULES, judge
+    from engines.operation_desk import HORIZONS, RISK_RULES, select_picks
     st.markdown("### 🎯 Anna 股票操作區")
-    st.caption("Anna 的操作判斷台：持股成本、盤中價（TWSE MIS）、trend_score 與操作計畫。"
-               "狀態描述、非買賣建議、無獲利保證；最終交易由你本人執行，TQAI 不自動下單。")
-    _hold = []
-    _hc = st.columns(len(DEFAULT_HOLDINGS))
-    for _i, _h in enumerate(DEFAULT_HOLDINGS):
-        with _hc[_i]:
-            st.markdown(f"**{_h['name']} {_h['code']}**")
-            _cost = st.number_input("成本", value=float(_h["cost"]), min_value=0.0,
-                                    key=f"desk_cost_{_h['code']}")
-            _shares = st.number_input("股數（張）", value=0.0, min_value=0.0,
-                                      key=f"desk_shares_{_h['code']}")
-        _hold.append({**_h, "cost": _cost, "shares": _shares})
-    if st.button("更新盤中與判斷", key="desk_refresh"):
-        _intraday_cached.clear()
-    _d = _intraday_cached(",".join(h["code"] for h in _hold))
-    _quotes = {q["code"]: q for q in _d.get("stocks", [])}
-    st.caption(f"盤中資料時間：{_d.get('as_of') or '未知'}｜來源：{_d.get('source','')}")
-    # trend_score：本機快取優先，缺則 yfinance 近一年
-    def _desk_trend(code, market):
-        try:
-            import sqlite3 as _sq4
-            _c = _sq4.connect("data/tqai.db")
-            _rows = _c.execute("SELECT date,open,high,low,close,volume FROM stock_prices "
-                               "WHERE ticker=? ORDER BY date", (code,)).fetchall()
-            _c.close()
-            if len(_rows) >= 80:
-                _df = pd.DataFrame(_rows, columns=["date","open","high","low","close","volume"])
-            else:
-                import yfinance as _yf
-                _suf = "TWO" if market == "otc" else "TW"
-                _hist = _yf.Ticker(f"{code}.{_suf}").history(period="1y", auto_adjust=False)
-                _df = pd.DataFrame({"date": _hist.index.tz_localize(None),
-                                    "open": _hist.Open.values, "high": _hist.High.values,
-                                    "low": _hist.Low.values, "close": _hist.Close.values,
-                                    "volume": _hist.Volume.values})
-            from engines.trend_score import add_trend_score
-            _out = add_trend_score(_df.copy())
-            return (float(_out["trend_score"].iloc[-1]),
-                    float(_df["close"].tail(20).mean()),
-                    float(_df["close"].tail(60).mean()))
-        except Exception:
-            return (None, None, None)
-    _rows = []
-    for _h in _hold:
-        _q = _quotes.get(_h["code"], {})
-        _price = _q.get("price")
-        _score, _sma20, _sma60 = _desk_trend(_h["code"], _h["market"])
-        _j = judge(_price, _h["cost"], _score, _sma20, _sma60)
-        _rows.append({
-            "股票": f"{_h['name']} {_h['code']}", "成本": _h["cost"],
-            "盤中價": _price, "盤中漲跌%": _q.get("change_pct"),
-            "損益%": _j["pnl_pct"],
-            "損益金額": round((_price - _h["cost"]) * _h["shares"] * 1000) if (_price and _h["shares"]) else None,
-            "trend_score": round(_score, 1) if _score is not None else None,
-            "月線": round(_sma20, 1) if _sma20 else None,
-            "季線": round(_sma60, 1) if _sma60 else None,
-            "Anna 判斷": _j["action"], "理由": _j["reason"],
-        })
-    st.dataframe(_rows, width="stretch", hide_index=True)
-    st.markdown("#### 操作計畫與風控規則")
-    for _r in RISK_RULES:
-        st.markdown(f"- {_r}")
-    st.markdown("#### 操作日誌")
-    st.caption("每次調整部位後在此記錄日期、股票、動作與理由，收盤後對照計畫是否執行。")
-    st.dataframe([{"日期": "", "股票": "", "動作": "", "理由": ""}],
-                 width="stretch", hide_index=True, key="desk_log")
-    _render_wantgoo_links(keys={"major_rank", "foreign_rank", "institutional"})
+    st.caption("Anna 從台股挑選短線／隔日沖／波段／長線候選，附理由、進場區、停損、目標與失效條件。"
+               "狀態描述、非買賣建議、無獲利保證；機率為判斷式估計未校準；最終交易由你本人執行，不自動下單。")
+    try:
+        import importlib as _il2
+        import engines.trend_signals as _ts2
+        _il2.reload(_ts2)
+        @st.cache_data(ttl=600, show_spinner=False)
+        def _desk_scan():
+            return _ts2.scan_cached_strength()
+        _scan = _desk_scan()
+    except Exception as _e:
+        _scan = None
+        st.warning(f"掃描暫無法產生：{_e}")
+    if _scan is None or _scan.empty:
+        st.info("本機快取資料不足，先到自動資料更新同步行情後再看選股。")
+    else:
+        st.caption(f"掃描範圍：本機快取 {len(_scan)} 檔（已排除 ETF）；快取越多選股越完整，"
+                   "非全市場即時排名。短線/隔日沖另用 TWSE MIS 盤中資料。")
+        _rows = _scan.to_dict("records")
+        # 盤中：只查強勢候選前 30 檔，節流官方端點
+        _cand = [r for r in _rows if (r.get("trend_score") or 0) >= 45][:30]
+        _d = _intraday_cached(",".join(str(r["代號"]) for r in _cand)) if _cand else {}
+        _intra = {q["code"]: q for q in _d.get("stocks", [])}
+        st.caption(f"盤中資料時間：{_d.get('as_of') or '未知'}｜來源：{_d.get('source','')}")
+        _picks = select_picks(_rows, _intra)
+        for _hz in HORIZONS:
+            st.markdown(f"#### {_hz}推薦")
+            if _hz in ("短線", "隔日沖"):
+                st.warning("高風險週期：TQAI 證據弱，追價與隔日跳空虧損常見，部位請嚴格控制。")
+            if not _picks[_hz]:
+                st.info(f"目前無符合{_hz}判準的候選（不硬湊名單）。")
+                continue
+            st.dataframe([{"代號": pk["code"], "名稱": pk["name"], "價格": pk["price"],
+                           "trend_score": round(pk["trend_score"], 1) if pk["trend_score"] is not None else None,
+                           "理由": pk["rationale"], "進場區": pk["entry_zone"],
+                           "停損": pk["stop"], "目標": pk["target"],
+                           "失效條件": pk["invalidation"], "機率": pk["probability"]}
+                          for pk in _picks[_hz]], width="stretch", hide_index=True)
+        st.markdown("#### 風控規則")
+        for _r in RISK_RULES:
+            st.markdown(f"- {_r}")
+        _render_wantgoo_links(keys={"ranking", "major_rank", "foreign_rank", "industry"})
 
 if mode == "🚀 百倍股研究室":
         st.caption("以財務事實、估值情境與明確風險假設研究長期成長企業。")
