@@ -119,7 +119,7 @@ def _render_wantgoo_links(keys=None, ticker=None):
         st.caption(f"玩股網連結暫無法產生：{_e}")
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.54", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.55", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
@@ -127,6 +127,81 @@ try:
     _ensure_seed()
 except Exception:
     pass
+
+# v2.9.55 程式自動更新：開啟時偵測快取不足/資料落後，自動有界輪替同步。
+# 同一 session 只觸發一次（session_state guard）；快取足但來源落後時跨
+# session 6 小時節流；環境變數 TQAI_DISABLE_AUTO_UPDATE=1 可停用（測試用）。
+def _auto_update_snapshot():
+    import sqlite3 as _sq
+    _stats = {"cached_tickers": 0, "total_rows": 0}
+    _latest = None
+    _last_attempt = None
+    try:
+        _stats = DatabaseEngine.get_db_stats()
+    except Exception:
+        pass
+    try:
+        _c = _sq.connect(DatabaseEngine.DEFAULT_DB_PATH)
+        _row = _c.execute("SELECT MAX(date) FROM stock_prices").fetchone()
+        _latest = _row[0] if _row else None
+        try:
+            _r2 = _c.execute("SELECT value FROM auto_sync_config WHERE key='auto_update_last_attempt'").fetchone()
+            _last_attempt = _r2[0] if _r2 else None
+        except Exception:
+            pass
+        _c.close()
+    except Exception:
+        pass
+    return _stats, _latest, _last_attempt
+
+def _run_program_auto_update():
+    if os.environ.get("TQAI_DISABLE_AUTO_UPDATE") == "1":
+        return
+    if st.session_state.get("auto_update_attempted"):
+        return
+    try:
+        from engines.auto_update import auto_update_decision
+        _stats, _latest, _last_attempt = _auto_update_snapshot()
+        _decision = auto_update_decision(_stats.get("cached_tickers"), _latest,
+                                         already_attempted=False,
+                                         last_attempt_at=_last_attempt)
+        st.session_state["auto_update_decision"] = _decision
+        if not _decision["should_run"]:
+            st.session_state["auto_update_attempted"] = True
+            return
+        st.session_state["auto_update_attempted"] = True
+        _rounds = int(_decision["rounds"])
+        _results = []
+        with st.status(f"🔄 程式自動更新中（{'；'.join(_decision['reasons'])}），"
+                       f"共 {_rounds} 輪、每輪最多 300 檔…", expanded=True) as _status:
+            for _i in range(_rounds):
+                st.write(f"第 {_i + 1}/{_rounds} 輪同步中…")
+                _res = AutoDataSyncEngine.run(
+                    profile="auto_on_open", trigger_type="program_auto_update",
+                    db_path=DatabaseEngine.DEFAULT_DB_PATH,
+                    project_root=os.path.dirname(os.path.abspath(__file__)),
+                    universe="directory", max_tickers=300, batch_size=20)
+                _results.append({"status": _res.get("status"),
+                                 "finished_at": _res.get("finished_at")})
+                _stats2, _latest2, _ = _auto_update_snapshot()
+                st.write(f"第 {_i + 1} 輪完成：快取 {_stats2.get('cached_tickers')} 檔，"
+                         f"資料日期 {_latest2 or '未知'}（狀態 {_res.get('status')}）")
+                if (_stats2.get("cached_tickers") or 0) >= 850 and \
+                        str(_latest2 or "") >= _decision["expected_date"]:
+                    break
+            _status.update(label="🔄 程式自動更新完成", state="complete")
+        try:
+            AutoDataSyncEngine._set_config("auto_update_last_attempt",
+                                           _decision["checked_at"])
+        except Exception:
+            pass
+        st.session_state["auto_update_result"] = _results
+        st.cache_data.clear()
+    except Exception as _e:
+        st.warning(f"程式自動更新未完成（{type(_e).__name__}: {_e}）；"
+                   "可到「🤖 自動資料更新」手動同步。")
+
+_run_program_auto_update()
 
 # v2.9.41：提升自動資料更新的清洗診斷、來源狀態視覺層級，以及同步結果的原始／最終品質區分。
 st.markdown("""
@@ -237,7 +312,7 @@ section[data-testid="stSidebar"] .stRadio label{border-radius:10px;padding:6px 1
 
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.54</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.55</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -524,11 +599,16 @@ with st.sidebar:
     try:
         db_stats = DatabaseEngine.get_db_stats()
         st.caption(f"📦 快取股票數: {db_stats['cached_tickers']} 檔 ／ {db_stats['total_rows']} 筆K線")
+        _au = st.session_state.get("auto_update_decision") or {}
+        if _au:
+            st.caption(f"🔄 自動更新：資料日期 {_au.get('latest_data_date') or '未知'}"
+                       f"（應有 {_au.get('expected_date')}）｜下次預期 "
+                       f"{str(_au.get('next_expected_update') or '')[:16].replace('T', ' ')} 後開啟時")
     except Exception:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.54")
+    st.caption("版本：TQAI Pro Enterprise v2.9.55")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # 🎯 Anna 股票操作區（v2.9.52）：Anna 選股台（短線/隔日沖/波段/長線）
@@ -3297,6 +3377,27 @@ if mode == "🤖 自動資料更新":
     </section>""", unsafe_allow_html=True)
     st.info("本功能會對外部資料源發出網路請求。股票日 K 每次採輪替批次，優先補缺漏／過期代碼；單一代碼未出現在批次回應時，會有限度地再做單檔重抓。批次原始異常與最後採用資料的異常分開統計；單檔重抓若成功修復，會標示為「已恢復」，而不是把暫時性批次異常等同最終落庫錯誤。未來日期、無效 OHLC、重複日期與當日未收盤 K 棒分開統計；缺資料不會用猜測值補齊。")
 
+    st.markdown("#### 🔄 程式自動更新狀態（v2.9.55）")
+    st.caption("開啟程式時自動偵測：快取低於 850 檔或資料日期落後應有交易日"
+               "（工作日 13:30 收盤後含當日），自動輪替同步（每輪 300 檔、最多 3 輪，"
+               "同一 session 只觸發一次）。程式碼本身由 Streamlit Cloud 依 GitHub main "
+               "自動部署，不做自我修改。下方手動按鈕永遠保留。")
+    try:
+        _au_stats, _au_latest_date, _au_last_attempt = _auto_update_snapshot()
+        from engines.auto_update import auto_update_decision as _au_decide
+        _au_now = _au_decide(_au_stats.get("cached_tickers"), _au_latest_date,
+                             already_attempted=True, last_attempt_at=_au_last_attempt)
+        _au_cols = st.columns(4)
+        _au_cols[0].metric("快取股票數", f"{int(_au_stats.get('cached_tickers') or 0):,} 檔")
+        _au_cols[1].metric("K 線筆數", f"{int(_au_stats.get('total_rows') or 0):,}")
+        _au_cols[2].metric("最新資料日期", str(_au_latest_date or "未知"))
+        _au_cols[3].metric("應有資料日期", str(_au_now.get("expected_date") or "—"))
+        st.caption(f"上次自動嘗試：{_au_last_attempt or '尚無'}｜下次預期更新："
+                   f"{str(_au_now.get('next_expected_update') or '').replace('T', ' ')} 後開啟程式時"
+                   + (f"｜目前判斷：{'；'.join(_au_now['reasons'])}" if _au_now.get("reasons") else "｜目前判斷：資料已達門檻與新鮮度"))
+    except Exception as _au_exc:
+        st.caption(f"自動更新狀態暫無法讀取：{_au_exc}")
+
     try:
         _auto_latest = AutoDataSyncEngine.get_latest_run()
         _auto_history = AutoDataSyncEngine.get_run_history(limit=20)
@@ -3418,7 +3519,7 @@ if mode == "🤖 自動資料更新":
         **行情清洗規則**
         
         - 缺失或無法解析的日期、缺失／無限數值、非正價格、負成交量與不合理 OHLC 高低區間會分項計數。
-        - 未來日期會排除；當日日 K 在台北時間 17:30 前視為尚未收盤並排除。
+        - 未來日期會排除；當日日 K 在台北時間 13:30 收盤前視為尚未收盤並排除，收盤後納入（v2.9.55）。
         - 同一代碼同一天重複時只保留最後一筆，並獨立記錄重複數，不與無效列混加。
         - 批次回應的原始異常與單檔重抓後的最終異常分開；只有最終採用資料異常才直接使行情結果降級，成功重抓則保留稽核計數。
         - 來源最新日期早於本機最新日期時拒絕寫入該次同步，避免將較舊來源結果覆蓋近期狀態。

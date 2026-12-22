@@ -1,5 +1,9 @@
 """Streamlit 介面煙霧測試：12 個工作區都能渲染且不丟例外（v2.9.26 新增）。"""
+import os
+
 import pytest
+
+os.environ.setdefault("TQAI_DISABLE_AUTO_UPDATE", "1")  # 煙霧測試不打網路同步
 
 pytest.importorskip("streamlit")
 from streamlit.testing.v1 import AppTest
