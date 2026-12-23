@@ -105,3 +105,18 @@ def fetch_intraday(codes_with_market: list[tuple[str, str]] | None = None) -> di
             as_of = f"{d[:4]}-{d[4:6]}-{d[6:]} {t}"
     return {"indices": indices, "sectors": sectors, "stocks": stocks,
             "as_of": as_of, "source": SOURCE_LABEL}
+
+
+def consecutive_change_pct(rows):
+    """rows: [(date_str, close), ...] 新到舊。只在前一列為前一交易日（週一前一交易日為週五）時回單日漲跌%；
+    缺日（如指數缺 12/22）回 (None, 缺口天數)，避免把多日漲跌誤標單日。"""
+    from datetime import date, timedelta
+    if len(rows) < 2 or not rows[1][1]:
+        return None, None
+    d0 = date.fromisoformat(str(rows[0][0])[:10]); d1 = date.fromisoformat(str(rows[1][0])[:10])
+    prev = d0 - timedelta(days=1)
+    while prev.weekday() >= 5:
+        prev -= timedelta(days=1)
+    if d1 != prev:
+        return None, (d0 - d1).days
+    return (rows[0][1] / rows[1][1] - 1) * 100, 1

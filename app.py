@@ -119,7 +119,7 @@ def _render_wantgoo_links(keys=None, ticker=None):
         st.caption(f"玩股網連結暫無法產生：{_e}")
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.57", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.58", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
@@ -312,7 +312,7 @@ section[data-testid="stSidebar"] .stRadio label{border-radius:10px;padding:6px 1
 
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.57</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.58</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -345,36 +345,53 @@ except Exception as _health_exc:
     st.warning(f"資料品質檢查暫時無法完成：{type(_health_exc).__name__}: {_health_exc}")
 
 # 頂部市場條（v2.9.41 快取 10 分鐘，避免每次互動重查 DB）
-@st.cache_data(ttl=600, show_spinner=False)
+@st.cache_data(ttl=120, show_spinner=False)
 def _market_strip_html() -> str:
+    # v2.9.58：頁首優先 TWSE MIS 最新報價（含當日收盤），抓不到才退快取並標日期；
+    # 快取漲跌只算連續交易日，缺日不把多日漲跌誤標單日（12/23 指數缺 12/22 列曾誤顯示 -5.69%）。
     import sqlite3 as _sq
+    from engines.intraday import consecutive_change_pct, fetch_quotes
+    _items = [("^TWII", "t00", "加權指數"), ("2330", "2330", "台積電"),
+              ("0050", "0050", "元大台灣50"), ("2317", "2317", "鴻海"), ("2454", "2454", "聯發科")]
+    _mis = {}
+    try:
+        _mis = {q["code"]: q for q in fetch_quotes([f"tse_{c}.tw" for _, c, _ in _items])}
+    except Exception:
+        _mis = {}
     _conn = _sq.connect("data/tqai.db")
-    _strip, _dates = [], []
-    for _sym, _label in [("^TWII", "加權指數"), ("2330", "台積電"), ("0050", "元大台灣50"), ("2317", "鴻海"), ("2454", "聯發科")]:
+    _strip, _dates, _used_mis = [], [], False
+    for _sym, _code, _label in _items:
+        _q = _mis.get(_code)
+        if _q and _q.get("price"):
+            _chg = _q.get("change_pct") or 0.0
+            _arrow = "▲" if _chg > 0 else ("▼" if _chg < 0 else "—")
+            _color = "#f87171" if _chg > 0 else ("#4ade80" if _chg < 0 else "#94a3b8")
+            _d = str(_q.get("date") or "")
+            _d = f"{_d[:4]}-{_d[4:6]}-{_d[6:]}" if len(_d) == 8 else _d
+            _strip.append(f'<span style="margin-right:18px">{_label} <b>{_q["price"]:,.2f}</b> '
+                          f'<span style="color:{_color}">{_arrow} {_chg:+.2f}%</span> '
+                          f'<span style="opacity:.65">({_d} MIS)</span></span>')
+            _dates.append(_d); _used_mis = True
+            continue
         _rows = _conn.execute(
             "SELECT date, close FROM stock_prices WHERE ticker=? ORDER BY date DESC LIMIT 2",
             (_sym,)).fetchall()
         if _rows:
-            _chg = ((_rows[0][1] / _rows[1][1] - 1) * 100) if len(_rows) > 1 and _rows[1][1] else 0.0
-            _arrow = "▲" if _chg > 0 else ("▼" if _chg < 0 else "—")
-            _color = "#f87171" if _chg > 0 else ("#4ade80" if _chg < 0 else "#94a3b8")
+            _chg, _gap = consecutive_change_pct(_rows)
+            if _chg is None:
+                _chg_html = f'<span style="opacity:.65">（缺前一交易日，不計單日漲跌）</span>'
+            else:
+                _arrow = "▲" if _chg > 0 else ("▼" if _chg < 0 else "—")
+                _color = "#f87171" if _chg > 0 else ("#4ade80" if _chg < 0 else "#94a3b8")
+                _chg_html = f'<span style="color:{_color}">{_arrow} {_chg:+.2f}%</span>'
             _strip.append(f'<span style="margin-right:18px">{_label} <b>{_rows[0][1]:,.2f}</b> '
-                          f'<span style="color:{_color}">{_arrow} {_chg:+.2f}%</span> '
-                          f'<span style="opacity:.65">({_rows[0][0]})</span></span>')
+                          f'{_chg_html} <span style="opacity:.65">({_rows[0][0]} 快取)</span></span>')
             _dates.append(str(_rows[0][0]))
     _conn.close()
     if _strip and _dates:
-        from datetime import date as _d, timedelta as _td
         _latest = max(_dates)
-        _expected = _d.today()
-        while _expected.weekday() >= 5:
-            _expected -= _td(days=1)
-        if _latest < _expected.isoformat():
-            _strip.insert(0, f'<span style="margin-right:18px;color:#fbbf24">'
-                             f'⚠️ 行情列為快取收盤（最新 {_latest}，非即時）</span>')
-        else:
-            _strip.insert(0, f'<span style="margin-right:18px;opacity:.65">'
-                             f'快取收盤 {_latest}（非即時）</span>')
+        _src = "TWSE MIS 最新報價" if _used_mis else "快取收盤（非即時）"
+        _strip.insert(0, f'<span style="margin-right:18px;opacity:.65">行情列：{_src} {_latest}</span>')
     return "".join(_strip)
 
 try:
@@ -626,7 +643,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.57")
+    st.caption("版本：TQAI Pro Enterprise v2.9.58")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # 🎯 Anna 股票操作區（v2.9.52）：Anna 選股台（短線/隔日沖/波段/長線）
@@ -690,7 +707,7 @@ if mode == "🎯 Anna 股票操作區":
         _render_wantgoo_links(keys={"ranking", "major_rank", "foreign_rank", "industry"})
 
 
-# 📰 盤後籌碼快報（v2.9.57）：官方資料卡片 + 歷史累積
+# 📰 盤後籌碼快報（v2.9.58）：官方資料卡片 + 歷史累積
 if mode == "📰 盤後籌碼快報":
     from engines.chip_report import latest_chip_report, load_chip_history, save_chip_history
     st.markdown("### 📰 盤後籌碼快報")
@@ -752,9 +769,16 @@ if mode == "📰 盤後籌碼快報":
     except Exception as _e:
         st.caption(f"歷史累積暫無法寫入：{_e}")
 
-# 🔁 連買連賣統計（v2.9.57）
+# 🔁 連買連賣統計（v2.9.58）
 if mode == "🔁 連買連賣統計":
-    from engines.streak_stats import ACTORS, filter_streak_rows, streak_summary, sync_streak_history
+    # v2.9.58：雲端熱重載可能快取舊版 streak_stats（缺 filter_streak_rows）造成 ImportError，強制 reload
+    import importlib as _il_streak
+    import engines.institutional as _inst_mod
+    _il_streak.reload(_inst_mod)
+    import engines.streak_stats as _streak_mod
+    _il_streak.reload(_streak_mod)
+    ACTORS, filter_streak_rows = _streak_mod.ACTORS, _streak_mod.filter_streak_rows
+    streak_summary, sync_streak_history = _streak_mod.streak_summary, _streak_mod.sync_streak_history
     st.markdown("### 🔁 連買連賣統計")
     st.caption("上市 T86＋上櫃官方明細，排除 ETF；連買/連賣天數與累計張數，"
                "狀態描述，非買賣建議。")
