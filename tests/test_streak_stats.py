@@ -1,4 +1,4 @@
-"""聯買聯賣統計測試（v2.9.56）。"""
+"""連買連賣統計測試（v2.9.56）。"""
 import pandas as pd
 
 from engines.streak_stats import compute_streaks, streak_summary, _connect
@@ -35,3 +35,13 @@ def test_streak_summary_from_db(tmp_path):
     assert s["latest_date"] == "2026-12-23" and s["stored_days"] == 4
     assert s["counts"]["sell>=3"] == 1
     assert s["sell_top"][0]["code"] == "2409"
+
+
+def test_filter_streak_rows_by_days():
+    from engines.streak_stats import filter_streak_rows
+    rows = [{"code": "a", "streak": 3}, {"code": "b", "streak": 5},
+            {"code": "c", "streak": -10}, {"code": "d", "streak": -5}]
+    assert len(filter_streak_rows(rows, "全部", 5)) == 4
+    assert [r["code"] for r in filter_streak_rows(rows, "至少", 5)] == ["b", "c", "d"]
+    assert [r["code"] for r in filter_streak_rows(rows, "剛好", 5)] == ["b", "d"]
+    assert filter_streak_rows(rows, "至少", 20) == []

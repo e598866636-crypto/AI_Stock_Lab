@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""聯買聯賣統計（v2.9.56 新增，原創實作）。
+"""連買連賣統計（v2.9.56 新增，原創實作）。
 
 上市 TWSE T86 + 上櫃 TPEx 官方法人明細，排除 ETF，計算外資/投信/
 自營商/合計的連續買超、連續賣超天數與累計張數。每日明細累積存入
@@ -194,3 +194,14 @@ def streak_summary(actor: str = "total", db_path=None, top: int = 12) -> dict:
             "same_direction": [{"code": c, "name": names.get(c, ""),
                                 "foreign_streak": int(f[c]), "trust_streak": int(t[c])}
                                for c in same[:20]]}
+
+
+def filter_streak_rows(rows: list[dict], mode: str = "全部", days: int = 3) -> list[dict]:
+    """依天數篩選連買/連賣清單。mode: 全部/至少/剛好；days 為天數門檻。"""
+    if mode == "全部" or not days:
+        return list(rows)
+    if mode == "至少":
+        return [r for r in rows if abs(int(r.get("streak", 0))) >= days]
+    if mode == "剛好":
+        return [r for r in rows if abs(int(r.get("streak", 0))) == days]
+    return list(rows)

@@ -119,7 +119,7 @@ def _render_wantgoo_links(keys=None, ticker=None):
         st.caption(f"玩股網連結暫無法產生：{_e}")
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.56", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.57", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
@@ -312,7 +312,7 @@ section[data-testid="stSidebar"] .stRadio label{border-radius:10px;padding:6px 1
 
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.56</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.57</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -349,7 +349,7 @@ except Exception as _health_exc:
 def _market_strip_html() -> str:
     import sqlite3 as _sq
     _conn = _sq.connect("data/tqai.db")
-    _strip = []
+    _strip, _dates = [], []
     for _sym, _label in [("^TWII", "加權指數"), ("2330", "台積電"), ("0050", "元大台灣50"), ("2317", "鴻海"), ("2454", "聯發科")]:
         _rows = _conn.execute(
             "SELECT date, close FROM stock_prices WHERE ticker=? ORDER BY date DESC LIMIT 2",
@@ -359,8 +359,22 @@ def _market_strip_html() -> str:
             _arrow = "▲" if _chg > 0 else ("▼" if _chg < 0 else "—")
             _color = "#f87171" if _chg > 0 else ("#4ade80" if _chg < 0 else "#94a3b8")
             _strip.append(f'<span style="margin-right:18px">{_label} <b>{_rows[0][1]:,.2f}</b> '
-                          f'<span style="color:{_color}">{_arrow} {_chg:+.2f}%</span></span>')
+                          f'<span style="color:{_color}">{_arrow} {_chg:+.2f}%</span> '
+                          f'<span style="opacity:.65">({_rows[0][0]})</span></span>')
+            _dates.append(str(_rows[0][0]))
     _conn.close()
+    if _strip and _dates:
+        from datetime import date as _d, timedelta as _td
+        _latest = max(_dates)
+        _expected = _d.today()
+        while _expected.weekday() >= 5:
+            _expected -= _td(days=1)
+        if _latest < _expected.isoformat():
+            _strip.insert(0, f'<span style="margin-right:18px;color:#fbbf24">'
+                             f'⚠️ 行情列為快取收盤（最新 {_latest}，非即時）</span>')
+        else:
+            _strip.insert(0, f'<span style="margin-right:18px;opacity:.65">'
+                             f'快取收盤 {_latest}（非即時）</span>')
     return "".join(_strip)
 
 try:
@@ -407,7 +421,7 @@ with st.sidebar:
     st.header("TQAI 決策中樞")
     st.caption("先確認資料，再做分析；分數不等於機率。")
     # v2.9.52 功能審計：日常看盤在前、研究實驗降級在後、維護最後
-    mode_options = ["🏠 操作總覽", "🎯 Anna 股票操作區", "🔍 個股深度分析", "🏆 全市場排行榜", "📊 籌碼戰情室", "📰 盤後籌碼快報", "🔁 聯買聯賣統計",
+    mode_options = ["🏠 操作總覽", "🎯 Anna 股票操作區", "🔍 個股深度分析", "🏆 全市場排行榜", "📊 籌碼戰情室", "📰 盤後籌碼快報", "🔁 連買連賣統計",
                     "📡 全台股掃描", "🌍 總經戰情室", "📰 自選股新聞中心",
                     "🔬 事件研究實驗室", "🚀 百倍股研究室", "🤖 自動資料更新", "🧰 資料修復中心"]
     st.markdown("**🧭 工作區**")
@@ -585,7 +599,7 @@ with st.sidebar:
         run_btn = scan_btn = rank_btn = chip_flow_btn = macro_btn = news_center_btn = research_btn = False
         force_refresh = False
 
-    elif mode in ("📰 盤後籌碼快報", "🔁 聯買聯賣統計"):
+    elif mode in ("📰 盤後籌碼快報", "🔁 連買連賣統計"):
         st.caption("官方盤後資料統計；缺項標示不編造，狀態描述非買賣建議。")
         run_btn = scan_btn = rank_btn = chip_flow_btn = macro_btn = news_center_btn = research_btn = False
         force_refresh = False
@@ -612,7 +626,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.56")
+    st.caption("版本：TQAI Pro Enterprise v2.9.57")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # 🎯 Anna 股票操作區（v2.9.52）：Anna 選股台（短線/隔日沖/波段/長線）
@@ -676,7 +690,7 @@ if mode == "🎯 Anna 股票操作區":
         _render_wantgoo_links(keys={"ranking", "major_rank", "foreign_rank", "industry"})
 
 
-# 📰 盤後籌碼快報（v2.9.56）：官方資料卡片 + 歷史累積
+# 📰 盤後籌碼快報（v2.9.57）：官方資料卡片 + 歷史累積
 if mode == "📰 盤後籌碼快報":
     from engines.chip_report import latest_chip_report, load_chip_history, save_chip_history
     st.markdown("### 📰 盤後籌碼快報")
@@ -711,7 +725,8 @@ if mode == "📰 盤後籌碼快報":
     st.dataframe([{"法人": n, "現貨買賣超(億)": _cash.get(k), "期貨淨部位(口)": _ifut.get(k)}
                   for k, n in [("foreign", "外資"), ("trust", "投信"), ("dealer", "自營商")]],
                  width="stretch", hide_index=True)
-    st.caption(f"合計現貨：{_cash.get('total')} 億｜上市成交金額：{_rep.get('turnover_yi')} 億")
+    st.caption(f"合計現貨：{_cash.get('total')} 億｜成交金額：{_rep.get('turnover_yi')} 億"
+               f"（{_rep.get('turnover_note', '上市')}）")
     _ret = _rep.get("retail") or {}
     _cols = st.columns(4)
     for _c, _lab, _val in zip(_cols, ["小台散戶指標", "微台散戶指標", "PC ratio", "VIX"],
@@ -737,20 +752,29 @@ if mode == "📰 盤後籌碼快報":
     except Exception as _e:
         st.caption(f"歷史累積暫無法寫入：{_e}")
 
-# 🔁 聯買聯賣統計（v2.9.56）
-if mode == "🔁 聯買聯賣統計":
-    from engines.streak_stats import ACTORS, streak_summary, sync_streak_history
-    st.markdown("### 🔁 聯買聯賣統計")
+# 🔁 連買連賣統計（v2.9.57）
+if mode == "🔁 連買連賣統計":
+    from engines.streak_stats import ACTORS, filter_streak_rows, streak_summary, sync_streak_history
+    st.markdown("### 🔁 連買連賣統計")
     st.caption("上市 T86＋上櫃官方明細，排除 ETF；連買/連賣天數與累計張數，"
                "狀態描述，非買賣建議。")
     _actor_label = st.radio("法人別", list(ACTORS.values()), horizontal=True, key="streak_actor")
     _actor = [k for k, v in ACTORS.items() if v == _actor_label][0]
-    if st.button("🔄 回補/更新聯買聯賣歷史（上限 40 交易日）", key="streak_sync"):
+    if st.button("🔄 回補/更新連買連賣歷史（上限 40 交易日）", key="streak_sync"):
         with st.spinner("回補官方法人明細…"):
             _sync = sync_streak_history(days=20)
         st.success(f"已存 {_sync['stored_days']} 個交易日，最新 {_sync['latest_date']}"
                    f"；缺口：{_sync['missing'] or '無'}")
     _sum = streak_summary(_actor)
+    if (not _sum.get("latest_date") and not st.session_state.get("streak_auto_sync_done")
+            and not os.environ.get("PYTEST_CURRENT_TEST")
+            and os.environ.get("TQAI_DISABLE_STREAK_AUTO_SYNC") != "1"):
+        st.session_state["streak_auto_sync_done"] = True
+        with st.spinner("首次開啟，自動回補連買連賣歷史（上限 20 交易日）…"):
+            _sync = sync_streak_history(days=20)
+        st.success(f"自動回補完成：已存 {_sync['stored_days']} 個交易日，"
+                   f"最新 {_sync['latest_date']}；缺口：{_sync['missing'] or '無'}")
+        _sum = streak_summary(_actor)
     if not _sum.get("latest_date"):
         st.info("尚無歷史資料，按上方按鈕回補官方法人明細後顯示。")
     else:
@@ -759,13 +783,25 @@ if mode == "🔁 聯買聯賣統計":
         _c = _sum["counts"]
         st.markdown(f"連買 ≥3/≥5/≥10 日：{_c['buy>=3']} / {_c['buy>=5']} / {_c['buy>=10']} 檔｜"
                     f"連賣 ≥3/≥5/≥10 日：{_c['sell>=3']} / {_c['sell>=5']} / {_c['sell>=10']} 檔")
+        _fc1, _fc2 = st.columns(2)
+        _fmode = _fc1.radio("天數篩選", ["全部", "至少", "剛好"], horizontal=True,
+                            key="streak_filter_mode")
+        _fdays = _fc2.slider("天數", 1, 20, 5, key="streak_filter_days",
+                             disabled=(_fmode == "全部"))
+        _buy_rows = filter_streak_rows(_sum["buy_top"], _fmode, _fdays)
+        _sell_rows = filter_streak_rows(_sum["sell_top"], _fmode, _fdays)
+        _label = "全部" if _fmode == "全部" else f"{_fmode} {_fdays} 日"
+        st.caption(f"篩選：{_label}｜連買 {len(_buy_rows)} 檔、連賣 {len(_sell_rows)} 檔"
+                   "（清單為 Top 範圍內過濾）")
         _l, _r = st.columns(2)
         with _l:
             st.markdown("#### 連買 Top")
-            st.dataframe(_sum["buy_top"], width="stretch", hide_index=True)
+            st.dataframe(_buy_rows or [{"說明": "無符合天數名單"}],
+                         width="stretch", hide_index=True)
         with _r:
             st.markdown("#### 連賣 Top")
-            st.dataframe(_sum["sell_top"], width="stretch", hide_index=True)
+            st.dataframe(_sell_rows or [{"說明": "無符合天數名單"}],
+                         width="stretch", hide_index=True)
         st.markdown("#### 外資＋投信同向連買 ≥3 日")
         st.dataframe(_sum["same_direction"] or [{"說明": "目前無符合名單"}],
                      width="stretch", hide_index=True)
