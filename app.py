@@ -119,7 +119,7 @@ def _render_wantgoo_links(keys=None, ticker=None):
         st.caption(f"玩股網連結暫無法產生：{_e}")
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.58", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.59", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
@@ -312,7 +312,7 @@ section[data-testid="stSidebar"] .stRadio label{border-radius:10px;padding:6px 1
 
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.58</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.59</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -643,7 +643,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.58")
+    st.caption("版本：TQAI Pro Enterprise v2.9.59")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # 🎯 Anna 股票操作區（v2.9.52）：Anna 選股台（短線/隔日沖/波段/長線）
@@ -803,7 +803,7 @@ if mode == "🔁 連買連賣統計":
         st.info("尚無歷史資料，按上方按鈕回補官方法人明細後顯示。")
     else:
         st.caption(f"資料日期：{_sum['latest_date']}｜累積 {_sum['stored_days']} 個交易日"
-                   f"｜追蹤 {_sum.get('universe')} 檔（排除 ETF）")
+                   f"｜追蹤普通股 {_sum.get('universe')} 檔（上市/上櫃，排除 ETF/權證）")
         _c = _sum["counts"]
         st.markdown(f"連買 ≥3/≥5/≥10 日：{_c['buy>=3']} / {_c['buy>=5']} / {_c['buy>=10']} 檔｜"
                     f"連賣 ≥3/≥5/≥10 日：{_c['sell>=3']} / {_c['sell>=5']} / {_c['sell>=10']} 檔")
@@ -812,11 +812,13 @@ if mode == "🔁 連買連賣統計":
                             key="streak_filter_mode")
         _fdays = _fc2.slider("天數", 1, 20, 5, key="streak_filter_days",
                              disabled=(_fmode == "全部"))
-        _buy_rows = filter_streak_rows(_sum["buy_top"], _fmode, _fdays)
-        _sell_rows = filter_streak_rows(_sum["sell_top"], _fmode, _fdays)
+        # v2.9.59：以全體名單篩選計數（與總覽一致），清單僅顯示前 20 名
+        _buy_all = filter_streak_rows(_sum.get("buy_all") or _sum["buy_top"], _fmode, _fdays)
+        _sell_all = filter_streak_rows(_sum.get("sell_all") or _sum["sell_top"], _fmode, _fdays)
+        _buy_rows, _sell_rows = _buy_all[:20], _sell_all[:20]
         _label = "全部" if _fmode == "全部" else f"{_fmode} {_fdays} 日"
-        st.caption(f"篩選：{_label}｜連買 {len(_buy_rows)} 檔、連賣 {len(_sell_rows)} 檔"
-                   "（清單為 Top 範圍內過濾）")
+        st.caption(f"篩選：{_label}｜全體符合連買 {len(_buy_all)} 檔、連賣 {len(_sell_all)} 檔"
+                   "（清單顯示前 20 名）")
         _l, _r = st.columns(2)
         with _l:
             st.markdown("#### 連買 Top")

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import sqlite3
 from datetime import date, timedelta
 
@@ -18,6 +19,7 @@ import pandas as pd
 import requests
 
 from engines.institutional import fetch_institutional_day
+from engines.name_fixes import clean_name
 
 logger = logging.getLogger(__name__)
 HEADERS = {"User-Agent": "Mozilla/5.0"}
@@ -91,18 +93,36 @@ def _etf_codes() -> set:
     return out
 
 
-def _names() -> dict:
+def _seed_rows() -> list:
     import csv
     seed = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                         "data", "seed_stock_directory.csv")
-    out = {}
     try:
         with open(seed, encoding="utf-8") as f:
-            for row in csv.DictReader(f):
-                out[str(row["code"]).strip()] = row.get("name", "")
+            return list(csv.DictReader(f))
     except Exception:
         logger.exception("seed directory read failed")
-    return out
+        return []
+
+
+def ordinary_codes() -> set:
+    """普通股白名單（v2.9.59）：上市/上櫃、非 ETF、四碼數字代號且有產業別。
+    排除權證、ETF、REIT、DR、特別股與興櫃，避免追蹤檔數灌水至上萬檔。"""
+    return {str(r["code"]).strip() for r in _seed_rows()
+            if r.get("market") in ("listed", "otc") and str(r.get("is_etf")) == "0"
+            and re.fullmatch(r"\d{4}", str(r["code"]).strip())
+            and str(r.get("industry") or "").strip()}
+
+
+def _norm_code(code) -> str:
+    """正規化代號變體：去空白/大寫/去 .TW/.TWO 後綴，避免同檔重複計數。"""
+    c = str(code or "").strip().upper()
+    return re.sub(r"\.(TW|TWO)$", "", c)
+
+
+def _names() -> dict:
+    return {str(r["code"]).strip(): clean_name(r["code"], r.get("name", ""))
+            for r in _seed_rows()}
 
 
 def sync_streak_history(days: int = 20, db_path=None, session=None) -> dict:
@@ -110,7 +130,7 @@ def sync_streak_history(days: int = 20, db_path=None, session=None) -> dict:
     days = min(days, MAX_BACKFILL_DAYS)
     conn = _connect(db_path)
     have = {r[0] for r in conn.execute("SELECT DISTINCT date FROM inst_daily_history")}
-    names, etfs = _names(), _etf_codes()
+    names, ordinary = _names(), ordinary_codes()
     fetched, missing, cursor, attempts = [], [], date.today(), 0
     while len(fetched) + len([d for d in have]) < days and attempts < days * 2 + 14:
         attempts += 1
@@ -120,7 +140,8 @@ def sync_streak_history(days: int = 20, db_path=None, session=None) -> dict:
             frames = [f for f in frames if f is not None and not f.empty]
             if frames:
                 df = pd.concat(frames)
-                df = df[~df["code"].isin(etfs)]
+                df["code"] = df["code"].map(_norm_code)
+                df = df[df["code"].isin(ordinary)].drop_duplicates("code")
                 conn.executemany(
                     "INSERT OR REPLACE INTO inst_daily_history VALUES (?,?,?,?,?,?)",
                     [(r.date, r.code, names.get(r.code, ""), r.foreign_net,
@@ -175,22 +196,37 @@ def streak_summary(actor: str = "total", db_path=None, top: int = 12) -> dict:
     conn.close()
     if df.empty:
         return {"actor": actor, "latest_date": None, "stored_days": 0, "buy_top": [],
-                "sell_top": [], "counts": {}, "same_direction": []}
+                "sell_top": [], "buy_all": [], "sell_all": [], "counts": {},
+                "same_direction": [], "universe": 0}
+    # v2.9.59：既有 DB 可能存有權證/ETF 等非普通股，讀取時以白名單過濾，
+    # 代號正規化去重，名稱以修正表覆蓋（DB 內舊亂碼不顯示）。
+    df["code"] = df["code"].map(_norm_code)
+    df = df[df["code"].isin(ordinary_codes())]
+    df = df.drop_duplicates(["date", "code"], keep="last")
+    if df.empty:
+        return {"actor": actor, "latest_date": latest, "stored_days": stored,
+                "buy_top": [], "sell_top": [], "buy_all": [], "sell_all": [],
+                "counts": {}, "same_direction": [], "universe": 0}
+    names_map = _names()
+    df["name"] = df["code"].map(lambda c: names_map.get(c, ""))
     streaks = compute_streaks(df, actor)
     counts = {f"buy>={n}": int((streaks["streak"] >= n).sum()) for n in (3, 5, 10)}
     counts.update({f"sell>={n}": int((streaks["streak"] <= -n).sum()) for n in (3, 5, 10)})
-    buy = streaks[streaks["streak"] > 0].sort_values(
-        ["streak", "cum_lots"], ascending=False).head(top)
-    sell = streaks[streaks["streak"] < 0].sort_values(
-        ["streak", "cum_lots"]).head(top)
+    buy_all = streaks[streaks["streak"] > 0].sort_values(
+        ["streak", "cum_lots"], ascending=False)
+    sell_all = streaks[streaks["streak"] < 0].sort_values(["streak", "cum_lots"])
+    buy, sell = buy_all.head(top), sell_all.head(top)
     # 外資+投信同向連買 >=3 日
     f = compute_streaks(df, "foreign").set_index("code")["streak"]
     t = compute_streaks(df, "trust").set_index("code")["streak"]
     same = [c for c in f.index if c in t.index and f[c] >= 3 and t[c] >= 3]
-    names = _names()
+    names = names_map
+    universe = int(df[df["date"] == df["date"].max()]["code"].nunique())
     return {"actor": actor, "latest_date": latest, "stored_days": stored,
-            "universe": int(streaks.shape[0]), "counts": counts,
+            "universe": universe, "counts": counts,
             "buy_top": buy.to_dict("records"), "sell_top": sell.to_dict("records"),
+            "buy_all": buy_all.to_dict("records"),
+            "sell_all": sell_all.to_dict("records"),
             "same_direction": [{"code": c, "name": names.get(c, ""),
                                 "foreign_streak": int(f[c]), "trust_streak": int(t[c])}
                                for c in same[:20]]}
