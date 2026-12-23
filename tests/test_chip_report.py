@@ -6,11 +6,11 @@ from engines.chip_report import (parse_bfi82u, parse_fut_contracts_csv,
 
 
 def test_parse_bfi82u():
-    payload = {"data": [["自營商(自行買賣)", "0", "0", "-3,593,278,507"],
-                        ["自營商(避險)", "0", "0", "-2,281,250,838"],
-                        ["投信", "0", "0", "-7,718,967,377"],
-                        ["外資及陸資(不含外資自營商)", "0", "0", "10,389,538,070"],
-                        ["合計", "0", "0", "-3,203,958,652"]]}
+    payload = {"data": [["自營商(自行買賣)", "4,697,471,317", "8,290,749,824", "-3,593,278,507"],
+                        ["自營商(避險)", "1,785,043,962", "4,066,294,800", "-2,281,250,838"],
+                        ["投信", "49,062,277,418", "56,781,244,795", "-7,718,967,377"],
+                        ["外資及陸資(不含外資自營商)", "264,355,062,809", "253,965,524,739", "10,389,538,070"],
+                        ["合計", "319,899,855,506", "323,103,814,158", "-3,203,958,652"]]}
     out = parse_bfi82u(payload)
     assert out["foreign"] == 103.9 and out["trust"] == -77.19
     assert out["dealer"] == -58.75 and out["total"] == -32.04
@@ -49,3 +49,19 @@ def test_history_roundtrip(tmp_path):
     save_chip_history({"date": "2026-12-23", "indices": {"taiex": {"close": 37271.13}}}, db)
     hist = load_chip_history(db_path=db)
     assert hist[0]["date"] == "2026-12-23"
+
+
+def test_parse_bfi82u_rejects_cumulative_and_wrong_date():
+    import pytest
+    from engines.chip_report import parse_mi_turnover
+    bad = {"stat": "OK", "date": "20261223",
+           "fields": ["單位名稱", "買進金額", "賣出金額", "買賣差額"],
+           "data": [["外資及陸資(不含外資自營商)", "9,000,000,000,000",
+                     "9,597,020,000,000", "-597,020,000,000"]]}
+    with pytest.raises(ValueError):
+        parse_bfi82u(bad, expected_date="20261223")
+    ok = {"stat": "OK", "date": "20261222", "data": []}
+    with pytest.raises(ValueError):
+        parse_bfi82u(ok, expected_date="20261223")
+    ms = {"tables": [{"data": [["總計(1~15)", "732,987,265,306", "0", "0"]]}]}
+    assert parse_mi_turnover(ms) == 7329.87

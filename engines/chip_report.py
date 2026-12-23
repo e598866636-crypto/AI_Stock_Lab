@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""盤後籌碼快報（v2.9.56 新增，原創實作）。
+"""盤後籌碼快報（v2.9.56 新增、v2.9.57 驗證防呆，原創實作）。
 
 以 TWSE / TPEx / TAIFEX 官方公開資料計算：指數、台指期與期現價差、
 三大法人現貨金額與期貨淨部位、散戶指標、PC ratio、類股資金占比。
@@ -45,12 +45,32 @@ def _get(session, url, params=None, timeout=20):
 
 
 # ---------- 純解析函式（可單元測試） ----------
-def parse_bfi82u(payload: dict) -> dict:
-    """三大法人買賣金額（元）→ 億。官方可能事後修正，以抓取當下值為準。"""
+def parse_bfi82u(payload: dict, expected_date: str | None = None) -> dict:
+    """三大法人買賣金額（元）→ 億。官方可能事後修正，以抓取當下值為準。
+
+    v2.9.57 防呆：驗證 stat/日期/欄位名，依欄位名取買賣差額，
+    且買賣金額量級須合理（單日法人買進不可能達數兆），
+    避免累計口徑或錯欄位被當單日顯示（雲端曾出現外資 -5,970 億）。
+    """
+    if payload.get("stat") not in (None, "OK"):
+        raise ValueError(f"BFI82U stat={payload.get('stat')}")
+    if expected_date and payload.get("date") not in (None, expected_date):
+        raise ValueError(f"BFI82U date {payload.get('date')} != {expected_date}")
+    fields = payload.get("fields") or ["單位名稱", "買進金額", "賣出金額", "買賣差額"]
+    try:
+        i_buy, i_sell, i_diff = (fields.index("買進金額"), fields.index("賣出金額"),
+                                 fields.index("買賣差額"))
+    except ValueError as exc:
+        raise ValueError(f"BFI82U fields unexpected: {fields}") from exc
     out = {"foreign": None, "trust": None, "dealer": None, "total": None}
     dealer = 0.0
     for row in payload.get("data", []):
-        name, diff = str(row[0]), _num(row[3]) / 1e8
+        buy, sell = _num(row[i_buy]), _num(row[i_sell])
+        if max(buy, sell) > 2e12:  # 單日單一法人買賣逾 2 兆必為累計口徑
+            raise ValueError("BFI82U amount out of single-day range (cumulative?)")
+        name, diff = str(row[0]), _num(row[i_diff]) / 1e8
+        if abs(_num(row[i_diff]) - (buy - sell)) > 1e6:
+            raise ValueError("BFI82U diff != buy-sell")
         if name.startswith("自營商"):
             dealer += diff
         elif name == "投信":
@@ -61,7 +81,20 @@ def parse_bfi82u(payload: dict) -> dict:
             out["total"] = round(diff, 2)
     if dealer:
         out["dealer"] = round(dealer, 2)
+    parts = [out[k] for k in ("foreign", "trust", "dealer")]
+    if out["total"] is not None and all(v is not None for v in parts):
+        if abs(sum(parts) - out["total"]) > 0.5:
+            raise ValueError("BFI82U parts do not sum to total")
     return out
+
+
+def parse_mi_turnover(payload: dict) -> float | None:
+    """MI_INDEX type=MS 大盤統計「總計(1~15)」成交金額（元）→ 億。"""
+    for table in payload.get("tables", []):
+        for row in table.get("data", []):
+            if str(row[0]).strip().startswith("總計"):
+                return round(_num(row[1]) / 1e8, 2)
+    return None
 
 
 def parse_mi_index(payload: dict) -> dict:
@@ -220,7 +253,7 @@ def fetch_chip_report(day: date, session=None) -> dict:
     def _cash():
         payload = _get(session, "https://www.twse.com.tw/rwd/zh/fund/BFI82U",
                        {"dayDate": ymd, "type": "day", "response": "json"}).json()
-        report["inst_cash"] = parse_bfi82u(payload)
+        report["inst_cash"] = parse_bfi82u(payload, expected_date=ymd)
         if report["inst_cash"].get("foreign") is None:
             raise ValueError("no inst cash")
 
@@ -266,9 +299,21 @@ def fetch_chip_report(day: date, session=None) -> dict:
     def _sectors():
         text = _get(session, "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY_ALL",
                     {"date": ymd, "response": "json"}).text
-        rows = [{"code": r.get("證券代號"), "value": r.get("成交金額")}
-                for r in csv.DictReader(io.StringIO(text))]
-        report["turnover_yi"] = round(sum(_num(r["value"]) for r in rows) / 1e8, 2)
+        raw = list(csv.DictReader(io.StringIO(text)))
+        roc = f"{day.year - 1911}{day.month:02d}{day.day:02d}"
+        dates = {str(r.get("日期", "")).strip().strip('"') for r in raw}
+        if dates and roc not in dates:
+            raise ValueError(f"STOCK_DAY_ALL date {dates} != {roc}")
+        rows = [{"code": r.get("證券代號"), "value": r.get("成交金額")} for r in raw]
+        # 成交金額以 MI_INDEX 大盤統計官方總計為準，不以個股加總冒充
+        ms = _get(session, "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX",
+                  {"date": ymd, "type": "MS", "response": "json"}).json()
+        report["turnover_yi"] = parse_mi_turnover(ms)
+        if report["turnover_yi"] is None:
+            report["turnover_yi"] = round(sum(_num(r["value"]) for r in rows) / 1e8, 2)
+            report["turnover_note"] = "個股成交金額加總（含 ETF/權證）"
+        else:
+            report["turnover_note"] = "上市總成交金額（MI_INDEX 總計）"
         report["sectors"] = sector_shares(rows, _industry_map())
         if not report["sectors"]:
             raise ValueError("no sectors")
