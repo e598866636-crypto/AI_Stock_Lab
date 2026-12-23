@@ -811,8 +811,11 @@ class AutoDataSyncEngine:
             stats["duplicate_date_rows"] = int(candidate.duplicated(subset=["date"], keep="last").sum())
             candidate = candidate.drop_duplicates(subset=["date"], keep="last").sort_values("date")
 
-        # A same-day daily bar is not considered final until the conservative 17:30 Taipei buffer.
-        allow_today = market_now.weekday() < 5 and (market_now.hour > 17 or (market_now.hour == 17 and market_now.minute >= 30))
+        # 台股 13:30 收盤（Asia/Taipei）：收盤後當日日 K 視為完成並納入；
+        # 收盤前排除未完成當日列。舊版 17:30 門檻使 16:02 同步排除當日
+        # 收盤列、資料日永遠落後一天（v2.9.55 修正，見 engines/auto_update.py）。
+        from engines.auto_update import MARKET_CLOSE as _MARKET_CLOSE
+        allow_today = market_now.weekday() < 5 and market_now.time() >= _MARKET_CLOSE
         if not candidate.empty and not allow_today:
             today_mask = candidate["date"] == today_text
             stats["partial_current_day_rows"] = int(today_mask.sum())
@@ -1099,10 +1102,12 @@ class AutoDataSyncEngine:
             ts = result["timestamp"]
             q = result["indicators"]["quote"][0]
             rows = []
-            today = datetime.now(TAIPEI_TZ).date() if TAIPEI_TZ else date.today()
+            from engines.auto_update import expected_latest_trading_day as _expected_day
+            _latest_allowed = _expected_day()
             for i, t in enumerate(ts):
                 d = datetime.fromtimestamp(t, TAIPEI_TZ).date() if TAIPEI_TZ else date.fromtimestamp(t)
-                if d.isoformat() <= after_date or d >= today:
+                # 收盤後允許當日列；收盤前只到前一交易日（v2.9.55）
+                if d.isoformat() <= after_date or d > _latest_allowed:
                     continue
                 o, h, l, c = q["open"][i], q["high"][i], q["low"][i], q["close"][i]
                 if c is None and i == len(ts) - 1:
