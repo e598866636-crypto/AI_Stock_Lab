@@ -19,6 +19,7 @@ from typing import Dict, Optional, Tuple
 import pandas as pd
 import requests
 from engines.logging_config import get_logger
+from engines.name_fixes import clean_name
 logger = get_logger(__name__)
 
 
@@ -125,7 +126,8 @@ class StockDirectoryEngine:
         match = cls._COMBINED_RE.match(value)
         if not match:
             return None, None
-        return match.group(1).upper(), match.group(2).strip()
+        code = match.group(1).upper()
+        return code, clean_name(code, match.group(2).strip())
 
     @classmethod
     def _extract_market_records(cls, html: str, market: str) -> pd.DataFrame:

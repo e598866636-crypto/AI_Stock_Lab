@@ -114,7 +114,7 @@ code,market,name,industry,is_etf,yf_suffix,etf_classification_status,etf_source
 6729,emerging,機光科技,光電業,0,.TWO,official,TWSE ISIN
 6734,emerging,安盛生,生技醫療業,0,.TWO,official,TWSE ISIN
 6737,emerging,秀育,電腦及週邊設備業,0,.TWO,official,TWSE ISIN
-6738,emerging,鼎��,資訊服務業,0,.TWO,official,TWSE ISIN
+6738,emerging,鼎恒,資訊服務業,0,.TWO,official,TWSE ISIN
 6744,emerging,豐技生技,生技醫療業,0,.TWO,official,TWSE ISIN
 6748,emerging,亞果生醫,生技醫療業,0,.TWO,official,TWSE ISIN
 6750,emerging,泰創工程,其他電子業,0,.TWO,official,TWSE ISIN
@@ -148,7 +148,7 @@ code,market,name,industry,is_etf,yf_suffix,etf_classification_status,etf_source
 6848,emerging,拉法醫,生技醫療業,0,.TWO,official,TWSE ISIN
 6849,emerging,奇鼎科技,其他電子業,0,.TWO,official,TWSE ISIN
 6850,emerging,光鼎生技,生技醫療業,0,.TWO,official,TWSE ISIN
-6857,emerging,宏�硒撢�,生技醫療業,0,.TWO,official,TWSE ISIN
+6857,emerging,宏碁智醫,生技醫療業,0,.TWO,official,TWSE ISIN
 6858,emerging,愛比科技,電腦及週邊設備業,0,.TWO,official,TWSE ISIN
 6864,emerging,元樟生技,生技醫療業,0,.TWO,official,TWSE ISIN
 6867,emerging,坦德科技,光電業,0,.TWO,official,TWSE ISIN
@@ -212,7 +212,7 @@ code,market,name,industry,is_etf,yf_suffix,etf_classification_status,etf_source
 7669,emerging,碩正科技,半導體業,0,.TWO,official,TWSE ISIN
 7686,emerging,捷立康,生技醫療業,0,.TWO,official,TWSE ISIN
 7702,emerging,前端風電,綠能環保,0,.TWO,official,TWSE ISIN
-7706,emerging,宏�硈邿F,其他業,0,.TWO,official,TWSE ISIN
+7706,emerging,宏碁創達,其他業,0,.TWO,official,TWSE ISIN
 7707,emerging,益芯科,半導體業,0,.TWO,official,TWSE ISIN
 7719,emerging,碳基,其他業,0,.TWO,official,TWSE ISIN
 7724,emerging,諾亞克,生技醫療業,0,.TWO,official,TWSE ISIN
@@ -448,8 +448,8 @@ code,market,name,industry,is_etf,yf_suffix,etf_classification_status,etf_source
 00662,listed,富邦NASDAQ,,1,.TW,official,TWSE ISIN
 00663L,listed,國泰臺灣加權正2,,1,.TW,official,TWSE ISIN
 00664R,listed,國泰臺灣加權反1,,1,.TW,official,TWSE ISIN
-00665L,listed,富邦�琤肭磪囓�2,,1,.TW,official,TWSE ISIN
-00666R,listed,富邦�琤肭磪齯�1,,1,.TW,official,TWSE ISIN
+00665L,listed,富邦恒生國企正2,,1,.TW,official,TWSE ISIN
+00666R,listed,富邦恒生國企反1,,1,.TW,official,TWSE ISIN
 00668,listed,國泰美國道瓊,,1,.TW,official,TWSE ISIN
 00668K,listed,國泰美國道瓊+U,,1,.TW,official,TWSE ISIN
 00669R,listed,國泰美國道瓊反1,,1,.TW,official,TWSE ISIN
@@ -472,7 +472,7 @@ code,market,name,industry,is_etf,yf_suffix,etf_classification_status,etf_source
 00690,listed,兆豐藍籌30,,1,.TW,official,TWSE ISIN
 00692,listed,富邦公司治理,,1,.TW,official,TWSE ISIN
 00693U,listed,期街口S&P黃豆,,1,.TW,official,TWSE ISIN
-00700,listed,富邦�琤肭磪�,,1,.TW,official,TWSE ISIN
+00700,listed,富邦恒生國企,,1,.TW,official,TWSE ISIN
 00701,listed,國泰股利精選30,,1,.TW,official,TWSE ISIN
 00702,listed,國泰標普低波高息,,1,.TW,official,TWSE ISIN
 00703,listed,台新MSCI中國,,1,.TW,official,TWSE ISIN
@@ -932,7 +932,7 @@ code,market,name,industry,is_etf,yf_suffix,etf_classification_status,etf_source
 2349,listed,錸德,光電業,0,.TW,official,TWSE ISIN
 2351,listed,順德,半導體業,0,.TW,official,TWSE ISIN
 2352,listed,佳世達,電腦及週邊設備業,0,.TW,official,TWSE ISIN
-2353,listed,宏��,電腦及週邊設備業,0,.TW,official,TWSE ISIN
+2353,listed,宏碁,電腦及週邊設備業,0,.TW,official,TWSE ISIN
 2354,listed,鴻準,其他電子業,0,.TW,official,TWSE ISIN
 2355,listed,敬鵬,電子零組件業,0,.TW,official,TWSE ISIN
 2356,listed,英業達,電腦及週邊設備業,0,.TW,official,TWSE ISIN
@@ -1185,7 +1185,7 @@ code,market,name,industry,is_etf,yf_suffix,etf_classification_status,etf_source
 3043,listed,科風,其他電子業,0,.TW,official,TWSE ISIN
 3044,listed,健鼎,電子零組件業,0,.TW,official,TWSE ISIN
 3045,listed,台灣大,通信網路業,0,.TW,official,TWSE ISIN
-3046,listed,建��,電腦及週邊設備業,0,.TW,official,TWSE ISIN
+3046,listed,建碁,電腦及週邊設備業,0,.TW,official,TWSE ISIN
 3047,listed,訊舟,通信網路業,0,.TW,official,TWSE ISIN
 3048,listed,益登,電子通路業,0,.TW,official,TWSE ISIN
 3049,listed,精金,光電業,0,.TW,official,TWSE ISIN
@@ -1461,7 +1461,7 @@ code,market,name,industry,is_etf,yf_suffix,etf_classification_status,etf_source
 6281,listed,全國電,電子通路業,0,.TW,official,TWSE ISIN
 6282,listed,康舒,電子零組件業,0,.TW,official,TWSE ISIN
 6283,listed,淳安,其他電子業,0,.TW,official,TWSE ISIN
-6285,listed,啟��,通信網路業,0,.TW,official,TWSE ISIN
+6285,listed,啟碁,通信網路業,0,.TW,official,TWSE ISIN
 6405,listed,悅城,光電業,0,.TW,official,TWSE ISIN
 6409,listed,旭隼,其他電子業,0,.TW,official,TWSE ISIN
 6412,listed,群電,電子零組件業,0,.TW,official,TWSE ISIN
@@ -1533,7 +1533,7 @@ code,market,name,industry,is_etf,yf_suffix,etf_classification_status,etf_source
 6757,listed,台灣虎航,航運業,0,.TW,official,TWSE ISIN
 6768,listed,志強-KY,運動休閒,0,.TW,official,TWSE ISIN
 6770,listed,力積電,半導體業,0,.TW,official,TWSE ISIN
-6776,listed,展�眥篕�,電子通路業,0,.TW,official,TWSE ISIN
+6776,listed,展碁國際,電子通路業,0,.TW,official,TWSE ISIN
 6781,listed,AES-KY,電子零組件業,0,.TW,official,TWSE ISIN
 6782,listed,視陽,生技醫療業,0,.TW,official,TWSE ISIN
 6789,listed,采鈺,半導體業,0,.TW,official,TWSE ISIN
@@ -2354,7 +2354,7 @@ code,market,name,industry,is_etf,yf_suffix,etf_classification_status,etf_source
 6170,otc,統振,通信網路業,0,.TWO,official,TWSE ISIN
 6171,otc,大城地產,建材營造業,0,.TWO,official,TWSE ISIN
 6173,otc,信昌電,電子零組件業,0,.TWO,official,TWSE ISIN
-6174,otc,安��,電子零組件業,0,.TWO,official,TWSE ISIN
+6174,otc,安碁,電子零組件業,0,.TWO,official,TWSE ISIN
 6175,otc,立敦,電子零組件業,0,.TWO,official,TWSE ISIN
 6179,otc,亞通,其他業,0,.TWO,official,TWSE ISIN
 6180,otc,橘子,文化創意業,0,.TWO,official,TWSE ISIN
@@ -2495,7 +2495,7 @@ code,market,name,industry,is_etf,yf_suffix,etf_classification_status,etf_source
 6680,otc,鑫創電子,電腦及週邊設備業,0,.TWO,official,TWSE ISIN
 6683,otc,雍智科技,半導體業,0,.TWO,official,TWSE ISIN
 6684,otc,安格,半導體業,0,.TWO,official,TWSE ISIN
-6690,otc,安�硌穈T,數位雲端,0,.TWO,official,TWSE ISIN
+6690,otc,安碁資訊,數位雲端,0,.TWO,official,TWSE ISIN
 6692,otc,進能服,綠能環保,0,.TWO,official,TWSE ISIN
 6693,otc,廣閎科,半導體業,0,.TWO,official,TWSE ISIN
 6697,otc,東捷資訊,資訊服務業,0,.TWO,official,TWSE ISIN
@@ -2525,7 +2525,7 @@ code,market,name,industry,is_etf,yf_suffix,etf_classification_status,etf_source
 6791,otc,虎門科技,資訊服務業,0,.TWO,official,TWSE ISIN
 6803,otc,崑鼎,綠能環保,0,.TWO,official,TWSE ISIN
 6804,otc,明係,運動休閒,0,.TWO,official,TWSE ISIN
-6811,otc,宏�硌穈T,數位雲端,0,.TWO,official,TWSE ISIN
+6811,otc,宏碁資訊,數位雲端,0,.TWO,official,TWSE ISIN
 6821,otc,聯寶,電子零組件業,0,.TWO,official,TWSE ISIN
 6823,otc,濾能,半導體業,0,.TWO,official,TWSE ISIN
 6825,otc,和暢科技,電腦及週邊設備業,0,.TWO,official,TWSE ISIN
@@ -2602,7 +2602,7 @@ code,market,name,industry,is_etf,yf_suffix,etf_classification_status,etf_source
 7777,otc,能率亞洲,其他業,0,.TWO,official,TWSE ISIN
 7782,otc,光速火箭,居家生活,0,.TWO,official,TWSE ISIN
 7792,otc,安葆,其他電子業,0,.TWO,official,TWSE ISIN
-7794,otc,宏�硒撥s,居家生活,0,.TWO,official,TWSE ISIN
+7794,otc,宏碁智新,居家生活,0,.TWO,official,TWSE ISIN
 7805,otc,威聯通,數位雲端,0,.TWO,official,TWSE ISIN
 7806,otc,精華生醫,食品工業,0,.TWO,official,TWSE ISIN
 7810,otc,捷創科技,半導體業,0,.TWO,official,TWSE ISIN
@@ -2641,7 +2641,7 @@ code,market,name,industry,is_etf,yf_suffix,etf_classification_status,etf_source
 8071,otc,能率網通,電子零組件業,0,.TWO,official,TWSE ISIN
 8074,otc,鉅橡,電子零組件業,0,.TWO,official,TWSE ISIN
 8076,otc,伍豐,電腦及週邊設備業,0,.TWO,official,TWSE ISIN
-8077,otc,洛��,觀光餐旅,0,.TWO,official,TWSE ISIN
+8077,otc,洛碁,觀光餐旅,0,.TWO,official,TWSE ISIN
 8080,otc,泰霖,建材營造業,0,.TWO,official,TWSE ISIN
 8083,otc,瑞穎,電機機械,0,.TWO,official,TWSE ISIN
 8084,otc,巨虹,電子通路業,0,.TWO,official,TWSE ISIN
@@ -2659,7 +2659,7 @@ code,market,name,industry,is_etf,yf_suffix,etf_classification_status,etf_source
 8102,otc,傑霖科技,半導體業,0,.TWO,official,TWSE ISIN
 8107,otc,大億金茂,電機機械,0,.TWO,official,TWSE ISIN
 8109,otc,博大,電子零組件業,0,.TWO,official,TWSE ISIN
-8111,otc,立��,光電業,0,.TWO,official,TWSE ISIN
+8111,otc,立碁,光電業,0,.TWO,official,TWSE ISIN
 8121,otc,越峰,電子零組件業,0,.TWO,official,TWSE ISIN
 8147,otc,正淩,電子零組件業,0,.TWO,official,TWSE ISIN
 8155,otc,博智,電子零組件業,0,.TWO,official,TWSE ISIN
@@ -2678,7 +2678,7 @@ code,market,name,industry,is_etf,yf_suffix,etf_classification_status,etf_source
 8291,otc,尚茂,電子零組件業,0,.TWO,official,TWSE ISIN
 8299,otc,群聯,半導體業,0,.TWO,official,TWSE ISIN
 8342,otc,益張,其他業,0,.TWO,official,TWSE ISIN
-8349,otc,�矬�,鋼鐵工業,0,.TWO,official,TWSE ISIN
+8349,otc,恒耀,鋼鐵工業,0,.TWO,official,TWSE ISIN
 8354,otc,冠好,其他業,0,.TWO,official,TWSE ISIN
 8358,otc,金居,電子零組件業,0,.TWO,official,TWSE ISIN
 8383,otc,千附,半導體業,0,.TWO,official,TWSE ISIN
