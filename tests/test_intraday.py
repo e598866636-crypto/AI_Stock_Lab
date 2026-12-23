@@ -25,3 +25,16 @@ def test_parse_invalid():
 def test_sector_indices_unique():
     codes = [c for c, _ in SECTOR_INDICES]
     assert len(codes) == len(set(codes)) and "t24" in codes
+
+
+def test_consecutive_change_pct_gap_not_single_day():
+    from engines.intraday import consecutive_change_pct
+    # 12/23 收 37271.13、快取前一列缺 12/22 只剩 12/21 39520.69：不得算單日 -5.69%
+    pct, gap = consecutive_change_pct([("2026-12-23", 37271.13), ("2026-12-21", 39520.69)])
+    assert pct is None and gap == 2
+    # 連續交易日：12/22 收 38667.49 -> 12/23 -3.61%
+    pct, gap = consecutive_change_pct([("2026-12-23", 37271.13), ("2026-12-22", 38667.49)])
+    assert abs(pct - (-3.61)) < 0.01 and gap == 1
+    # 週一對週五視為連續
+    pct, _ = consecutive_change_pct([("2026-12-21", 110.0), ("2026-12-18", 100.0)])
+    assert abs(pct - 10.0) < 1e-9
