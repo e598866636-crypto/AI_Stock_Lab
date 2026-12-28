@@ -7,7 +7,7 @@ _ensure_fresh_module／LOGIC_VERSION 守衛載入，防雲端熱重載舊模組
 ImportError。
 """
 
-LOGIC_VERSION = 92
+LOGIC_VERSION = 93
 
 
 def render_strategy_workspace(st, *, _auto_update_snapshot, _intraday_cached,
@@ -183,7 +183,7 @@ def render_strategy_workspace(st, *, _auto_update_snapshot, _intraday_cached,
                            f"目前上限設定 {_pr_limit:.1f}%。")
 
 
-    # v2.9.92 訊號追蹤帳本呈現
+    # v2.9.93 訊號追蹤帳本呈現
     with st.expander("📒 訊號追蹤帳本（凍結／5・20日對帳）"):
         try:
             from engines.ui_signal_ledger import render_signal_ledger as _rsl

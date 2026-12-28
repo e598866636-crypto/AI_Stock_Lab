@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""官方收盤表補齊當日K（v2.9.92）：只補缺日、不覆寫既有列；
+"""官方收盤表補齊當日K（v2.9.93）：只補缺日、不覆寫既有列；
 OHLC 不齊不寫（不以收盤冒充開高低）。"""
 import sqlite3
 from engines.config import DEFAULT_DB_PATH
@@ -18,10 +18,10 @@ def backfill_official_bars(rows, bar_date, db_path=None):
             written+=cur.rowcount; skipped+= 0 if cur.rowcount else 1
     return {"written":written,"skipped":skipped,"date":str(bar_date)[:10]}
 
-LOGIC_VERSION = 92
+LOGIC_VERSION = 93
 
 def fetch_and_backfill_official(day, db_path=None, session=None):
-    """v2.9.92：自動更新實際串接——抓 TWSE/TPEx 官方收盤表（OHLCV）
+    """v2.9.93：自動更新實際串接——抓 TWSE/TPEx 官方收盤表（OHLCV）
     補齊應有收盤日缺K。只補缺日不覆寫；任一市場失敗分列 missing，
     不冒充全市場完成。day: date 或 ISO 字串。"""
     from datetime import date as _date

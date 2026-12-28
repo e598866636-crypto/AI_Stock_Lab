@@ -45,7 +45,7 @@ def test_execution_lag_delays_buy_and_sell_to_requested_bar_count():
     df = bars([9, 10, 12, 13, 14, 15], scores=[80, 80, 80, 40, 40, 40])
     result_df, summary = BacktestEngine.run_backtest(
         df, initial_capital=100_000, buy_fee_pct=0, sell_fee_pct=0,
-        sell_tax_pct=0, use_atr_exit=False, execution_lag=2, slippage_bps=0,  # v2.9.92 預設5bps，本測隔離成本
+        sell_tax_pct=0, use_atr_exit=False, execution_lag=2, slippage_bps=0,  # v2.9.93 預設5bps，本測隔離成本
     )
     # 沒有持倉的前兩根 K 棒權益維持 100,000；買進後權益直到第三根後才隨價格上升。
     assert result_df["equity"].iloc[1] == pytest.approx(100_000)

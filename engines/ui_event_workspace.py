@@ -6,7 +6,7 @@ st 與相依物件由呼叫端注入（deps dict），避免頂層 import 新名
 """
 import pandas as pd
 
-LOGIC_VERSION = 92
+LOGIC_VERSION = 93
 
 
 def render_event_workspace(st, *, research_btn, ei_universe_label, ei_limit,
