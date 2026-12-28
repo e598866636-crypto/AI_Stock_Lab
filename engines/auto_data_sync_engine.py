@@ -611,7 +611,7 @@ class AutoDataSyncEngine:
             age_days = ((as_of or cls._now().date()) - date.fromisoformat(str(latest)[:10])).days
         except (TypeError, ValueError):
             return True
-        # v2.9.91: stale = latest bar before expected session (12/24 on 12/28
+        # v2.9.92: stale = latest bar before expected session (12/24 on 12/28
         # is 4 calendar days but one session behind; old >4d rule missed 502).
         try:
             from engines.auto_update import expected_latest_trading_day
@@ -619,6 +619,16 @@ class AutoDataSyncEngine:
             return date.fromisoformat(str(latest)[:10]) < expected or age_days < 0
         except (ImportError, OSError, TypeError, ValueError):
             return age_days < 0 or age_days > cls.STALE_PRIORITY_AGE_DAYS
+
+    @classmethod
+    def _queue_sort_key(cls, item, latest_dates):
+        """v2.9.92 輪替佇列：既有落後檔依最新日K升序（最舊優先），
+        其次缺資料新檔，最後新鮮檔。舊版缺資料與落後同列 stale 且依
+        目錄游標序，300 名額被缺資料新檔吃掉，落後 504 檔打不中。"""
+        latest = latest_dates.get(str(item.get("ticker", "")))
+        if latest:
+            return (0, str(latest)[:10], str(item.get("ticker", "")))
+        return (1, "9999-12-31", str(item.get("ticker", "")))
 
     @classmethod
     def _select_for_sync(cls, items: List[Dict[str, str]], universe: str, max_tickers: int,
@@ -668,7 +678,7 @@ class AutoDataSyncEngine:
             remainder = [item for item in items if item["ticker"] not in selected_codes and item["ticker"] not in reserved_codes]
             slots = max(0, maximum - len(selected))
             ordered, directory_rotation = cls._rotated_order(remainder, "directory", max(1, slots), db_path)
-            stale = [item for item in ordered if cls._needs_refresh(item, all_dates)]
+            stale = sorted((item for item in ordered if cls._needs_refresh(item, all_dates)), key=lambda i: cls._queue_sort_key(i, all_dates))
             fresh = [item for item in ordered if not cls._needs_refresh(item, all_dates)]
             stale_take = stale[:slots]
             selected.extend(stale_take)
@@ -682,7 +692,7 @@ class AutoDataSyncEngine:
             stale_candidates = stale
         else:
             ordered, base_rotation = cls._rotated_order(items, universe, maximum, db_path)
-            stale_candidates = [item for item in ordered if cls._needs_refresh(item, all_dates)]
+            stale_candidates = sorted((item for item in ordered if cls._needs_refresh(item, all_dates)), key=lambda i: cls._queue_sort_key(i, all_dates))
             fresh = [item for item in ordered if not cls._needs_refresh(item, all_dates)]
             selected = stale_candidates[:maximum]
             selected_codes = {item["ticker"] for item in selected}
@@ -696,7 +706,11 @@ class AutoDataSyncEngine:
         rotations.update({"priority_count": priority_count,
                           "stale_candidate_count": sum(1 for item in items if cls._needs_refresh(item, all_dates)),
                           "stale_selected": sum(1 for item in selected if cls._needs_refresh(item, all_dates)),
-                          "stale_priority_age_days": cls.STALE_PRIORITY_AGE_DAYS})
+                          "stale_priority_age_days": cls.STALE_PRIORITY_AGE_DAYS,
+                          "lagging_existing_count": sum(1 for item in items if all_dates.get(str(item["ticker"])) and cls._needs_refresh(item, all_dates)),
+                          "missing_count": sum(1 for item in items if not all_dates.get(str(item["ticker"]))),
+                          "lagging_selected": sum(1 for item in selected if all_dates.get(str(item["ticker"])) and cls._needs_refresh(item, all_dates)),
+                          "selected_oldest_latest_date": min((str(all_dates[str(i["ticker"])])[:10] for i in selected if all_dates.get(str(i["ticker"]))), default=None)})
         return selected[:maximum], rotations
 
     @classmethod

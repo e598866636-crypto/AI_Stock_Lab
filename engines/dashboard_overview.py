@@ -23,7 +23,7 @@ import requests
 
 from engines.name_fixes import clean_name
 
-LOGIC_VERSION = 91  # v2.9.85 TPEx 不帶 response 參數（帶了 525）＋歷史寫入 DB
+LOGIC_VERSION = 92  # v2.9.85 TPEx 不帶 response 參數（帶了 525）＋歷史寫入 DB
 logger = logging.getLogger(__name__)
 HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.tpex.org.tw/"}
 TWSE_MI_INDEX_URL = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"

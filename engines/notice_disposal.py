@@ -31,7 +31,7 @@ from datetime import date, timedelta
 import requests
 
 logger = logging.getLogger(__name__)
-LOGIC_VERSION = 91  # v2.9.80 上次成功快取備援，防熱重載舊模組
+LOGIC_VERSION = 92  # v2.9.80 上次成功快取備援，防熱重載舊模組
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 # v2.9.79：TPEx 端點雲端曾 HTTPError/ReadTimeout。帶 Referer（比照
 # chip_report/streak_stats 的 TPEx 慣例）、連線/讀取分開逾時、失敗

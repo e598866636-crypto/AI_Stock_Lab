@@ -194,7 +194,7 @@ def scan_cached_strength(db_path: str = None, min_bars: int = 80, exclude_etf: b
 
 
 def scan_freshness(scan, expected_date=None) -> dict:
-    """趨勢榜日期新鮮度（v2.9.91）：榜列日期分布 vs 應有收盤日。
+    """趨勢榜日期新鮮度（v2.9.92）：榜列日期分布 vs 應有收盤日。
 
     根因（2026-12-28 榜列 12/24）：scan 快取 ttl 600 且鍵不含 DB 簽章，
     同步後仍沿用舊掃描；且各檔最新日不一、畫面未警示。現以眾數日為
@@ -226,7 +226,7 @@ def scan_freshness(scan, expected_date=None) -> dict:
             "total": len(scan), "message": msg}
 
 def scan_precheck(scan, threshold=0.2):
-    """掃描前落後比例檢查（v2.9.91）：>20% 觸發補抓建議。"""
+    """掃描前落後比例檢查（v2.9.92）：>20% 觸發補抓建議。"""
     f=scan_freshness(scan)
     ratio=(f.get("lagging_count",0)/f["total"]) if f.get("total") else 0
     return {**f,"lagging_ratio":round(ratio,4),"needs_backfill":ratio>threshold}

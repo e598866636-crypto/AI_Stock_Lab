@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""官方收盤表補齊當日K（v2.9.91）：只補缺日、不覆寫既有列；
+"""官方收盤表補齊當日K（v2.9.92）：只補缺日、不覆寫既有列；
 OHLC 不齊不寫（不以收盤冒充開高低）。"""
 import sqlite3
 from engines.config import DEFAULT_DB_PATH
@@ -17,3 +17,46 @@ def backfill_official_bars(rows, bar_date, db_path=None):
               (str(r["code"]),str(bar_date)[:10],o,h,l,c,r.get("volume") or 0))
             written+=cur.rowcount; skipped+= 0 if cur.rowcount else 1
     return {"written":written,"skipped":skipped,"date":str(bar_date)[:10]}
+
+LOGIC_VERSION = 92
+
+def fetch_and_backfill_official(day, db_path=None, session=None):
+    """v2.9.92：自動更新實際串接——抓 TWSE/TPEx 官方收盤表（OHLCV）
+    補齊應有收盤日缺K。只補缺日不覆寫；任一市場失敗分列 missing，
+    不冒充全市場完成。day: date 或 ISO 字串。"""
+    from datetime import date as _date
+    if isinstance(day, str):
+        day = _date.fromisoformat(day[:10])
+    from engines.dashboard_overview import (HEADERS, TPEX_DAILY_CLOSE_URL,
+        TWSE_MI_INDEX_URL, parse_tpex_daily_rows, parse_twse_daily_rows)
+    import requests as _rq
+    sess = session or _rq
+    jobs = (("上市", TWSE_MI_INDEX_URL,
+             {"date": day.strftime("%Y%m%d"), "type": "ALLBUT0999", "response": "json"},
+             parse_twse_daily_rows),
+            ("上櫃", TPEX_DAILY_CLOSE_URL,
+             {"date": day.strftime("%Y/%m/%d"), "type": "EW"},  # TPEx 帶 response=json 會 525
+             parse_tpex_daily_rows))
+    total_written = total_skipped = 0
+    missing, dates = [], {}
+    for market, url, params, parser in jobs:
+        try:
+            try:
+                resp = sess.get(url, params=params, headers=HEADERS, timeout=30)
+            except Exception:
+                if market != "上櫃":
+                    raise
+                resp = sess.get(url, params=params, headers=HEADERS, timeout=30)
+            if getattr(resp, "raise_for_status", None):
+                resp.raise_for_status()
+            rows, meta = parser(resp.json(), day)
+            dates[market] = meta["date"]
+            if meta["date"] != day.isoformat():
+                missing.append(f"{market}官方表日期 {meta['date']} 非應有收盤日 {day}，不補寫")
+                continue
+            res = backfill_official_bars(rows, meta["date"], db_path=db_path)
+            total_written += res["written"]; total_skipped += res["skipped"]
+        except Exception as exc:
+            missing.append(f"{market}官方收盤表缺項（{type(exc).__name__}: {str(exc)[:100]}）")
+    return {"written": total_written, "skipped": total_skipped,
+            "date": day.isoformat(), "dates": dates, "missing_reasons": missing}

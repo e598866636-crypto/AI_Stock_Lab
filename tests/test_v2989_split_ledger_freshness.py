@@ -1,11 +1,11 @@
-"""v2.9.91：拆分第二步、except收窄、訊號帳本UI、自選權重、趨勢榜警示。"""
+"""v2.9.92：拆分第二步、except收窄、訊號帳本UI、自選權重、趨勢榜警示。"""
 import pathlib
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 def test_version_and_split():
     app = (ROOT/"app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.9.91"' in app
-    assert "v2.9.91" in (ROOT/"VERSION.txt").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.9.92"' in app
+    assert "v2.9.92" in (ROOT/"VERSION.txt").read_text(encoding="utf-8")
     stock = (ROOT/"engines/ui_stock_workspace.py").read_text(encoding="utf-8")
     assert "render_watchlist_journal" in stock
     assert "交易日誌（記錄實際成交" not in stock

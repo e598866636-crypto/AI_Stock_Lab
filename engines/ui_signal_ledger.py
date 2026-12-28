@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
-"""訊號追蹤帳本 UI 呈現（v2.9.91）：凍結訊號、5/20日對帳狀態。"""
-LOGIC_VERSION = 91
+"""訊號追蹤帳本 UI 呈現（v2.9.92）：凍結訊號、5/20日對帳狀態。"""
+LOGIC_VERSION = 92
 
 
 def render_signal_ledger(st, *, df_display):
