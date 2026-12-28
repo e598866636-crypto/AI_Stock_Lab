@@ -574,8 +574,7 @@ def fetch_official_closes(requested: date, session=None) -> dict:
           "response": "json"},
          parse_twse_mi_index_close),
         (TPEX_CLOSE_SOURCE, TPEX_DAILY_CLOSE_URL,
-         {"date": requested.strftime("%Y/%m/%d"), "type": "EW",
-          "response": "json"},
+         {"date": requested.strftime("%Y/%m/%d"), "type": "EW"},  # TPEx 帶 response 會 525
          parse_tpex_daily_close),
     ]
     closes, sources, missing = {}, [], []

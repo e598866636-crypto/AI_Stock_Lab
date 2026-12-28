@@ -8,7 +8,7 @@ ImportError。v2.9.75 另加載入效能快取：RS/相對量宇宙、基準、�
 基本面報告 cache_data 10 分鐘，鍵含 DB 簽章，同步後自動失效。
 """
 
-LOGIC_VERSION = 79
+LOGIC_VERSION = 85
 
 
 def close_date_notice(close_date, expected_date, is_intraday_estimate=False):

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v2.9.84：儀表板吸收（總覽卡/籌碼四圖/自選筆記/口徑文件）。"""
+"""v2.9.85：儀表板吸收（總覽卡/籌碼四圖/自選筆記/口徑文件）。"""
 from datetime import date
 from pathlib import Path
 
@@ -33,9 +33,9 @@ TPEX_PAYLOAD = {"stat": "ok", "date": "20261224", "tables": [{
 
 
 def test_version_2982():
-    assert 'APP_VERSION = "v2.9.84"' in (ROOT / "app.py").read_text(encoding="utf-8")
-    assert "v2.9.84" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
-    assert "v2.9.84" in (ROOT / "README.md").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.9.85"' in (ROOT / "app.py").read_text(encoding="utf-8")
+    assert "v2.9.85" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert "v2.9.85" in (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def test_parse_daily_rows_excludes_etf_and_sign():
@@ -90,7 +90,7 @@ def test_fetch_overview_missing_not_silent():
     assert ov["breadth"]["上市"]["total"] == 2  # 種子名錄宇宙（2330/2317 在白名單）
     assert any("TPEx" in m for m in ov["missing_reasons"])
     assert ov["breadth_combined"] is None  # 不合併判讀
-    assert ov["display_scope"].startswith("僅上市") and ov["turnover_top"]  # v2.9.84 部分呈現
+    assert ov["display_scope"].startswith("僅上市") and ov["turnover_top"]  # v2.9.85 部分呈現
     assert ov["institutional"]["missing_reasons"]  # Top10 缺項明示
 
 

@@ -31,7 +31,7 @@ from datetime import date, timedelta
 import requests
 
 logger = logging.getLogger(__name__)
-LOGIC_VERSION = 80  # v2.9.80 上次成功快取備援，防熱重載舊模組
+LOGIC_VERSION = 85  # v2.9.80 上次成功快取備援，防熱重載舊模組
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 # v2.9.79：TPEx 端點雲端曾 HTTPError/ReadTimeout。帶 Referer（比照
 # chip_report/streak_stats 的 TPEx 慣例）、連線/讀取分開逾時、失敗
@@ -312,8 +312,8 @@ def fetch_notice_disposal(today: date | None = None, session=None,
           "endDate": today.strftime("%Y%m%d"), "stockNo": "", "sortKind": "STKNO"},
          parse_twse_notice),
         ("TWSE處置", TWSE_DISPOSAL_URL, {"response": "json"}, parse_twse_disposal),
-        ("TPEx注意", TPEX_ATTENTION_URL, {"response": "json"}, parse_tpex_attention),
-        ("TPEx處置", TPEX_DISPOSAL_URL, {"response": "json"}, parse_tpex_disposal),
+        ("TPEx注意", TPEX_ATTENTION_URL, {}, parse_tpex_attention),  # TPEx 帶 response 會 525
+        ("TPEx處置", TPEX_DISPOSAL_URL, {}, parse_tpex_disposal),
     ]
     attention, disposal, missing, counts, unique_counts = [], [], [], {}, {}
     fallback = []  # v2.9.80：使用上次成功快取備援的來源標籤

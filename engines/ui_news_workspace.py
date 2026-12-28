@@ -7,7 +7,7 @@ import pandas as pd
 
 from engines.ui_display_sanitize import sanitize_dataframe_for_display
 
-LOGIC_VERSION = 69
+LOGIC_VERSION = 85
 
 
 def render_news_workspace(st, news_engine, news_center_btn: bool) -> None:
