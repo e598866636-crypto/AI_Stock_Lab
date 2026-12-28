@@ -196,8 +196,12 @@ class ChipFlowEngine:
     def _streak_from_series(values: list) -> dict:
         """v2.9.69：委派共用核心 engines.streak_core（與 streak_stats
         同一定義）。本引擎僅上市，籌碼中心・法人連續買賣超頁籤為上市＋上櫃。"""
-        from engines.streak_core import streak_dict
-        return streak_dict(values)
+        from engines.streak_core import actor_streak_row, streak_dict
+        out = streak_dict(values)
+        _row = actor_streak_row(values)
+        _row.pop("direction", None)  # chip_flow direction 維持 buy/sell/flat
+        out.update(_row)  # v2.9.81 與 streak_stats 同列口徑
+        return out
 
     # ==========================================
     # 融資融券連續增減天數（全市場）

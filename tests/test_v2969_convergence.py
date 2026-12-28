@@ -48,7 +48,8 @@ def test_breakout_unscored_layers_effective_max():
 def test_streak_core_consistency_chip_flow_vs_streak_stats():
     series = [1000, -2000, 3000, 4000, 5000]  # 股
     assert signed_streak(series) == (3, 12000.0)
-    assert ChipFlowEngine._streak_from_series(series) == streak_dict(series)
+    _cf = ChipFlowEngine._streak_from_series(series)
+    assert all(_cf[k] == v for k, v in streak_dict(series).items())  # v2.9.81 另含統一列
     rows = [{"date": f"2026-12-{20+i:02d}", "code": "2330", "name": "台積電",
              "foreign_net": v, "trust_net": 0, "dealer_net": 0}
             for i, v in enumerate(series)]

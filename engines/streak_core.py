@@ -16,7 +16,7 @@ directional_streak() 為對外格式（正天數＋方向），streak_stats
 的 compute_streaks() 採此口徑，排序/篩選以天數絕對值運作、
 新舊（正/負天數）列皆相容。
 """
-LOGIC_VERSION = 70
+LOGIC_VERSION = 81  # v2.9.81 雙軌收斂第二步：統一 actor 列
 
 DIRECTION_BUY = "買超"
 DIRECTION_SELL = "賣超"
@@ -60,3 +60,19 @@ def streak_dict(values) -> dict:
     direction = {"買超": "buy", "賣超": "sell"}.get(direction_zh, "flat")
     return {"direction": direction, "direction_zh": direction_zh,
             "days": days, "cumulative_shares": int(cum)}
+
+
+def actor_streak_row(values) -> dict:
+    """統一法人列（v2.9.81）：chip_flow 與 streak_stats 共用同一計算。
+
+    回傳正天數+方向、有號天數、連續累計/當日/近5日累計（張）。
+    兩引擎差異僅剩涵蓋範圍（僅上市 vs 上市+上櫃），計算不再雙軌。
+    """
+    vals = [float(v or 0) for v in (values or [])]
+    streak, direction, cum = directional_streak(vals)
+    signed = streak if direction == DIRECTION_BUY else -streak
+    cum5 = vals[-5:]
+    return {"streak": streak, "direction": direction, "signed_streak": signed,
+            "cum_lots": round(cum / 1000, 1),
+            "today_lots": round(vals[-1] / 1000, 1) if vals else 0.0,
+            "cum5_lots": round(sum(cum5) / 1000, 1), "cum5_days": len(cum5)}
