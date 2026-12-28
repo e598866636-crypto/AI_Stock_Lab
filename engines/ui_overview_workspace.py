@@ -5,7 +5,7 @@ WantGoo 連結與功能導覽。st 與依賴由呼叫端注入。
 """
 from engines.ui_format_helpers import display_count, display_value, latest_date_display
 
-LOGIC_VERSION = 84  # v2.9.84 儀表板卡直接呈現上市數字＋法人日期誠實標示
+LOGIC_VERSION = 85  # v2.9.84 儀表板卡直接呈現上市數字＋法人日期誠實標示
 
 # v2.9.78 公佈欄概念（參考 MoneyDJ 台股頁分類：注意股/警示股/增資
 # 上市/除權除息、全球股市收盤報導；僅吸收分類概念與原創版面，
@@ -34,12 +34,12 @@ def _render_dashboard_cards(st, df_display):
                 "普通股排除 ETF，缺項明示不估計。")
         return
     @st.cache_data(ttl=1800, show_spinner="抓取官方收盤表計算總覽…")
-    def _dashboard_cached(_today_iso, _logic_version=84):
+    def _dashboard_cached(_today_iso, _logic_version=85):
         # v2.9.84：雲端熱重載舊 dashboard_overview 會回舊結構（無
         # breadth_display）使三卡顯示缺項；版本進快取鍵＋模組守衛。
         import importlib as _il
         import engines.dashboard_overview as _do
-        if getattr(_do, "LOGIC_VERSION", 0) < 84:
+        if getattr(_do, "LOGIC_VERSION", 0) < 85:
             _do = _il.reload(_do)
         return _do.latest_dashboard_overview()
     from datetime import date as _date
@@ -186,7 +186,7 @@ def render_overview_workspace(st, *, auto_update_snapshot, expected_close_date_s
         try:
             import importlib as _il_wl
             import engines.ui_watchlist_notes as _wl_mod
-            if getattr(_wl_mod, "LOGIC_VERSION", 0) < 82:
+            if getattr(_wl_mod, "LOGIC_VERSION", 0) < 85:
                 _wl_mod = _il_wl.reload(_wl_mod)
             _wl_mod.render_watchlist_notes(st, df_display=df_display or (lambda rows: rows))
         except Exception as _wl_exc:

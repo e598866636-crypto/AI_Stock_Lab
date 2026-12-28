@@ -9,14 +9,14 @@ APP = (ROOT / "app.py").read_text(encoding="utf-8")
 
 
 def test_version_synced():
-    assert 'APP_VERSION = "v2.9.84"' in APP
-    assert "v2.9.84" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.9.85"' in APP
+    assert "v2.9.85" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
     assert (ROOT / "CHANGELOG_v2.9.77.md").exists()
 
 
 def test_event_workspace_extracted():
     mod = (ROOT / "engines/ui_event_workspace.py").read_text(encoding="utf-8")
-    assert "LOGIC_VERSION = 79" in mod
+    assert "LOGIC_VERSION = 85" in mod
     assert "def render_event_workspace" in mod
     assert "ui_event_workspace" in APP
     assert "突破事件盤點 — 第一階段彙總" in mod

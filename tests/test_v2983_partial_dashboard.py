@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v2.9.84：儀表板卡部分缺項呈現、法人最近可得日、副標 APP_VERSION。"""
+"""v2.9.85：儀表板卡部分缺項呈現、法人最近可得日、副標 APP_VERSION。"""
 from datetime import date
 from pathlib import Path
 
@@ -9,9 +9,9 @@ DAY = date(2026, 12, 28)  # 週一交易日
 
 def test_version_and_subtitles_single_source():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.9.84"' in app
-    assert "v2.9.84" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
-    assert "v2.9.84" in (ROOT / "README.md").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.9.85"' in app
+    assert "v2.9.85" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert "v2.9.85" in (ROOT / "README.md").read_text(encoding="utf-8")
     for kw in ("ENTERPRISE · {APP_VERSION}", "DATA MANAGEMENT · {APP_VERSION}",
                "DATA HEALTH & REPAIR · {APP_VERSION}",
                "AUTOMATED DATA PIPELINE · {APP_VERSION}"):

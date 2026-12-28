@@ -23,7 +23,7 @@ import requests
 
 from engines.name_fixes import clean_name
 
-LOGIC_VERSION = 84  # v2.9.84 部分呈現＋法人缺項日期 None
+LOGIC_VERSION = 85  # v2.9.85 TPEx 不帶 response 參數（帶了 525）＋歷史寫入 DB
 logger = logging.getLogger(__name__)
 HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.tpex.org.tw/"}
 TWSE_MI_INDEX_URL = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"
@@ -357,11 +357,16 @@ def fetch_dashboard_overview(day: date, session=None) -> dict:
              {"date": day.strftime("%Y%m%d"), "type": "ALLBUT0999", "response": "json"},
              parse_twse_daily_rows),
             ("上櫃", TPEX_SOURCE, TPEX_DAILY_CLOSE_URL,
-             {"date": day.strftime("%Y/%m/%d"), "type": "EW", "response": "json"},
+             {"date": day.strftime("%Y/%m/%d"), "type": "EW"},  # TPEx 帶 response=json 會 525
              parse_tpex_daily_rows))
     for market, label, url, params, parser in jobs:
         try:
-            resp = sess.get(url, params=params, headers=HEADERS, timeout=30)
+            try:
+                resp = sess.get(url, params=params, headers=HEADERS, timeout=30)
+            except Exception:
+                if market != "上櫃":
+                    raise
+                resp = sess.get(url, params=params, headers=HEADERS, timeout=30)  # TPEx 不穩重試一次
             if getattr(resp, "raise_for_status", None):
                 resp.raise_for_status()
             rows, meta = parser(resp.json(), day, directory)
@@ -420,6 +425,7 @@ def latest_dashboard_overview(session=None, lookback: int = 7) -> dict:
         if is_trading_day(cursor):
             last = fetch_dashboard_overview(cursor, session=session)
             if last["dates"]:
+                save_dashboard_snapshot(last)
                 return last
         cursor -= timedelta(days=1)
     return last or {"requested_date": date.today().isoformat(), "dates": {},
@@ -431,3 +437,54 @@ def latest_dashboard_overview(session=None, lookback: int = 7) -> dict:
                     "institutional": {"date": None, "buy_top": [], "sell_top": [],
                                       "sources": [], "universe": 0,
                                       "missing_reasons": ["法人明細缺項（官方未取得）"]}}
+
+
+# ---- v2.9.85 儀表板歷史累積寫入程式 DB ----
+def _default_db_path() -> str:
+    return os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                        "data", "tqai.db")
+
+
+def save_dashboard_snapshot(overview: dict, db_path: str | None = None) -> bool:
+    """單日總覽快照寫入 dashboard_daily_history（date+JSON）。
+
+    僅在有實際資料日期時寫入；同日覆寫（官方修訂以最新為準）。
+    失敗只記 log 回 False，不影響呈現、不編造歷史。"""
+    import json as _json
+    import sqlite3 as _sq
+    day = (overview or {}).get("display_date") or (overview or {}).get("date")
+    if not day or not (overview or {}).get("breadth_display"):
+        return False
+    try:
+        conn = _sq.connect(db_path or _default_db_path())
+        try:
+            conn.execute("CREATE TABLE IF NOT EXISTS dashboard_daily_history "
+                         "(date TEXT PRIMARY KEY, payload TEXT)")
+            conn.execute("INSERT OR REPLACE INTO dashboard_daily_history(date, payload) "
+                         "VALUES (?, ?)", (str(day), _json.dumps(overview, ensure_ascii=False)))
+            conn.commit()
+        finally:
+            conn.close()
+        return True
+    except Exception:
+        logger.exception("dashboard snapshot save failed")
+        return False
+
+
+def load_dashboard_history(db_path: str | None = None, limit: int = 60) -> list:
+    """讀回歷史快照（新到舊）；無表/無資料回空清單明示累積中。"""
+    import json as _json
+    import sqlite3 as _sq
+    try:
+        conn = _sq.connect(db_path or _default_db_path())
+        try:
+            conn.execute("CREATE TABLE IF NOT EXISTS dashboard_daily_history "
+                         "(date TEXT PRIMARY KEY, payload TEXT)")
+            rows = conn.execute("SELECT payload FROM dashboard_daily_history "
+                                "ORDER BY date DESC LIMIT ?", (limit,)).fetchall()
+        finally:
+            conn.close()
+        return [_json.loads(r[0]) for r in rows]
+    except Exception:
+        logger.exception("dashboard history load failed")
+        return []
