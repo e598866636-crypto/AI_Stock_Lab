@@ -11,11 +11,11 @@ MOPS = "https://mopsov.twse.com.tw/mops/web/index"
 
 
 def test_version_synced():
-    assert 'APP_VERSION = "v2.9.79"' in APP
-    assert "v2.9.79" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
-    assert (ROOT / "CHANGELOG_v2.9.79.md").exists()
-    assert "v2.9.79" in (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "v2.9.79" in (ROOT / "替換說明.md").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.9.80"' in APP
+    assert "v2.9.80" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert (ROOT / "CHANGELOG_v2.9.80.md").exists()
+    assert "v2.9.80" in (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "v2.9.80" in (ROOT / "替換說明.md").read_text(encoding="utf-8")
 
 
 def _ui_sources():
@@ -93,13 +93,13 @@ class _FlakySession:
         return _Resp(_payload_for(url))
 
 
-def test_tpex_timeout_then_retry_success():
+def test_tpex_timeout_then_retry_success(tmp_path):
     from engines.notice_disposal import (REQUEST_TIMEOUT, TPEX_HEADERS,
                                          fetch_notice_disposal)
     sess = _FlakySession(fail_tpex_times=1)
     sleeps = []
     out = fetch_notice_disposal(date(2026, 12, 28), session=sess,
-                                sleep=sleeps.append)
+                                sleep=sleeps.append, cache_path=str(tmp_path / "c.json"))
     assert out["missing"] == []
     assert sleeps == [1.0]  # 固定間隔重試一次
     tpex_calls = [c for c in sess.calls if "tpex" in c[0]]
@@ -109,13 +109,13 @@ def test_tpex_timeout_then_retry_success():
         assert timeout == REQUEST_TIMEOUT == (5, 20)
 
 
-def test_tpex_twice_failure_marks_missing_with_endpoint_and_error():
+def test_tpex_twice_failure_marks_missing_with_endpoint_and_error(tmp_path):
     from engines.notice_disposal import (TPEX_ATTENTION_URL,
                                          fetch_notice_disposal,
                                          notice_disposal_caption)
     sess = _FlakySession(fail_tpex_times=99)
     out = fetch_notice_disposal(date(2026, 12, 28), session=sess,
-                                sleep=lambda s: None)
+                                sleep=lambda s: None, cache_path=str(tmp_path / "c.json"))
     assert len(out["missing"]) == 2  # TPEx注意 + TPEx處置，TWSE 照常
     joined = "、".join(out["missing"])
     assert "TPEx注意" in joined and "TPEx處置" in joined

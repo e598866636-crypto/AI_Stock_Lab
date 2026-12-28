@@ -264,8 +264,12 @@ class DataQualityEngine:
                             issue("stock_directory_empty", "warning",
                                   "stock_directory 為空；請同步官方全市場名錄。名稱搜尋、全市場篩選及 ETF 身分驗證尚未就緒")
                         elif directory_info.get("etf_unknown_rows", 0):
-                            issue("stock_directory_etf_partial", "warning",
-                                  f"股票名錄已有 {directory_count} 筆，但 {directory_info['etf_unknown_rows']} 筆 ETF 分類尚未取得官方證券種類證據；這些項目保留未知，不當成非 ETF")
+                            # v2.9.80：未知比例極低（≤1%，如 TDR 等）屬已知限制，
+                            # 降為 info 不觸發 DEGRADED；比例高才警告。
+                            _unknown = directory_info['etf_unknown_rows']
+                            _sev = "info" if _unknown <= max(1, directory_count // 100) else "warning"
+                            issue("stock_directory_etf_partial", _sev,
+                                  f"股票名錄已有 {directory_count} 筆，但 {_unknown} 筆 ETF 分類尚未取得官方證券種類證據；這些項目保留未知，不當成非 ETF（已知限制，比例低時僅供參考）")
                     else:
                         report["stock_directory"] = {"rows": 0, "available": False}
                         issue("stock_directory_missing", "warning", "資料庫缺少 stock_directory 表")
@@ -306,7 +310,8 @@ class DataQualityEngine:
                             report["shareholding_history"] = {"rows": sh_count, "codes": sh_codes, "snapshot_dates": sh_dates,
                                 "first_date": sh_first, "latest_date": sh_latest, "age_days": sh_age, "state": sh_state}
                             if sh_dates < 2:
-                                issue("shareholding_history_baseline_only", "warning",
+                                # v2.9.80：單快照為已知限制（逐週累積），info 不觸發 DEGRADED
+                                issue("shareholding_history_baseline_only", "info",
                                       f"已保存 {sh_codes} 檔代碼的集保快照，但只有 {sh_dates} 個報告日期；這是基準快照，至少再累積一個不同週期日期才能計算持股變化")
                             if sh_age is not None and sh_age > 14:
                                 issue("shareholding_snapshot_stale", "warning",
@@ -454,5 +459,15 @@ class DataQualityEngine:
             item.get("message", "資料品質警示")
             for item in report.get("issues", [])
             if item.get("severity") in {"warning", "error"}
+        ]
+        return list(dict.fromkeys(messages))
+
+    @staticmethod
+    def format_info_messages(report: Dict[str, Any]) -> list[str]:
+        """已知限制（info）：不觸發 DEGRADED 橫幅，品質中心仍可見。"""
+        messages = [
+            item.get("message", "資料品質說明")
+            for item in report.get("issues", [])
+            if item.get("severity") == "info"
         ]
         return list(dict.fromkeys(messages))

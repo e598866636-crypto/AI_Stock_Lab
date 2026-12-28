@@ -7,14 +7,15 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 APP = (ROOT / "app.py").read_text(encoding="utf-8")
 OVERVIEW = (ROOT / "engines/ui_overview_workspace.py").read_text(encoding="utf-8")
 RANKING = (ROOT / "engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
+CHIP = (ROOT / "engines/ui_chip_workspace.py").read_text(encoding="utf-8")  # v2.9.80 拆分收尾
 
 
 def test_version_v2973_everywhere():
-    assert 'APP_VERSION = "v2.9.79"' in APP
-    assert "ENTERPRISE · v2.9.79" in APP
+    assert 'APP_VERSION = "v2.9.80"' in APP
+    assert "ENTERPRISE · v2.9.80" in APP
     assert "v2.9.72" not in APP.split("APP_VERSION")[1].split("def _stale_guard")[0]
     assert (ROOT / "VERSION.txt").read_text(encoding="utf-8").strip() == \
-        "TQAI Pro Enterprise v2.9.79"
+        "TQAI Pro Enterprise v2.9.80"
 
 
 def test_ranking_extracted_with_hot_reload_guard():
@@ -62,9 +63,9 @@ def test_chip_center_tab_caching_and_stale_guards():
     assert "rank_result_top_n" in RANKING
     assert "條件已變更（每類別顯示前 N 名）" in RANKING
     # 法人連續買賣超 stale 簽章含排序
-    assert "(_actor, _fmode, _fdays, _sort_by)" in APP
+    assert "(_actor, _fmode, _fdays, _sort_by)" in CHIP
     # 載入提示
-    assert "切換頁籤不重抓" in APP and "切換頁籤不重算" in APP
+    assert "切換頁籤不重抓" in APP + CHIP and "切換頁籤不重算" in APP + CHIP
 
 
 def test_accessibility_mobile_css():

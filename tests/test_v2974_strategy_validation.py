@@ -58,7 +58,7 @@ def test_summarize_winrate_unvalidated_label():
 
 
 def test_strategy_workspace_extracted_with_guard():
-    assert 'APP_VERSION = "v2.9.79"' in APP
+    assert 'APP_VERSION = "v2.9.80"' in APP
     assert "engines.ui_strategy_workspace" in APP
     assert "min_logic_version=74" in APP
     mod = (ROOT / "engines/ui_strategy_workspace.py").read_text(encoding="utf-8")
