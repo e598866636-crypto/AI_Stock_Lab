@@ -7,7 +7,7 @@ _ensure_fresh_module／LOGIC_VERSION 守衛載入，防雲端熱重載舊模組
 ImportError。籌碼分析頁籤仍在 app.py（ChipFlowEngine 逐日累積）。
 """
 
-LOGIC_VERSION = 87  # v2.9.82 儀表板四圖＋近10日表＋類股pp
+LOGIC_VERSION = 88  # v2.9.82 儀表板四圖＋近10日表＋類股pp
 
 
 def render_chip_workspace(st, *, mode, deps) -> None:

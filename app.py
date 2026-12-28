@@ -26,7 +26,7 @@ def _ensure_fresh_module(module_name, required_names, min_logic_version=0):
 _ui_search = _ensure_fresh_module(
     "engines.ui_search_helpers",
     ("_resolve_stock_search", "_resolve_custom_scan_list"),
-    min_logic_version=87)
+    min_logic_version=88)
 _resolve_stock_search = _ui_search._resolve_stock_search
 _resolve_custom_scan_list = _ui_search._resolve_custom_scan_list
 
@@ -202,7 +202,7 @@ def _notice_disposal_caption(_nd):
     # v2.9.70：去重口徑明示（檔數去重、筆數原始），委派模組單一實作
     try:
         import engines.notice_disposal as _nd_mod
-        if getattr(_nd_mod, "LOGIC_VERSION", 0) < 87:
+        if getattr(_nd_mod, "LOGIC_VERSION", 0) < 88:
             import importlib as _il_nd; _il_nd.reload(_nd_mod)
         return _nd_mod.notice_disposal_caption(_nd)
     except Exception:
@@ -259,7 +259,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.87"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.88"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -696,7 +696,7 @@ with st.sidebar:
     if mode == "🔍 個股分析":
         try:
             import engines.ui_presets as _uip_mod
-            if getattr(_uip_mod, "LOGIC_VERSION", 0) < 87:
+            if getattr(_uip_mod, "LOGIC_VERSION", 0) < 88:
                 import importlib as _il_uip
                 _il_uip.reload(_uip_mod)
             _recent = _uip_mod.dedupe_recent(st.session_state.get("recent_stocks"))
@@ -755,7 +755,7 @@ with st.sidebar:
 
         if ticker:
             import engines.ui_presets as _uip2
-            if getattr(_uip2, "LOGIC_VERSION", 0) < 87:
+            if getattr(_uip2, "LOGIC_VERSION", 0) < 88:
                 import importlib as _il_uip2
                 _il_uip2.reload(_uip2)
             _push_recent = _uip2.push_recent
@@ -935,7 +935,7 @@ with st.sidebar:
 if mode == "📋 TQAI 儀表板":
     _dash_mod = _ensure_fresh_module(
         "engines.ui_dashboard_workspace", ("render_dashboard_workspace",),
-        min_logic_version=87)
+        min_logic_version=88)
     _dash_mod.render_dashboard_workspace(
         st, app_version=APP_VERSION,
         auto_update_snapshot=_auto_update_snapshot,
@@ -954,7 +954,7 @@ if mode == "📋 TQAI 儀表板":
 if mode == "🎯 Anna 策略候選":
     _strategy_mod = _ensure_fresh_module(
         "engines.ui_strategy_workspace", ("render_strategy_workspace",),
-        min_logic_version=87)
+        min_logic_version=88)
     _strategy_mod.render_strategy_workspace(
         st, _auto_update_snapshot=_auto_update_snapshot,
         _intraday_cached=_intraday_cached, _df_display=_df_display,
@@ -967,7 +967,7 @@ if mode == "🎯 Anna 策略候選":
 if mode in ("📰 盤後籌碼報告", "🔁 法人連續買賣超"):
     _chip_mod = _ensure_fresh_module(
         "engines.ui_chip_workspace", ("render_chip_workspace",),
-        min_logic_version=87)
+        min_logic_version=88)
     _chip_mod.render_chip_workspace(
         st, mode=mode,
         deps={              "_db_cache_signature": _db_cache_signature,
@@ -985,7 +985,7 @@ if mode == "🏠 市場總覽":
     # v2.9.73：熱重載守衛（顯示文字改新名，防舊模組沿用舊名）
     _ov_mod = _ensure_fresh_module(
         "engines.ui_overview_workspace", ("render_overview_workspace",),
-        min_logic_version=87)
+        min_logic_version=88)
     _ov_mod.render_overview_workspace(
         st, auto_update_snapshot=_auto_update_snapshot,
         expected_close_date_str=_expected_close_date_str,
@@ -999,7 +999,7 @@ if mode == "📈 長期複利研究（實驗）":
     # v2.9.79 app.py 拆分第十步：渲染抽至 engines/ui_compound_workspace.py
     _compound_mod = _ensure_fresh_module(
         "engines.ui_compound_workspace", ("render_compound_workspace",),
-        min_logic_version=87)
+        min_logic_version=88)
     _compound_mod.render_compound_workspace(
         st, deps={"render_bagger_lab": render_bagger_lab})
 
@@ -1325,7 +1325,7 @@ if mode == "📡 條件篩選（自訂清單）":
     # v2.9.79 app.py 拆分第九步：渲染抽至 engines/ui_scan_workspace.py
     _scan_mod = _ensure_fresh_module(
         "engines.ui_scan_workspace", ("render_scan_workspace",),
-        min_logic_version=87)
+        min_logic_version=88)
     _scan_mod.render_scan_workspace(
         st, scan_btn=scan_btn, custom_list=custom_list, top_n=top_n,
         use_cache_scan=use_cache_scan,
@@ -1346,7 +1346,7 @@ if mode == "🏆 市場排行":
     # 熱重載守衛比照 _ensure_fresh_module/LOGIC_VERSION，避免雲端 ImportError
     _rank_mod = _ensure_fresh_module(
         "engines.ui_ranking_workspace", ("render_ranking_workspace",),
-        min_logic_version=87)
+        min_logic_version=88)
     _rank_mod.render_ranking_workspace(
         st, rank_btn=rank_btn, rank_top_n=rank_top_n, chip_engine=ChipEngine,
         stale_guard=_stale_guard, stale_done=_stale_done,
@@ -1586,7 +1586,7 @@ if mode == "🔬 事件研究（實驗）":
     # v2.9.77 app.py 拆分第八步：渲染抽至 engines/ui_event_workspace.py
     _event_mod = _ensure_fresh_module(
         "engines.ui_event_workspace", ("render_event_workspace",),
-        min_logic_version=87)
+        min_logic_version=88)
     _event_mod.render_event_workspace(
         st, research_btn=research_btn, ei_universe_label=ei_universe_label,
         ei_limit=ei_limit, ei_resume=ei_resume, ei_sleep=ei_sleep,
@@ -1614,7 +1614,7 @@ if mode == "🔍 個股分析" and analysis_ticker:
     # 熱重載守衛比照 _ensure_fresh_module/LOGIC_VERSION，避免雲端 ImportError
     _stock_mod = _ensure_fresh_module(
         "engines.ui_stock_workspace", ("render_stock_workspace",),
-        min_logic_version=87)
+        min_logic_version=88)
     _stock_mod.render_stock_workspace(
         st, analysis_ticker=analysis_ticker, use_cache=use_cache,
         db_cache_signature=_db_cache_signature,

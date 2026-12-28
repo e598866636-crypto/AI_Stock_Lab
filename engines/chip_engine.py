@@ -942,23 +942,37 @@ class ChipEngine:
         # 容易漏掉風險。
         candidates = [v for v in (individual_max_pledge_pct, relationship_max_pledge_pct) if pd.notna(v)]
         max_pledge_pct = max(candidates) if candidates else None
+        # v2.9.88：摘要必須指名來源列。官方 CSV 中最高值可能來自關係人欄位
+        # （如 2330 副總經理辜耀進關係人設質 74.52%，個人僅 0%），明細若依
+        # 原始列序呈現，該列埋在第 40 列，摘要看似與明細不一致。
+        match["_pledge_row_max"] = match[["設質股數佔持股比例", "內部人關係人設質比例"]].max(axis=1)
+        match = match.sort_values("_pledge_row_max", ascending=False, na_position="last")
+        max_pledge_source = None
+        if max_pledge_pct is not None:
+            _top = match.iloc[0]
+            _kind = ("關係人" if pd.notna(_top["內部人關係人設質比例"])
+                     and float(_top["內部人關係人設質比例"]) >= float(_top["設質股數佔持股比例"] or 0)
+                     else "個人")
+            max_pledge_source = {"title": str(_top["職稱"]), "name": str(_top["姓名"]),
+                                 "kind": _kind, "pct": round(float(max_pledge_pct), 2)}
 
-        high_pledge = match[match["設質股數佔持股比例"] >= 50][
-            ["職稱", "姓名", "目前持股", "設質股數", "設質股數佔持股比例"]
-        ].sort_values("設質股數佔持股比例", ascending=False).reset_index(drop=True)
+        high_pledge = match[match["_pledge_row_max"] >= 50][
+            ["職稱", "姓名", "目前持股", "設質股數", "設質股數佔持股比例",
+             "內部人關係人目前持股合計", "內部人關係人設質股數", "內部人關係人設質比例"]
+        ].reset_index(drop=True)
 
         flags = []
         if max_pledge_pct is None:
             flags.append("ℹ️ 這批資料的設質比例欄位皆為缺值，無法判斷設質風險（不代表沒有風險，只是資料缺失）。")
         elif max_pledge_pct >= 50:
-            flags.append(f"🔴 內部人關係人設質比例高達 {max_pledge_pct:.1f}%，資金壓力風險需留意")
+            flags.append(f"🔴 最高設質比例 {max_pledge_pct:.1f}%（{max_pledge_source['title']} {max_pledge_source['name']}・{max_pledge_source['kind']}），資金壓力風險需留意")
         elif max_pledge_pct >= 20:
-            flags.append(f"🟡 內部人關係人設質比例 {max_pledge_pct:.1f}%，中等偏高")
+            flags.append(f"🟡 最高設質比例 {max_pledge_pct:.1f}%（{max_pledge_source['title']} {max_pledge_source['name']}・{max_pledge_source['kind']}），中等偏高")
         else:
-            flags.append(f"✅ 內部人關係人設質比例 {max_pledge_pct:.1f}%，尚屬健康水位")
+            flags.append(f"✅ 最高設質比例 {max_pledge_pct:.1f}%（{max_pledge_source['title']} {max_pledge_source['name']}・{max_pledge_source['kind']}），尚屬健康水位")
 
         if not high_pledge.empty:
-            flags.append(f"⚠️ 有 {len(high_pledge)} 位個別內部人設質比例超過50%，詳見明細表")
+            flags.append(f"⚠️ 有 {len(high_pledge)} 位內部人個人或關係人設質比例超過50%，詳見明細表（已依設質比例排序）")
 
         flags.append("⚠️ 每月更新，反映申報當下持股，不是即時資料；設質比例高不代表一定有問題，需搭配其他資訊綜合判斷，不構成投資建議。")
 
@@ -972,6 +986,7 @@ class ChipEngine:
             ]].reset_index(drop=True),
             "total_insider_holding": total_insider_holding,
             "max_pledge_pct": None if max_pledge_pct is None else round(max_pledge_pct, 2),
+            "max_pledge_source": max_pledge_source,
             "high_pledge_table": high_pledge,
             "flags": flags,
         }

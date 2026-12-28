@@ -8,7 +8,7 @@
 每日筆記、系統快照。st 與依賴由呼叫端注入。
 """
 
-LOGIC_VERSION = 87  # v2.9.86 TQAI 儀表板專屬工作區
+LOGIC_VERSION = 88  # v2.9.86 TQAI 儀表板專屬工作區
 
 
 def _fetch_overview(st):
