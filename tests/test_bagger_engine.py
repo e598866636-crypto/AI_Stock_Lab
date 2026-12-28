@@ -70,7 +70,7 @@ def test_scenario_output_is_assumption_sensitive_not_probability():
     low = evaluate_candidate(good_facts(), good_assumptions(base_revenue_cagr_pct=5), source_verified=True)
     high = evaluate_candidate(good_facts(), good_assumptions(base_revenue_cagr_pct=35), source_verified=True)
     assert high["scenarios"]["base"]["per_share_multiple"] > low["scenarios"]["base"]["per_share_multiple"]
-    assert "不是百倍股預測" in high["disclosure"]
+    assert "不是長期複利預測" in high["disclosure"]
 
 
 def test_invalid_ranges_are_rejected():

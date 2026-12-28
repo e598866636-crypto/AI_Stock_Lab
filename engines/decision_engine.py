@@ -13,7 +13,7 @@ class DecisionEngine:
     🧭 決策共識層 (Decision Consensus Engine)
 
     ⚠️ v2.9.6 新增，範圍界定（請務必先讀）：
-    這是對「趨勢狀態分數 應該是彙總結果，而不是黑箱單一數字」這個訴求的
+    這是對「趨勢強度指數 應該是彙總結果，而不是黑箱單一數字」這個訴求的
     **誠實、可落地版本**，不是完整的「多代理 AI 決策系統」。它做的事情
     很單純：把本專案既有引擎（已經算好的市場狀態、CAN SLIM、RS Rating、
     Stage、Breakout 評分、Risk 等級）讀出來，用**寫死的規則**（不是機器
@@ -122,8 +122,8 @@ class DecisionEngine:
                              compute_margin_streaks()/compute_chip_score()）
                              彙整後的單一股票結果（v2.9.14 新增）。⚠️ 這裡只用
                              「三大法人合計是否連買且天數是否達門檻」判斷方向，
-                             一樣是1票，不因為連買天數很長就加重——ChipFlowEngine
-                             裡的 Chip Score（0~100主觀權重公式）刻意不用來決定
+                             一樣是1票，不因為連續買超天數很長就加重——ChipFlowEngine
+                             裡的 籌碼評分（實驗）（0~100主觀權重公式）刻意不用來決定
                              票數或方向，只會原樣附帶在回傳的文字說明與
                              chip_flow_annotation 欄位中，並明確標示
                              is_validated=False（未經回測驗證），避免一個
@@ -327,18 +327,18 @@ class DecisionEngine:
 
         # 12. 籌碼連續動能（v2.9.14 新增）
         # ⚠️ 只用「三大法人合計是否連買且天數是否達門檻」判斷方向，票數只有1
-        # （跟其他維度同等權重），不因為連買天數很長就加重——同一套「一個
+        # （跟其他維度同等權重），不因為連續買超天數很長就加重——同一套「一個
         # 維度一票」設計，見 class docstring 對「固定權重加總」的反對理由。
         # ChipFlowEngine.compute_chip_score() 算出來的 0~100 分數刻意不用來
         # 決定這裡的方向或票數，只附帶在文字說明裡並明確標示未經驗證，避免
         # 一個沒有回測支撐的複合分數被誤認為跟其他票同等可信。
-        CHIP_FLOW_STREAK_THRESHOLD = 3  # 連買/連賣天數達到這個門檻才計入方向判斷
+        CHIP_FLOW_STREAK_THRESHOLD = 3  # 連買/連續賣超天數達到這個門檻才計入方向判斷
         if chip_flow_report and chip_flow_report.get('total'):
             _total_streak = chip_flow_report['total']
             _direction = _total_streak.get('direction')
             _days = _total_streak.get('days', 0)
             _chip_score = chip_flow_report.get('chip_score')
-            _score_str = f"，Chip Score {_chip_score}（⚠️未驗證）" if _chip_score is not None else ""
+            _score_str = f"，籌碼評分（實驗） {_chip_score}（⚠️未驗證）" if _chip_score is not None else ""
             if _direction == 'buy' and _days >= CHIP_FLOW_STREAK_THRESHOLD:
                 votes['籌碼連續動能'] = (f'偏多（三大法人連買{_days}天{_score_str}）', 1)
             elif _direction == 'sell' and _days >= CHIP_FLOW_STREAK_THRESHOLD:

@@ -165,10 +165,10 @@ class DatabaseEngine:
             cur.execute("ALTER TABLE stock_directory ADD COLUMN etf_heuristic INTEGER")
 
         # v2.9.11 新增：watchlist_status 補上輕量部位欄位（進場價/股數/
-        # 目前停損價），回應「Trade Manager／Position Engine」建議——但
+        # 目前參考停損價），回應「Trade Manager／Position Engine」建議——但
         # 誠實範圍界定：這只是「使用者自己填的紀錄」，不是自動下單或自動
-        # 移動停損，系統不會幫你算或幫你改，純粹是把「這檔股票我進場價/
-        # 股數/目前停損設在哪」跟既有的狀態機存在同一個地方，方便查閱。
+        # 移動參考停損，系統不會幫你算或幫你改，純粹是把「這檔股票我進場價/
+        # 股數/目前參考停損設在哪」跟既有的狀態機存在同一個地方，方便查閱。
         cur.execute("PRAGMA table_info(watchlist_status)")
         wl_cols = {row[1] for row in cur.fetchall()}
         for col_name, col_type in [("entry_price", "REAL"), ("shares", "REAL"), ("current_stop", "REAL")]:
@@ -317,7 +317,7 @@ class DatabaseEngine:
         conn = DatabaseEngine.get_connection(db_path)
         try:
             cur = conn.cursor()
-            # v2.9.63：快取股票不含 ^TWII 等指數列，與修復中心「行情代碼」
+            # v2.9.63：快取股票不含 ^TWII 等指數列，與品質中心「行情代碼」
             # 同定義（曾差 1 檔：905 vs 904）。
             cur.execute("SELECT COUNT(DISTINCT ticker) FROM stock_prices "
                         "WHERE ticker NOT LIKE '^%'")

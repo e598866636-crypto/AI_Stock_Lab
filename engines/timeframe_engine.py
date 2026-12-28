@@ -19,7 +19,7 @@ class TimeframeEngine:
       避免又冒出一套獨立、可能互相矛盾的指標定義。
     - 三個週期分別對應不同的既有欄位組合：
         短線 (約1~5個交易日)：EMA8 / RSI / KD / MACD 這類反應快的短週期
-            指標，並納入近5日內的誘多/背離防禦訊號。
+            指標，並納入近5日內的假突破/背離防禦訊號。
         波段 (約2週~2個月)：直接沿用 StrategyEngine 的 ai_score /
             market_regime，這正是 ai_score 原本設計要回答的問題，並額外
             納入近10日的防禦訊號滾動視窗（比短線視窗更寬）。
@@ -38,11 +38,11 @@ class TimeframeEngine:
     ⚠️ 使用前提與容錯：
     使用前應先跑過 IndicatorEngine + StrategyEngine（提供 ai_score /
     market_regime 等欄位）；若同時跑過 DivergenceEngine，短線/波段的
-    風險判斷會更準確（會納入誘多/背離防禦訊號），沒有的話則以中性、
+    風險判斷會更準確（會納入假突破/背離防禦訊號），沒有的話則以中性、
     不加分/不扣分處理，不會拋出例外中斷呼叫端。
 
     ⚠️ 進場價位／出場價位／時機（v2.9 新增，務必先讀完這段再使用）：
-    每個週期新增 trade_plan，提供「進場參考價」「出場參考價（停利/停損）」
+    每個週期新增 trade_plan，提供「進場參考價」「出場參考價（停利/參考停損）」
     與「觸發條件」。這裡刻意不提供「日曆時間」的進出場時機——沒有任何
     技術分析方法能誠實預測「未來某個具體日期」股價會到哪裡，凡是宣稱
     能精準預測日期的工具都值得高度懷疑。這裡的「時機」指的是「進場/
@@ -134,7 +134,7 @@ class TimeframeEngine:
         )
         if defense_triggered:
             bear_pts += 1
-            notes.append(f"近{TimeframeEngine._SHORT_LOOKBACK}日內出現誘多假突破/頂背離警報")
+            notes.append(f"近{TimeframeEngine._SHORT_LOOKBACK}日內出現假突破假突破/頂背離警報")
 
         if bull_pts - bear_pts >= 2:
             view = "偏多"
@@ -144,7 +144,7 @@ class TimeframeEngine:
             view = "中性/觀望"
 
         action_map = {
-            "偏多": "短線動能偏多，已進場者可續抱並嚴設短線停利/停損，未進場者不建議追高，可等待回測支撐再評估",
+            "偏多": "短線動能偏多，已進場者可續抱並嚴設短線停利/參考停損，未進場者不建議追高，可等待回測支撐再評估",
             "偏空": "短線動能偏弱，不建議短線搶反彈，留意是否持續跌破近期支撐",
             "中性/觀望": "短線多空訊號不明確，建議觀望，避免頻繁進出增加交易成本",
         }
@@ -186,15 +186,15 @@ class TimeframeEngine:
         notes = [f"ai_score（實驗評分，非 trend_score）={ai_score:.1f}",
                  f"市場狀態：{regime}"]
         if defense_bear:
-            notes.append(f"近{TimeframeEngine._SWING_LOOKBACK}日內有背離/誘多警報，波段風險升高")
+            notes.append(f"近{TimeframeEngine._SWING_LOOKBACK}日內有背離/假突破警報，波段風險升高")
         if reversal_watch:
-            notes.append(f"近{TimeframeEngine._SWING_LOOKBACK}日內有底背離/誘空反轉觀察訊號，可留意是否醞釀反彈（僅供觀察，非確認訊號）")
+            notes.append(f"近{TimeframeEngine._SWING_LOOKBACK}日內有底背離/假跌破反轉觀察訊號，可留意是否醞釀反彈（僅供觀察，非確認訊號）")
 
         return {
             "view": view,
             "horizon": "約2週~2個月",
             "reason": "、".join(notes),
-            "action": action_guide if action_guide else "請參考AI主審裁決 (ai_score)",
+            "action": action_guide if action_guide else "請參考綜合評估裁決 (ai_score)",
         }
 
     # ==========================================
@@ -259,13 +259,13 @@ class TimeframeEngine:
         本來就抓比較窄的區間，跟波段/長線的倍數不同，避免同一套倍數
         套用到所有週期）。
 
-        ⚠️ 修正說明：進場參考價、出場目標價、停損價統一以「現價(close)」
+        ⚠️ 修正說明：進場參考價、出場目標價、參考停損價統一以「現價(close)」
         為計算基準。原本進場參考價曾經用EMA8拉回價計算，但EMA8是落後
-        指標，在某些情況下EMA8拉回價會低於「現價-1倍ATR」算出來的停損
-        價，出現「進場參考價比停損價還低」這種自相矛盾的畫面（等於還沒
-        進場就已經跌破停損）。EMA8拉回區間改成放在進場條件的文字說明裡
-        當作輔助參考，不再拿來當計算基準，確保進場價／出場目標價／停損
-        價三者的相對關係永遠合理（停損 < 進場參考 < 出場目標）。
+        指標，在某些情況下EMA8拉回價會低於「現價-1倍ATR」算出來的參考停損
+        價，出現「進場參考價比參考停損價還低」這種自相矛盾的畫面（等於還沒
+        進場就已經跌破參考停損）。EMA8拉回區間改成放在進場條件的文字說明裡
+        當作輔助參考，不再拿來當計算基準，確保進場價／出場目標價／參考停損
+        價三者的相對關係永遠合理（參考停損 < 進場參考 < 出場目標）。
         """
         close = TimeframeEngine._get(row, 'close')
         atr = TimeframeEngine._get(row, 'atr_14')
@@ -285,7 +285,7 @@ class TimeframeEngine:
             "exit_target_price": round(float(target), 2),
             "exit_target_condition": f"觸及約 {target:.2f}（現價+1.5倍ATR）可分批獲利了結",
             "exit_stop_price": round(float(stop), 2),
-            "exit_stop_condition": f"跌破約 {stop:.2f}（現價-1.0倍ATR）則停損離場，不心存僥倖",
+            "exit_stop_condition": f"跌破約 {stop:.2f}（現價-1.0倍ATR）則參考停損離場，不心存僥倖",
             "timing_note": "以上為技術面觸發條件，不是日曆日期；價格何時觸及取決於市場節奏，本引擎不做日期預測。",
         }
 
@@ -304,18 +304,18 @@ class TimeframeEngine:
         exit_signal = row['exit_signal'] if 'exit_signal' in row.index else None
 
         if pd.isna(close) or pd.isna(stop_loss) or pd.isna(target_1):
-            return {"available": False, "note": "資料不足（缺 StrategyEngine 停損/停利欄位），暫無法產生波段價位參考。"}
+            return {"available": False, "note": "資料不足（缺 StrategyEngine 參考停損/停利欄位），暫無法產生波段價位參考。"}
 
         return {
             "available": True,
             "entry_ref_price": round(float(close), 2),
-            "entry_condition": entry_signal or "參考 StrategyEngine 的 entry_signal 欄位（趨勢狀態分數達70分以上且近期無背離/誘多警報）",
+            "entry_condition": entry_signal or "參考 StrategyEngine 的 entry_signal 欄位（趨勢強度指數達70分以上且近期無背離/假突破警報）",
             "exit_target_price": round(float(target_1), 2),
             "exit_target_price_extended": None if pd.isna(target_2) else round(float(target_2), 2),
             "exit_target_condition": f"第一目標約 {target_1:.2f}（2.5倍ATR）可分批獲利了結"
                 + (f"，若動能延續可續抱看第二目標約 {target_2:.2f}（5倍ATR）" if pd.notna(target_2) else ""),
             "exit_stop_price": round(float(stop_loss), 2),
-            "exit_stop_condition": exit_signal or f"跌破約 {stop_loss:.2f}（2倍ATR停損）則停損離場",
+            "exit_stop_condition": exit_signal or f"跌破約 {stop_loss:.2f}（2倍ATR參考停損）則參考停損離場",
             "timing_note": "以上為技術面觸發條件，不是日曆日期；價格何時觸及取決於市場節奏，本引擎不做日期預測。",
         }
 
@@ -371,9 +371,9 @@ class TimeframeEngine:
              到隔日開盤才成交——刻意簡化以降低計算複雜度，因此會比實際
              交易情境更樂觀，兩者的勝率數字不能直接比較。
           2. 完全沒有計算手續費、證交稅。
-          3. 用 High/Low 判斷是否觸及目標/停損，若同一天內兩者理論上都
+          3. 用 High/Low 判斷是否觸及目標/參考停損，若同一天內兩者理論上都
              可能被觸及，日線資料無法得知真實的觸價順序，這裡保守地優先
-             判定為「停損觸發」（寧可低估勝率，不要高估）。
+             判定為「參考停損觸發」（寧可低估勝率，不要高估）。
           4. 預設樣本視窗約252個交易日（近1年），不是嚴謹的統計顯著性
              檢定，只是一個粗略的參考基準。
         """
@@ -427,9 +427,9 @@ class TimeframeEngine:
             "win_rate_pct": round(win_rate, 1),
             "note": (
                 f"近{total}個交易日樣本：目標優先命中 {target_hit} 次（{win_rate:.1f}%）、"
-                f"停損優先觸發 {stop_hit} 次、{lookback_horizon}日內兩者皆未觸及 {neither} 次。"
+                f"參考停損優先觸發 {stop_hit} 次、{lookback_horizon}日內兩者皆未觸及 {neither} 次。"
                 f"⚠️ 簡化統計，用當天收盤價/ATR當基準（比實際交易更樂觀），未計手續費，"
-                f"同日內兩者都觸及時保守判定為停損。僅供參考，不代表未來表現，不構成投資建議。"
+                f"同日內兩者都觸及時保守判定為參考停損。僅供參考，不代表未來表現，不構成投資建議。"
             ),
         }
 
@@ -474,7 +474,7 @@ class TimeframeEngine:
         if pd.notna(support):
             scenarios.append({
                 "condition": f"若價格跌破約 {support:.2f}（依近期ATR推算的支撐區）",
-                "implication": "偏多結構可能轉弱，建議依原訂停損計畫執行，避免心存僥倖",
+                "implication": "偏多結構可能轉弱，建議依原訂參考停損計畫執行，避免心存僥倖",
             })
         if pd.notna(sma60):
             scenarios.append({
@@ -510,7 +510,7 @@ class TimeframeEngine:
 
         使用前提：df 應已跑過 IndicatorEngine + StrategyEngine（至少要有
         ai_score / market_regime 欄位）；若同時跑過 DivergenceEngine，
-        短線/波段的風險判斷會納入誘多/背離防禦訊號、更為準確。
+        短線/波段的風險判斷會納入假突破/背離防禦訊號、更為準確。
 
         Parameters
         ----------

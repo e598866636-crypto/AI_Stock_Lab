@@ -5,14 +5,14 @@ engines/chip_flow_engine.py
 
 ⚠️ 定位說明：這個檔案跟 chip_engine.py 是互補、不是取代。
     chip_engine.py    —— 單一股票查詢（get_institutional_snapshot）、
-                          單日全市場排行榜（get_market_wide_institutional_ranking）
-    chip_flow_engine.py —— 全市場、跨多日累積，計算「連買/連賣天數」這種
+                          單日市場排行（get_market_wide_institutional_ranking）
+    chip_flow_engine.py —— 全市場、跨多日累積，計算「連買/連續賣超天數」這種
                           需要時間序列才能算出來的東西
 
 ── 為什麼不能直接複用 chip_engine.get_margin_trend() ──
 那支函式的 docstring 已經寫明：TWSE 沒有「單一股票區間查詢」端點，只有
 「單日全市場」端點，逐日呼叫是唯一取得序列資料的方式，且「不建議放進
-批次掃描」。這裡要做的是「全市場每檔股票的連續天數」，正確做法是
+批次篩選」。這裡要做的是「全市場每檔股票的連續天數」，正確做法是
 複用 chip_engine.get_market_wide_institutional_ranking() 已經在用的
 「逐日抓一次全市場快照、篩選欄位」模式，對每一天呼叫一次
 _fetch_institutional_single_day() / _fetch_margin_single_day()，
@@ -30,19 +30,19 @@ status="not_implemented" 的骨架，不是假裝做完的空殼——呼叫端�
 知道這塊還沒有真正的資料來源，而不是誤以為有資料但其實是 0。
 v2.9.24 已確認端點 https://www.twse.com.tw/rwd/zh/lending/TWT72U 並實作。
 
-── 誠實揭露：Chip Score 是未經驗證的假設性公式 ──
+── 誠實揭露：籌碼評分（實驗） 是未經驗證的假設性公式 ──
 COMPUTE_CHIP_SCORE 用的權重（外資連買+25、投信連買+35...）是主觀指定，
 沒有任何回測或統計驗證支撐，跟本專案在 research/ 模組建立的「沒有證據
 不下結論」原則不一致。之所以還是把它做出來，是因為使用者在被清楚告知
 這個限制後，仍選擇要現在就要，而不是等驗證。為了不讓這個限制被忽略：
   1. 回傳值裡永遠帶 "is_validated": False 與完整的權重明細，不只給
      一個總分數字，讓呼叫端有能力自行決定要不要信任、要不要重新加權。
-  2. 不直接混入 decision_engine.py 既有的 趨勢狀態分數 投票邏輯（那裡的
+  2. 不直接混入 decision_engine.py 既有的 趨勢強度指數 投票邏輯（那裡的
      設計刻意避免加權合成單一分數）。這裡是用跟 news_report 的
      event_confidence 相同的模式接進 build_consensus()：當作一則
      「有明確標示未驗證」的額外註記，不改變任何投票權重。
   3. 若之後要驗證這組權重，建議走 research/ 模組同樣的 Event Inventory
-     → Event Study 流程：先追蹤連買天數與未來報酬的關係，有證據支撐
+     → Event Study 流程：先追蹤連續買超天數與未來報酬的關係，有證據支撐
      後再回頭調整或移除這裡的權重。
 """
 import datetime
@@ -92,7 +92,7 @@ class ChipFlowEngine:
         return dict(sorted(snapshots.items()))
 
     # ==========================================
-    # 三大法人連買/連賣天數（全市場）
+    # 三大法人連買/連續賣超天數（全市場）
     # ==========================================
     @staticmethod
     def compute_institutional_streaks(lookback_days: int = 30) -> dict:
@@ -112,7 +112,7 @@ class ChipFlowEngine:
                     ...
                 },
             }
-        「連買/連賣天數」定義：從最新交易日往回數，方向（買超為正/賣超為負，
+        「連買/連續賣超天數」定義：從最新交易日往回數，方向（買超為正/賣超為負，
         以0為界）連續一致的天數；一旦出現反方向或掛零就中斷（跟
         research/event_inventory.py 的 edge-triggered 去重是同一種
         「只算連續同狀態」的邏輯，不是巧合，是同一套設計慣例）。
@@ -381,7 +381,7 @@ class ChipFlowEngine:
                 "days_used": len(snapshots), "streaks": streaks, "names": names}
 
     # ==========================================
-    # Chip Score（⚠️ 未經驗證的主觀權重，見檔案開頭誠實揭露）
+    # 籌碼評分（實驗）（⚠️ 未經驗證的主觀權重，見檔案開頭誠實揭露）
     # ==========================================
     CHIP_SCORE_WEIGHTS = {
         "foreign_buy_streak": 25,
@@ -400,9 +400,9 @@ class ChipFlowEngine:
 
         計分邏輯（線性給分，連續天數達到 streak_days_for_full_score 給滿分，
         之間線性內插，方向不符不給分）：
-          - 外資連買天數 / streak_days_for_full_score × 25 分（上限25）
-          - 投信連買天數 / streak_days_for_full_score × 35 分（上限35）
-          - 三大法人合計連買天數 / streak_days_for_full_score × 20 分（上限20）
+          - 外資連續買超天數 / streak_days_for_full_score × 25 分（上限25）
+          - 投信連續買超天數 / streak_days_for_full_score × 35 分（上限35）
+          - 三大法人合計連續買超天數 / streak_days_for_full_score × 20 分（上限20）
           - 融資連續減少天數 / streak_days_for_full_score × 10 分（上限10）
           - 融券連續減少（回補）天數 / streak_days_for_full_score × 10 分（上限10）
 
@@ -476,7 +476,7 @@ class ChipFlowEngine:
         return result
 
     # ==========================================
-    # Top N 排行榜（把上面幾個 compute_* 回傳的全市場字典排序、取前N名）
+    # Top N 排行（把上面幾個 compute_* 回傳的全市場字典排序、取前N名）
     # ==========================================
     @staticmethod
     def _label(code: str, names: dict) -> str:
@@ -585,7 +585,7 @@ class ChipFlowEngine:
 
     @staticmethod
     def rank_lending_streaks(streaks_result: dict, top_n: int = 20) -> dict:
-        """借券餘額連增/連減排行榜（v2.9.60：算了就要顯示，不再丟棄）。
+        """借券餘額連增/連減排行（v2.9.60：算了就要顯示，不再丟棄）。
         回傳 {"連增前N名": df, "連減前N名": df}，欄位同融資融券榜。"""
         if streaks_result.get("status") != "ok":
             return {}
@@ -613,7 +613,7 @@ class ChipFlowEngine:
         """
         把 compute_chip_score() 的回傳結果排出 Top N。
 
-        ⚠️ 排序用的是這個未經驗證的複合分數，排行榜本身不代表「這些股票
+        ⚠️ 排序用的是這個未經驗證的複合分數，排行本身不代表「這些股票
         已被證實籌碼最強」，只是把同一個主觀分數由高到低排列——分項天數
         欄位刻意保留展開，不只顯示總分，讓使用者能自己判斷要不要信任。
         """
@@ -623,19 +623,19 @@ class ChipFlowEngine:
             rows.append({
                 "標的": ChipFlowEngine._label(code, names),
                 "代碼": code,
-                "Chip Score": info.get("chip_score", 0),
-                "外資連買天數": bd.get("foreign_buy_streak", {}).get("days", 0),
-                "投信連買天數": bd.get("trust_buy_streak", {}).get("days", 0),
-                "三大法人合計連買天數": bd.get("institutional_total_buy_streak", {}).get("days", 0),
+                "籌碼評分（實驗）": info.get("chip_score", 0),
+                "外資連續買超天數": bd.get("foreign_buy_streak", {}).get("days", 0),
+                "投信連續買超天數": bd.get("trust_buy_streak", {}).get("days", 0),
+                "三大法人合計連續買超天數": bd.get("institutional_total_buy_streak", {}).get("days", 0),
                 "融資連減天數": bd.get("margin_decreasing", {}).get("days", 0),
                 "融券連減(回補)天數": bd.get("short_covering", {}).get("days", 0),
             })
         if not rows:
-            return pd.DataFrame(columns=["標的", "代碼", "Chip Score"])
-        return pd.DataFrame(rows).sort_values("Chip Score", ascending=False).head(top_n).reset_index(drop=True)
+            return pd.DataFrame(columns=["標的", "代碼", "籌碼評分（實驗）"])
+        return pd.DataFrame(rows).sort_values("籌碼評分（實驗）", ascending=False).head(top_n).reset_index(drop=True)
 
     # ==========================================
-    # 籌碼戰情室：一次算完全部（供 app.py 單一按鈕呼叫）
+    # 籌碼分析：一次算完全部（供 app.py 單一按鈕呼叫）
     # ==========================================
     @staticmethod
     def build_chip_flow_dashboard(lookback_days: int = 30, top_n: int = 20,
@@ -643,12 +643,12 @@ class ChipFlowEngine:
                                    db_path: str = None) -> dict:
         """
         整合 compute_institutional_streaks() + compute_margin_streaks() +
-        compute_chip_score()，並排出所有 Top N 排行榜，給「📊 籌碼戰情室」
+        compute_chip_score()，並排出所有 Top N 排行，給「📊 籌碼分析」
         頁面一次呼叫。
 
         ⚠️ 快取設計：跟 ChipEngine.get_market_wide_institutional_ranking() 同一套
         模式——原始的逐日累積結果（streaks/names）只跟「查詢當下的交易日」有關，
-        跟 top_n 無關，所以只快取原始結果（預設6小時新鮮期，比單日排行榜的4小時
+        跟 top_n 無關，所以只快取原始結果（預設6小時新鮮期，比單日排行的4小時
         略長，因為這裡是30天回溯運算，重算成本更高，不需要更頻繁的重新抓取）。
         Top N 排序與切片每次都重新計算，允許同一份快取搭配不同 top_n 使用。
         use_cache=False 可強制略過快取重新抓取整段歷史。
@@ -696,7 +696,7 @@ class ChipFlowEngine:
 
         if inst_result.get("status") != "ok":
             return {"status": "unavailable",
-                    "message": inst_result.get("message", "⚠️ 三大法人資料無法取得，無法計算籌碼戰情室。")}
+                    "message": inst_result.get("message", "⚠️ 三大法人資料無法取得，無法計算籌碼分析。")}
 
         lending_result = ChipFlowEngine.compute_lending_streaks(lookback_days=lookback_days)
 
@@ -718,7 +718,7 @@ class ChipFlowEngine:
             "lending_message": lending_result.get("message"),
             "lending_rankings": ChipFlowEngine.rank_lending_streaks(
                 lending_result, top_n=top_n),
-            # 原始逐股票結果一併帶出，供「個股深度分析」頁面查單一股票時直接
+            # 原始逐股票結果一併帶出，供「個股分析」頁面查單一股票時直接
             # 從這份已抓好的全市場資料裡取自己的份，不需要為了一檔股票再重抓一次。
             "institutional_streaks_raw": inst_result.get("streaks", {}),
             "chip_score_raw": chip_score_result,

@@ -5,10 +5,10 @@ from scipy.signal import argrelextrema
 
 class BreakoutEngine:
     """
-    🚀 飆股評分引擎 (Breakout Engine) — 獨立模組
+    🚀 動能強度評分（實驗）引擎 (Breakout Engine) — 獨立模組
 
-    實作使用者提供的「波段實戰七層過濾模型」+ 100 分飆股評分系統，
-    並內建「假訊號防禦引擎 (False Signal / Baiting Defense)」防止誘多/誘空陷阱。
+    實作使用者提供的「波段實戰七層過濾模型」+ 100 分動能強度評分（實驗）系統，
+    並內建「假訊號防禦引擎 (False Signal / Baiting Defense)」防止假突破/假跌破陷阱。
 
     設計原則（依需求刻意獨立）：
     - 本引擎獨立於 StrategyEngine / IndicatorEngine 之外運作，不共用、不污染
@@ -79,13 +79,13 @@ class BreakoutEngine:
         }
 
     # ==========================================
-    # 假訊號防禦引擎：MACD 背離偵測（誘多／誘空）
+    # 假訊號防禦引擎：MACD 背離偵測（假突破／假跌破）
     # ==========================================
     @staticmethod
     def detect_macd_divergence(df: pd.DataFrame, ind: pd.DataFrame, lookback: int = 60, order: int = 3) -> dict:
         """
-        頂背離（誘多警告）：價格創新高，但 MACD DIF 的高點卻走低 → bearish divergence
-        底背離（誘空／反轉觀察）：價格創新低，但 MACD DIF 的低點卻走高 → bullish divergence
+        頂背離（假突破警告）：價格創新高，但 MACD DIF 的高點卻走低 → bearish divergence
+        底背離（假跌破／反轉觀察）：價格創新低，但 MACD DIF 的低點卻走高 → bullish divergence
 
         優先使用 StructureEngine 的 zigzag_confirmed 轉折點（若存在）以提升準確度，
         否則退回用 scipy.signal.argrelextrema 對收盤價做局部極值近似偵測。
@@ -137,7 +137,7 @@ class BreakoutEngine:
             if (pd.notna(sub_macd[i1]) and pd.notna(sub_macd[i2])
                     and sub_close[i2] > sub_close[i1] and sub_macd[i2] < sub_macd[i1]):
                 result['bearish_divergence'] = True
-                result['detail'] += (f"⚠️ 頂背離(疑似誘多)：價格創新高({sub_close[i1]:.2f}→{sub_close[i2]:.2f})，"
+                result['detail'] += (f"⚠️ 頂背離(疑似假突破)：價格創新高({sub_close[i1]:.2f}→{sub_close[i2]:.2f})，"
                                       f"但MACD走低({sub_macd[i1]:.3f}→{sub_macd[i2]:.3f})。 ")
 
         if len(low_idx) >= 2:
@@ -446,7 +446,7 @@ class BreakoutEngine:
     def analyze(df: pd.DataFrame, theme_score: float = 0, fundamental_score: float = 0,
                 chip_report: dict = None, min_box_days: int = 20, macd_lookback: int = 60) -> dict:
         """
-        對單一股票最新狀態執行完整「飆股七層評分」。
+        對單一股票最新狀態執行完整「強勢股七層條件評分」。
 
         Parameters
         ----------
@@ -462,7 +462,7 @@ class BreakoutEngine:
         dict，含 total_score / grade / 各層明細 / 假訊號警示。
         """
         if df is None or len(df) < 30:
-            return {'error': '資料筆數不足，無法進行飆股評分（建議至少30個交易日）'}
+            return {'error': '資料筆數不足，無法進行動能強度評分（實驗）（建議至少30個交易日）'}
 
         df = df.sort_values('date').reset_index(drop=True) if 'date' in df.columns else df.reset_index(drop=True)
         ind = BreakoutEngine._compute_internal_indicators(df)
@@ -497,15 +497,15 @@ class BreakoutEngine:
 
         baiting_alert = None
         if divergence.get('bearish_divergence'):
-            baiting_alert = ("🚨 高危險誘盤警告：偵測到 MACD 頂背離，價格創新高但動能背離，"
-                              "疑似主力誘多出貨，建議不要在此追價。")
-            # 假訊號防禦：無論其他分數多高，強制封頂，避免誘多股被誤判為 A/B 級
+            baiting_alert = ("🚨 高危險假突破警告：偵測到 MACD 頂背離，價格創新高但動能背離，"
+                              "疑似主力假突破出貨，建議不要在此追價。")
+            # 假訊號防禦：無論其他分數多高，強制封頂，避免假突破股被誤判為 A/B 級
             total_score = min(total_score, 55)
 
         if year_line.get('pass') is False:
             grade = 'S級(淘汰)'
         elif total_score >= 90:
-            grade = 'A級(飆股候選)'
+            grade = 'A級(強勢股候選)'
         elif total_score >= 80:
             grade = 'B級(重點追蹤)'
         elif total_score >= 70:

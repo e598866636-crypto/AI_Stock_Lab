@@ -43,7 +43,7 @@ class PatternEngine:
         只使用「已確認」的轉折點（不使用最後一筆仍在動態更新、尚未反轉的
         暫定極值——這正是 structure_engine.py docstring 警告 zigzag 不可
         直接用於策略訊號的原因）。頭肩頂/底只在「頸線被跌破/突破確認」的
-        那一根K棒標記為 True，且頸線延伸與突破掃描只往後看已發生的資料。
+        那一根K棒標記為 True，且頸線延伸與突破篩選只往後看已發生的資料。
 
       - classify_gaps()：缺口「發生當天」只標記 gap_up / gap_down 兩個
         當下立即可判斷的原始事實欄位；缺口的「分類」則必須等待
@@ -171,7 +171,7 @@ class PatternEngine:
         used_break_idx = set()
 
         # 依序檢查每一組連續 5 個轉折點是否構成頭肩結構；
-        # 一旦右肩(第5個轉折點)已確認，就從那個時間點開始只往後掃描頸線
+        # 一旦右肩(第5個轉折點)已確認，就從那個時間點開始只往後篩選頸線
         # 是否被跌破/突破，不使用尚未發生的資料。
         for k in range(len(pivots) - 4):
             p0, p1, p2, p3, p4 = pivots[k:k + 5]
@@ -399,7 +399,7 @@ class PatternEngine:
 
         跟 detect_head_shoulders 一樣，只使用「已確認」的轉折點，頸線為
         單一水平線（中間轉折點的價位），確認只在頸線被跌破/突破的那一天
-        往後掃描標記，不使用尚未發生的資料。
+        往後篩選標記，不使用尚未發生的資料。
 
         欄位輸出：
           double_top_confirmed / double_bottom_confirmed : bool，頸線
@@ -498,7 +498,7 @@ class PatternEngine:
         偵測旗形/三角旗形中繼型態（多頭與空頭對稱），對應講義「型態生命
         週期三大階段」：
           ① 旗桿：pole_window 天內漲跌幅達 pole_min_pct 以上，且平均量能
-             達 pole_min_rvol 倍以上（強力噴出）。
+             達 pole_min_rvol 倍以上（強力大幅上漲）。
           ② 旗面：旗桿結束後，持續追蹤整理區間的上界(多頭)/下界(空頭)，
              要求整理期間平均量能明顯低於旗桿期間（consolidation_vol_ratio，
              對應「窒息式量縮」），且價格不可回檔超過旗桿高度的

@@ -112,7 +112,7 @@ class CanslimEngine:
     def _score_l(rs_rating) -> dict:
         """領導股：直接採用 RSRatingEngine 算出的 RS Rating。"""
         if rs_rating is None or pd.isna(rs_rating):
-            return {'score': 0, 'max': 20, 'note': '⚠️ RS Rating 尚未計算（需搭配全台股掃描才有排名母體）'}
+            return {'score': 0, 'max': 20, 'note': '⚠️ RS Rating 尚未計算（需搭配全市場條件篩選才有排名母體）'}
         rs_rating = float(rs_rating)
         if rs_rating >= 90:
             score = 20

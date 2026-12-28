@@ -3,7 +3,7 @@ import numpy as np
 
 class StrategyEngine:
     """
-    🧠 多智能體決策引擎 (Strategy Engine) - TQAI Pro 前沿成長股特化版 v2.7.0
+    🧠 多因子評估決策引擎 (Strategy Engine) - TQAI Pro 前沿成長股特化版 v2.7.0
 
     ⚠️ 修正說明（相對 v2.5.2）：
     1. 【Bull/Bear 分數重疊】原本 bear_score 用 `close < ema_8`，這跟 bull_score
@@ -20,19 +20,19 @@ class StrategyEngine:
        （1.0 → 0.5），消除斷崖式跳動，同時維持風險越高、懲罰越重的方向性。
 
     ⚠️ 修正說明（v2.7.0 新增，屬於「資訊依據正確性」修正）：
-    3. 【背離/誘多防禦訊號被算出卻從未被使用】DivergenceEngine 的 docstring
+    3. 【背離/假突破防禦訊號被算出卻從未被使用】DivergenceEngine 的 docstring
        明確說明它輸出的 bearish_divergence / bullish_divergence /
        bull_trap_confirmed / bear_trap_confirmed 都是「確認當下才標記」的
        因果安全欄位，可以放心餵給 StrategyEngine 當特徵；ScannerEngine 的
        pipeline 也確實把 DivergenceEngine 排在 StrategyEngine 之前執行。
        但舊版 generate_signals() 完全沒有讀取這些欄位 —— 等於這組算出來的
        防禦訊號從未真正影響過 ai_score 或買賣建議。實務後果：一檔股票即使
-       近期才剛確認「誘多假突破」或「頂背離」，只要均線/MACD/量能等其他
+       近期才剛確認「假突破假突破」或「頂背離」，只要均線/MACD/量能等其他
        條件仍然亮眼，ai_score 依然可能高達 80~90 並顯示「🎯 積極作多」，
-       跟 MomentumEngine 那邊「誘多/背離防禦扣分」的結論互相矛盾，構成
+       跟 MomentumEngine 那邊「假突破/背離防禦扣分」的結論互相矛盾，構成
        系統內部對同一組事實的不一致判斷。現在把這些防禦訊號正式導入
        risk_score（見 defense_risk_add），讓風控審查真的會對近期的假突破/
-       背離訊號提高警覺，方向與飆股評分的誘多示警一致。
+       背離訊號提高警覺，方向與動能強度評分（實驗）的假突破示警一致。
     4. 【買賣點訊號不夠明確】原本只有連續型的 ai_score 與文字描述的
        action_guide，新增離散化的 entry_signal / exit_signal 欄位，把
        ai_score 門檻與防禦訊號結合成明確的買賣點提示，同時保留 ai_score
@@ -62,7 +62,7 @@ class StrategyEngine:
         )
 
         # ==========================================
-        # 2. 多智能體辯論層 (Multi-Agent Layer)
+        # 2. 多因子正反評估層 (Multi-Agent Layer)
         # ==========================================
         macd_growing = df['macd_hist'] > df['macd_hist'].shift(1)
         obv_bullish = df['obv'] > df['obv_sma']
@@ -116,7 +116,7 @@ class StrategyEngine:
         recent_bull_trap = _recent_defense_flag('bull_trap_confirmed')
         cond_defense_bear = recent_bearish_div | recent_bull_trap
 
-        # 誘多假突破/頂背離剛確認時，加重風控懲罰（+30），確保 ai_score
+        # 假突破假突破/頂背離剛確認時，加重風控懲罰（+30），確保 ai_score
         # 不會在防禦訊號亮起的當下仍顯示「積極作多」。
         defense_risk_add = np.where(cond_defense_bear, 30, 0)
 
@@ -131,7 +131,7 @@ class StrategyEngine:
         df['defense_risk_flag'] = cond_defense_bear
         df['risk_reason'] = np.select(
             [cond_defense_bear, risk_score >= 70, risk_score >= 45],
-            ["🚨 防禦示警：近期確認誘多假突破或頂背離，動能可能已經或即將失效，風控分數已加重懲罰。",
+            ["🚨 防禦示警：近期確認假突破假突破或頂背離，動能可能已經或即將失效，風控分數已加重懲罰。",
              "🚨 系統性風險高：結構性超買/超賣，或處於年線之下，隨時有重整或重挫風險。",
              "⚠️ 波動放大：市場情緒較為激動，高波動族群建議嚴守風險預算點位。"],
             default="✅ 風險可控：波動率與乖離率處於健康成長區，安全邊際合理。"
@@ -165,7 +165,7 @@ class StrategyEngine:
         )
         
         # ==========================================
-        # 4. 動態風險預算 (ATR 進攻與防守)
+        # 4. 風險預算試算 (ATR 進攻與防守)
         # ==========================================
         df['stop_loss'] = c - (2.0 * atr)
         df['target_1'] = c + (2.5 * atr)
@@ -176,7 +176,7 @@ class StrategyEngine:
         # ==========================================
         # ⚠️ 說明：entry_signal / exit_signal 是把連續型 ai_score 離散化成
         # 明確的買賣點提示，並且已經把上方修正的防禦訊號 (defense_risk_flag)
-        # 考慮進去，避免出現「文字建議積極作多，但近期其實剛觸發誘多警報」
+        # 考慮進去，避免出現「文字建議積極作多，但近期其實剛觸發假突破警報」
         # 這種矛盾情境。ai_score 本身仍保留給排序/回測使用，這裡新增的欄位
         # 是給使用者做「現在算不算一個進出場點」的快速判讀，不取代原本的
         # action_guide，兩者可以並列顯示。
@@ -187,15 +187,15 @@ class StrategyEngine:
 
         df['entry_signal'] = np.select(
             [cond_entry_clean, cond_entry_degraded],
-            ["🟢 買進訊號：趨勢狀態分數達標且近期無背離/誘多警報",
-             "🟡 訊號降級：趨勢狀態分數達標，但近期有背離/誘多警報，建議觀察或減碼分批進場"],
+            ["🟢 買進訊號：趨勢強度指數達標且近期無背離/假突破警報",
+             "🟡 訊號降級：趨勢強度指數達標，但近期有背離/假突破警報，建議觀察或減碼分批進場"],
             default="⚪ 無明確買進訊號"
         )
 
         df['exit_signal'] = np.select(
             [cond_exit_weak, cond_exit_defense],
-            ["🔴 賣出/減碼訊號：趨勢狀態分數過低，多方論點轉弱",
-             "🟠 風險示警：近期背離/誘多警報，建議嚴設停損或減碼防禦"],
+            ["🔴 賣出/減碼訊號：趨勢強度指數過低，多方論點轉弱",
+             "🟠 風險示警：近期背離/假突破警報，建議嚴設參考停損或減碼防禦"],
             default="⚪ 無明確賣出訊號"
         )
 

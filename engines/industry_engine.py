@@ -4,7 +4,7 @@ class IndustryEngine:
     """
     🏭 產業中心 (Industry Center) - TQAI Pro 跨界生醫與前沿科技擴充版
 
-    將 ScannerEngine 的全台股掃描結果，依產業分類聚合成「產業排名」。
+    將 ScannerEngine 的全市場條件篩選結果，依產業分類聚合成「產業排名」。
 
     ⚠️ 修正說明（v2.6）：
     原版把台積電(2330)、廣達(2382)等主業明顯是半導體代工／電子代工的公司，
@@ -88,10 +88,10 @@ class IndustryEngine:
         df["產業"] = df["代碼"].apply(lambda code: IndustryEngine.get_industry(code, use_theme=use_theme))
 
         grouped = df.groupby("產業").agg(
-            平均AIScore=("趨勢狀態分數", "mean"),
+            平均AIScore=("趨勢強度指數", "mean"),
             成分股數=("代碼", "count"),
-            強勢股數=("趨勢狀態分數", lambda s: int((s >= 70).sum())),
-            弱勢股數=("趨勢狀態分數", lambda s: int((s <= 45).sum())),
+            強勢股數=("趨勢強度指數", lambda s: int((s >= 70).sum())),
+            弱勢股數=("趨勢強度指數", lambda s: int((s <= 45).sum())),
         ).reset_index()
 
         grouped["強勢比例(%)"] = (grouped["強勢股數"] / grouped["成分股數"] * 100).round(1)
@@ -110,5 +110,5 @@ class IndustryEngine:
 
         df = scan_result_df.copy()
         df["產業"] = df["代碼"].apply(lambda code: IndustryEngine.get_industry(code, use_theme=use_theme))
-        result = df[df["產業"] == industry_name].sort_values("趨勢狀態分數", ascending=False).reset_index(drop=True)
+        result = df[df["產業"] == industry_name].sort_values("趨勢強度指數", ascending=False).reset_index(drop=True)
         return result.drop(columns=["產業"])

@@ -4,7 +4,7 @@ import pandas as pd
 
 class StockAcademyEngine:
     """
-    🎓 選股大師引擎 (Stock Academy Engine) - TQAI Pro 選股學院整合版 v1.1
+    🎓 基本面綜合評估（實驗）引擎 (Stock Academy Engine) - TQAI Pro 選股學院整合版 v1.1
 
     核心設計：
     將「選股學院──選股策略的哲學」五大維度系統化融入決策流程。每檔股票
@@ -36,12 +36,12 @@ class StockAcademyEngine:
        現在改為：先把五個維度都補齊（缺的 key 視為 0），再一起正規化，
        確保無論使用者傳入幾個維度的權重，加總後永遠是 1.0。
 
-    4.【全市場批次掃描效能】基本面/財務面評分需要呼叫
+    4.【全市場批次篩選效能】基本面/財務面評分需要呼叫
        FundamentalEngine（背後是 yfinance `.info`，這是較慢、易有速率限制
        的端點，跟 K 線 `.history()` 不是同一組後端）。ScannerEngine 全市場
-       批次掃描時，預設**不會**替每一檔股票額外呼叫 FundamentalEngine／
+       批次篩選時，預設**不會**替每一檔股票額外呼叫 FundamentalEngine／
        ChipEngine（沿用 momentum_engine.py 對 ChipEngine 的同樣考量），
-       這兩個維度在批次掃描模式下會顯示為「資料不足（快速模式）」的中性
+       這兩個維度在批次篩選模式下會顯示為「資料不足（快速模式）」的中性
        分數；只有在單檔深度分析頁面才會帶入完整的 chip_report /
        fundamental_report 算出真實分數。呼叫端可自行選擇是否要付出額外
        時間成本，為少量自訂清單開啟完整基本面/財務面評分。
@@ -268,7 +268,7 @@ class StockAcademyEngine:
           - 均線多頭排列 (close>20MA>60MA>200MA)  +5分
           - MACD 動能轉強（DIF>DEA 且柱狀體>0） +5分
           - KD 黃金交叉或在強勢區           +5分
-          - 無頂背離或誘多假突破警報       +5分
+          - 無頂背離或假突破假突破警報       +5分
         """
         if df.empty:
             return 0, ["⚠️ 無K線資料，無法評分"]
@@ -330,10 +330,10 @@ class StockAcademyEngine:
         bull_trap = bool(latest.get("bull_trap_confirmed", False))
 
         if bearish_div or bull_trap:
-            details.append("⚠️ 近期確認頂背離或誘多假突破（動能可能減弱）")
+            details.append("⚠️ 近期確認頂背離或假突破假突破（動能可能減弱）")
         else:
             score += 5
-            details.append("✅ 無背離或誘多警報（動能延續機率高）")
+            details.append("✅ 無背離或假突破警報（動能延續機率高）")
 
         return int(np.clip(score, 0, 20)), details
 
@@ -344,7 +344,7 @@ class StockAcademyEngine:
     def _score_chip_dimension(df: pd.DataFrame, chip_report: dict = None):
         """
         籌碼面評分原則（滿20分）：
-        若有 ChipEngine 報告則優先使用；沒有的話（例如全市場批次掃描時
+        若有 ChipEngine 報告則優先使用；沒有的話（例如全市場批次篩選時
         刻意不呼叫外部籌碼 API，見本檔案 v1.1 修正說明第4點），改用
         既有 K 線資料（OBV、RVOL）做代理評估，不會拋出例外或給零分。
         """
@@ -376,7 +376,7 @@ class StockAcademyEngine:
                     score += 2
                     details.append("👌 融資增融券減（散戶轉樂觀）")
         else:
-            details.append("📡 籌碼資料來源未連接（批次掃描快速模式，或該股籌碼資料暫不可用）；以下改用OBV/量能代理評估")
+            details.append("📡 籌碼資料來源未連接（批次篩選快速模式，或該股籌碼資料暫不可用）；以下改用OBV/量能代理評估")
 
         if "obv" in df.columns and "obv_sma" in df.columns and not df.empty:
             obv_latest = df.iloc[-1].get("obv", 0)
@@ -554,7 +554,7 @@ class StockAcademyEngine:
         參數：
             df                 : 已完整跑過前面 pipeline 的 DataFrame
             chip_report        : ChipEngine.build_chip_report() 的輸出（可選；
-                                  全市場批次掃描時通常不傳，改用OBV代理）
+                                  全市場批次篩選時通常不傳，改用OBV代理）
             fundamental_report : FundamentalEngine.build_fundamental_report()
                                   的輸出（可選；不傳則基本面/財務面顯示中性
                                   分數＋「資料不足」說明，見上方 docstring）
@@ -616,7 +616,7 @@ class StockAcademyEngine:
     # ============================================================
     @staticmethod
     def build_report(df: pd.DataFrame, chip_report: dict = None, fundamental_report: dict = None) -> dict:
-        """生成單檔股票的完整選股大師診斷報告。"""
+        """生成單檔股票的完整基本面綜合評估（實驗）診斷報告。"""
         if df is None or df.empty:
             return {}
 

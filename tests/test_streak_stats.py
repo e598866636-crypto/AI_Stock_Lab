@@ -1,4 +1,4 @@
-"""連買連賣統計測試（v2.9.56）。"""
+"""法人連續買賣超測試（v2.9.56）。"""
 import pandas as pd
 
 from engines.streak_stats import compute_streaks, streak_summary, _connect

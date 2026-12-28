@@ -18,7 +18,7 @@ class SectorRotationEngine:
          權值股一樣影響「產業平均」，代表性跟實際資金流向的影響力不完全
          成正比，僅供近似參考，不是嚴謹的產業研究工具。
       2. 樣本僅涵蓋呼叫端傳入的 tickers（預設是 ScannerEngine.DEFAULT_WATCHLIST，
-         或使用者這次掃描的自訂清單），而 IndustryEngine.INDUSTRY_MAP 目前
+         或使用者這次篩選的自訂清單），而 IndustryEngine.INDUSTRY_MAP 目前
          也只對這個觀察名單做了分類——不是全市場產業輪動，部分產業可能
          只有 1~2 檔成分股，代表性有限。
       3. 沒有另外呼叫新的外部資料源：直接複用 DataEngine.get_stock_data()

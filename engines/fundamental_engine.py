@@ -9,7 +9,7 @@ except ImportError:  # 允許純估值函式在沒有行情抓取依賴時被匯
 
 class FundamentalEngine:
     """
-    📑 基本面與財務面中心 (Fundamental & Financial Center) - TQAI Pro v2.9 新增
+    📑 基本面與財務分析 - TQAI Pro v2.9 新增
 
     背景與動機：
     現有系統（IndicatorEngine／StrategyEngine／MomentumEngine／ChipEngine）已經
@@ -57,12 +57,12 @@ class FundamentalEngine:
     設計原則（沿用本專案一貫的防禦性風格）：
     - 任何單一欄位或整支股票的抓取失敗，都只會讓該欄位/該股票顯示「資料
       不足」或 status='unavailable'，不會拋出例外中斷呼叫端（ScannerEngine
-      批次掃描、app.py 個股頁面）。
-    - 刻意不將本引擎接入 ScannerEngine.scan()：全市場掃描時若每檔股票都
+      批次篩選、app.py 個股頁面）。
+    - 刻意不將本引擎接入 ScannerEngine.scan()：全市場篩選時若每檔股票都
       額外呼叫一次 yfinance `.info`（這是一個相對昂貴、且常有速率限制的
-      端點，跟 K 線的 `.history()` 不是同一組後端），會顯著拖慢掃描速度、
+      端點，跟 K 線的 `.history()` 不是同一組後端），會顯著拖慢篩選速度、
       提高被限速的風險。這跟 momentum_engine.py 刻意不呼叫 ChipEngine 的
-      外部 API 是同樣的考量。本引擎設計給「個股深度分析」頁面單獨呼叫。
+      外部 API 是同樣的考量。本引擎設計給「個股分析」頁面單獨呼叫。
     """
 
     # 常見 ETF 代碼（沿用 name_engine.py / industry_engine.py 的清單），
@@ -260,7 +260,7 @@ class FundamentalEngine:
         ⚠️ 這裡用最近兩期「季」資產負債表與「季」損益表概略估算年增率，
         yfinance 的季報欄位命名常隨時間調整、且台股覆蓋率低，任何一個
         欄位取不到就直接回傳 status='insufficient_data'，不做任何插值
-        或估計，避免產生看似精確、實則無據的財務健檢結論。
+        或估計，避免產生看似精確、實則無據的財務狀態檢視結論。
         """
         code = FundamentalEngine._clean_ticker(stock_code)
         try:

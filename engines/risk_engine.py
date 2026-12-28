@@ -11,14 +11,14 @@ class RiskEngine:
       - Maximum Drawdown 滾動最大回撤
       - Beta             相對大盤（加權指數）的系統性風險
       - VaR              歷史法風險值 (95% / 99%)
-      - Reward/Risk Ratio 報酬風險比（依 ATR 停損停利推算）
+      - Reward/Risk Ratio 報酬風險比（依 ATR 參考停損停利推算）
       - Liquidity        流動性風險（成交值代理，v2.9.7 新增，見下方說明）
 
     ⚠️ v2.9.7 新增（以專業投資角度覆核既有引擎後，補上的一塊實務缺口）：
     原本這裡涵蓋的都是「價格波動」風險（波動率、回撤、Beta、VaR），完全
     沒有「流動性」風險——這在台股中小型股/興櫃股是實務上很關鍵的一塊：
     一檔股票就算技術面/基本面訊號再好，成交值太低時，「進得去、出不來」
-    本身就是風險（想停利/停損時，市價單可能大幅打到不利價位，甚至根本
+    本身就是風險（想停利/參考停損時，市價單可能大幅打到不利價位，甚至根本
     沒有對手盤）。這裡用「近N日平均成交值」（收盤價×成交量，新台幣）
     當作流動性的代理指標——不是完整的市場微結構分析（買賣價差、委託簿
     深度都拿不到，yfinance 沒有這些資料），純粹是「量能規模」層次的粗略
@@ -220,9 +220,9 @@ class RiskEngine:
     # ==========================================
     # 4. ATR 部位配置 (ATR-based Position Sizing)
     # ==========================================
-    # ⚠️ v2.9.5 新增：原本 RiskEngine 只有用 ATR 算「停損/停利價位」，卻沒有
-    # 用 ATR 反推「這筆交易應該買多少股／多少部位」——停損價位算得再精準，
-    # 沒有搭配部位大小，總風險暴露還是不可控（停損抓對了，但買太多股一樣
+    # ⚠️ v2.9.5 新增：原本 RiskEngine 只有用 ATR 算「參考停損/停利價位」，卻沒有
+    # 用 ATR 反推「這筆交易應該買多少股／多少部位」——參考停損價位算得再精準，
+    # 沒有搭配部位大小，總風險暴露還是不可控（參考停損抓對了，但買太多股一樣
     # 會爆賠）。這裡補上「先定義每筆交易願意虧多少錢，再回推部位大小」的
     # 標準做法。
     @staticmethod
@@ -230,7 +230,7 @@ class RiskEngine:
                                    risk_pct_per_trade: float = 1.0, atr_multiplier: float = 2.0,
                                    max_position_pct: float = 100.0) -> dict:
         """
-        依 ATR 停損距離反推部位大小，讓每筆交易的「最大可能虧損」固定為
+        依 ATR 參考停損距離反推部位大小，讓每筆交易的「最大可能虧損」固定為
         帳戶淨值的一個百分比，而不是每筆都用同樣股數/同樣資金比例進出
         （後者會讓波動大的股票承擔不成比例的風險）。
         """
@@ -262,8 +262,8 @@ class RiskEngine:
             'stop_distance': round(stop_distance, 2),
             'risk_amount': round(risk_amount, 0),
             'capped_by_max_position_pct': capped,
-            'note': (f"以單筆最大虧損 {risk_pct_per_trade}% 帳戶淨值、{atr_multiplier}x ATR 停損距離反推，"
-                     f"若停損確實在 {atr_multiplier}x ATR 觸發，實際虧損約為帳戶淨值的 {risk_pct_per_trade}%"
+            'note': (f"以單筆最大虧損 {risk_pct_per_trade}% 帳戶淨值、{atr_multiplier}x ATR 參考停損距離反推，"
+                     f"若參考停損確實在 {atr_multiplier}x ATR 觸發，實際虧損約為帳戶淨值的 {risk_pct_per_trade}%"
                      + ("（已受 max_position_pct 上限封頂，實際風險暴露會低於設定的risk_pct_per_trade）" if capped else "")),
         }
 
@@ -320,10 +320,10 @@ class RiskEngine:
     # ==========================================
     # 6. 吊燈出場 (Chandelier Exit)
     # ==========================================
-    # ⚠️ v2.9.5 新增：跟 StrategyEngine 現有的固定倍數 ATR 停損（進場時就
+    # ⚠️ v2.9.5 新增：跟 StrategyEngine 現有的固定倍數 ATR 參考停損（進場時就
     # 訂死 stop_loss，之後不再往上調整）不同，Chandelier Exit 是「移動式」
-    # 停損——停損價會隨著持倉期間的新高持續上移，讓獲利部位可以放大盈利，
-    # 同時把已經到手的獲利鎖住一部分，可與現有的固定 ATR 停損並列比較使用，
+    # 參考停損——參考停損價會隨著持倉期間的新高持續上移，讓獲利部位可以放大盈利，
+    # 同時把已經到手的獲利鎖住一部分，可與現有的固定 ATR 參考停損並列比較使用，
     # 而非取代。
     @staticmethod
     def add_chandelier_exit(df: pd.DataFrame, window: int = 22, atr_multiplier: float = 3.0) -> pd.DataFrame:

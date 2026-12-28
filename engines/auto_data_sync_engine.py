@@ -1270,7 +1270,7 @@ class AutoDataSyncEngine:
         run_id = uuid.uuid4().hex
         owner = f"{os.getpid()}:{run_id}"
         if not cls._acquire_lock(owner, db_path):
-            return {"run_id": None, "status": "busy", "message": "已有自動資料更新正在執行；本次不重複啟動。"}
+            return {"run_id": None, "status": "busy", "message": "已有資料同步正在執行；本次不重複啟動。"}
         cls._insert_run(run_id, trigger_type, profile, db_path)
         summary: Dict[str, Any] = {"run_id": run_id, "profile": profile, "trigger_type": trigger_type,
                                    "started_at": cls._now().isoformat(timespec="seconds"), "sources": {}, "status": "ok"}

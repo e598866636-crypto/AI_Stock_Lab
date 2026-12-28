@@ -4,8 +4,8 @@
 設計原則（依 TQAI 因子研究證據）：
 - 只用中期趨勢因子（trend_score、站上季線、均線排列），不用已被證明
   負預測力的 MACD 擴張/量增突破當觸發。
-- B 標記：trend_score 由下往上穿越 70 且收盤站上季線（趨勢轉強確認）。
-- S 標記：trend_score 由上往下穿越 45 或跌破季線且分數 <45（趨勢轉弱）。
+- 轉強標記（B）：trend_score 由下往上穿越 70 且收盤站上季線（趨勢轉強確認）。
+- 轉弱標記（S）：trend_score 由上往下穿越 45 或跌破季線且分數 <45（趨勢轉弱）。
 - 連續多個同向標記代表趨勢延續；單一標記可能是雜訊。
 - 這是狀態標記、不是買賣建議；震盪盤（區間上下 20%）容易反覆觸發，
   適合波段觀察、不適合當沖短線。
@@ -16,7 +16,7 @@ import re
 
 import pandas as pd
 
-LOGIC_VERSION = 66  # v2.9.66 波段最高分定義；app 以此偵測熱重載舊模組
+LOGIC_VERSION = 67  # v2.9.67 改名；原 v2.9.66 波段最高分定義；app 以此偵測熱重載舊模組
 
 
 
@@ -24,7 +24,7 @@ def compute_trend_markers(df: pd.DataFrame, buy_threshold: float = 70,
                           sell_threshold: float = 45) -> pd.DataFrame:
     """回傳含 marker 欄位（'B'/'S'/''）的副本；需要 trend_score 與 sma_60。
 
-    v2.9.64：B/S 門檻可自訂（概念借鏡 Darvish 自訂條件；預設 70/45 不變，
+    v2.9.64：轉強/轉弱門檻（B/S）可自訂（概念借鏡 Darvish 自訂條件；預設 70/45 不變，
     自訂門檻未經因子驗證，僅供狀態觀察）。門檻不合法時退回預設。
     """
     try:
@@ -38,13 +38,13 @@ def compute_trend_markers(df: pd.DataFrame, buy_threshold: float = 70,
     if "trend_score" not in out.columns or len(out) < 2:
         return out
     # v2.9.66：波段最高分定義（數學單調，非狀態機穿越計數）。
-    # 以「分數跌破 S 門檻」切分波段——切分只依 S 門檻、與 B 門檻無關；
-    # 每波段至多一個 B，置於波段內首次 score>=B門檻 且站上季線之日，
+    # 以「分數跌破 轉弱門檻（S）」切分波段——切分只依 轉弱門檻（S）、與 轉強門檻（B）無關；
+    # 每波段至多一個 B，置於波段內首次 score>=轉強門檻（B） 且站上季線之日，
     # 故 B 數 = 波段最高分達門檻（且達標日站上季線）之波段數，
-    # B 門檻提高時每波段指示函數單調不增，總數必不增。
-    # S 對稱：以「分數站上 B 門檻」切分（與 S 門檻無關），每波段至多
-    # 一個 S，S 門檻降低時 S 數必不增。純函數、無快取/狀態污染。
-    # 雲端 v2.9.65 仍出現 70→6、71→8：K-Zone 路徑未 reload，
+    # 轉強門檻（B）提高時每波段指示函數單調不增，總數必不增。
+    # S 對稱：以「分數站上 轉強門檻（B）」切分（與 轉弱門檻（S）無關），每波段至多
+    # 一個 S，轉弱門檻（S）降低時 S 數必不增。純函數、無快取/狀態污染。
+    # 雲端 v2.9.65 仍出現 70→6、71→8：多子圖技術分析 路徑未 reload，
     # 熱重載沿用舊穿越邏輯模組；app 端以 LOGIC_VERSION 守衛強制 reload。
     scores = [None if pd.isna(v) else float(v) for v in out["trend_score"]]
     has_sma = "sma_60" in out.columns
@@ -102,16 +102,16 @@ def classify_strength(df: pd.DataFrame) -> str:
 
 
 def scan_cached_strength(db_path: str = "data/tqai.db", min_bars: int = 80, exclude_etf: bool = True):
-    """掃描本機快取股票的趨勢強弱（交集榜基礎資料）。
+    """篩選本機快取股票的趨勢強弱（條件交集基礎資料）。
 
     回傳 DataFrame：代號, 名稱, 收盤, trend_score, 60日漲幅%, 狀態, 日期，
-    以及 v2.9.60 新增（向後相容、只加欄位不改既有語意）供 Anna 操作區
+    以及 v2.9.60 新增（向後相容、只加欄位不改既有語意）供 Anna 策略候選
     過濾用的：季線（SMA60）、乖離季線%（收盤/季線-1）、近20日均量（股）、
     近20日均成交金額（元，收盤×量）、量能倍數5對20（近5日均量/其前20日
     均量，不重疊窗）、最新日量比（最新日量/其前20日均量）。
     stock_prices 無 volume 欄位或量能缺漏時，量能/均額欄位為 None，不編造。
     只用本機快取、不連網；資料不足的股票跳過，不編造。
-    exclude_etf=True（預設）：排除 ETF（含槓桿/反向），交集榜只留個股——
+    exclude_etf=True（預設）：排除 ETF（含槓桿/反向），條件交集只留個股——
     大盤跌時反1自然強勢，混進個股榜會誤導。判定優先用名錄官方 is_etf，
     名錄缺漏時用台股 ETF 代碼慣例（00 開頭）補判。
     """

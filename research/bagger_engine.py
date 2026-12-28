@@ -375,7 +375,7 @@ def evaluate_candidate(facts: Dict[str, Any], assumptions: Dict[str, Any], sourc
         "required_cagr": target_multiples,
         "warnings": warnings,
         "disclosure": (
-            "研究篩選工具，不是百倍股預測或投資建議。分數不是機率；情境估值由輸入假設推算。"
+            "研究篩選工具，不是長期複利預測或投資建議。分數不是機率；情境估值由輸入假設推算。"
             "公司財報、股數、來源期別需由使用者核對，歷史資料不保證未來報酬。"
         ),
     }

@@ -82,7 +82,7 @@ _RESEARCH_FIELDS = [
     ResearchField(
         name="box_low",
         added_in="Phase A v1",
-        reason="整理箱下緣，BreakoutEngine 現有邏輯拿來當建議停損價，一併記錄供後續參考。",
+        reason="整理箱下緣，BreakoutEngine 現有邏輯拿來當建議參考停損價，一併記錄供後續參考。",
         hypothesis="純描述性，尚無假設。",
         owner="Breakout Alpha Study",
     ),

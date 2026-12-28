@@ -2,7 +2,7 @@
 tests/test_chip_flow_engine.py
 
 用合成資料驗證 ChipFlowEngine 的核心邏輯：
-  1. _streak_from_series()：連買/連賣天數計算是否正確（含中斷、掛零、
+  1. _streak_from_series()：連買/連續賣超天數計算是否正確（含中斷、掛零、
      反轉的邊界情況）。
   2. _streak_from_balance_series()：融資融券餘額連續增減天數計算。
   3. compute_chip_score()：分數計算與 is_validated=False 是否正確附帶。
@@ -26,7 +26,7 @@ def test_streak_from_series_simple_buy_streak():
     assert result["direction"] == "buy"
     assert result["days"] == 3
     assert result["cumulative_shares"] == 200 + 300 + 150
-    print("PASS: 連買天數計算正確（中斷於前一段賣超）")
+    print("PASS: 連續買超天數計算正確（中斷於前一段賣超）")
 
 
 def test_streak_from_series_flat_breaks_streak():

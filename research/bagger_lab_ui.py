@@ -38,7 +38,7 @@ def render_bagger_lab(st):
     st.markdown(
         """<section class="tqai-page-hero">
           <div class="tqai-eyebrow">LONG-TERM COMPOUNDER RESEARCH</div>
-          <h1>百倍股研究室</h1>
+          <h1>長期複利研究</h1>
           <p>以財務事實、估值數學與明確假設找出值得追蹤的長期成長企業；不以分數冒充機率，也不保證百倍報酬。</p>
           <div class="tqai-hero-steps"><span>01 財務事實</span><span>02 成長品質</span><span>03 情境估值</span><span>04 反證與追蹤</span></div>
         </section>""",

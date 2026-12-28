@@ -83,7 +83,7 @@ def main(argv=None) -> int:
             print(f"[{event.get('stage', 'sync')}] {message}", flush=True)
 
     print("=" * 72)
-    print("TQAI Pro 自動資料更新")
+    print("TQAI Pro 資料同步")
     print(f"專案：{root}")
     print(f"資料庫：{db_path}")
     print(f"模式：{args.profile}；股票池：{args.universe}；本次上限：{args.max_tickers}")

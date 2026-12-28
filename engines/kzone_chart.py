@@ -1,6 +1,6 @@
 """engines/kzone_chart.py — 多子圖同步 K 線圖（v2.9.28）
 
-借鏡 Darvish K-Zone 的閱讀體驗：價格/量/MACD/KD/RSI/分數上下堆疊，
+借鏡 Darvish 多子圖技術分析 的閱讀體驗：價格/量/MACD/KD/RSI/分數上下堆疊，
 共用時間軸、同步十字線（hovermode=x unified），子圖可開關、上限 6 個。
 法人買賣超需籌碼資料源，欄位存在才顯示，不編造。
 """
@@ -71,7 +71,7 @@ def build_kzone_figure(df, panels=None, title=""):
                 fig.add_trace(go.Scatter(x=x, y=df["ai_score"], name="ai_score（狀態）",
                                          mode="lines"), row=i, col=1)
             if "trend_score" in df.columns:
-                fig.add_trace(go.Scatter(x=x, y=df["trend_score"], name="trend_score（驗證中）",
+                fig.add_trace(go.Scatter(x=x, y=df["trend_score"], name="趨勢強度指數（驗證中）",
                                          mode="lines"), row=i, col=1)
             fig.add_hline(y=70, line_dash="dot", row=i, col=1)
             fig.add_hline(y=45, line_dash="dot", row=i, col=1)

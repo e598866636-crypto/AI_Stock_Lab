@@ -1,4 +1,4 @@
-"""v2.9.64 參考站吸收：子圖預設/最近查詢/排行榜排序篩選。"""
+"""v2.9.64 參考站吸收：子圖預設/最近查詢/排行排序篩選。"""
 import pandas as pd
 
 from engines.kzone_chart import MAX_PANELS, PANELS
@@ -53,7 +53,7 @@ def test_health_light():
 
 def test_save_strategy_and_focus():
     from engines.ui_presets import FOCUS_STRATEGIES, save_strategy
-    assert any("雙買" in f["name"] for f in FOCUS_STRATEGIES)
+    assert any("同向買超" in f["name"] for f in FOCUS_STRATEGIES)
     store = save_strategy({}, "我的策略", {"min_score": 70})
     store = save_strategy(store, "我的策略", {"min_score": 80})
     assert store == {"我的策略": {"min_score": 80}}
