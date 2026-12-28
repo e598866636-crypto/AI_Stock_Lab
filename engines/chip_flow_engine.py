@@ -149,12 +149,13 @@ class ChipFlowEngine:
         streaks = {}
         for code, series in per_ticker_series.items():
             series.sort(key=lambda r: r[0])  # 由舊到新
-            streaks[code] = {
-                "foreign": ChipFlowEngine._streak_from_series([r[1] for r in series]),
-                "trust": ChipFlowEngine._streak_from_series([r[2] for r in series]),
-                "dealer": ChipFlowEngine._streak_from_series([r[3] for r in series]),
-                "total": ChipFlowEngine._streak_from_series([r[4] for r in series]),
-            }
+            # v2.9.68：保留逐日買賣超序列，供籌碼分析頁 5/10/20 日窗累計切換
+            streaks[code] = {}
+            for _key, _idx in (("foreign", 1), ("trust", 2), ("dealer", 3), ("total", 4)):
+                _vals = [r[_idx] for r in series]
+                _info = ChipFlowEngine._streak_from_series(_vals)
+                _info["daily_net_shares"] = _vals
+                streaks[code][_key] = _info
 
         return {
             "status": "ok",
@@ -275,10 +276,13 @@ class ChipFlowEngine:
             series.sort(key=lambda r: r[0])
             margin_vals = [r[1] for r in series if r[1] is not None]
             short_vals = [r[2] for r in series if r[2] is not None]
-            streaks[code] = {
-                "margin_balance": ChipFlowEngine._streak_from_balance_series(margin_vals),
-                "short_balance": ChipFlowEngine._streak_from_balance_series(short_vals),
-            }
+            # v2.9.68：保留逐日餘額序列，供 5/10/20 日窗變化切換
+            _margin_info = ChipFlowEngine._streak_from_balance_series(margin_vals)
+            _margin_info["daily_balances"] = margin_vals
+            _short_info = ChipFlowEngine._streak_from_balance_series(short_vals)
+            _short_info["daily_balances"] = short_vals
+            streaks[code] = {"margin_balance": _margin_info,
+                             "short_balance": _short_info}
 
         return {
             "status": "ok",
@@ -373,10 +377,10 @@ class ChipFlowEngine:
         streaks = {}
         for code, series in per_ticker_series.items():
             series.sort(key=lambda r: r[0])
-            streaks[code] = {
-                "lending_balance": ChipFlowEngine._streak_from_balance_series(
-                    [r[1] for r in series]),
-            }
+            _lend_vals = [r[1] for r in series]
+            _lend_info = ChipFlowEngine._streak_from_balance_series(_lend_vals)
+            _lend_info["daily_balances"] = _lend_vals
+            streaks[code] = {"lending_balance": _lend_info}
         return {"status": "ok", "as_of_date": max(snapshots.keys()),
                 "days_used": len(snapshots), "streaks": streaks, "names": names}
 
@@ -721,6 +725,13 @@ class ChipFlowEngine:
             # 原始逐股票結果一併帶出，供「個股分析」頁面查單一股票時直接
             # 從這份已抓好的全市場資料裡取自己的份，不需要為了一檔股票再重抓一次。
             "institutional_streaks_raw": inst_result.get("streaks", {}),
+            "institutional_names": inst_result.get("names", {}),
+            "margin_streaks_raw": margin_result.get("streaks", {})
+            if margin_result.get("status") == "ok" else {},
+            "margin_names": margin_result.get("names", {})
+            if margin_result.get("status") == "ok" else {},
+            "lending_streaks_raw": lending_result.get("streaks", {}),
+            "lending_names": lending_result.get("names", {}),
             "chip_score_raw": chip_score_result,
         }
 

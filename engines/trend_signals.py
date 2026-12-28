@@ -16,7 +16,7 @@ import re
 
 import pandas as pd
 
-LOGIC_VERSION = 67  # v2.9.67 改名；原 v2.9.66 波段最高分定義；app 以此偵測熱重載舊模組
+LOGIC_VERSION = 68  # v2.9.67 改名；原 v2.9.66 波段最高分定義；app 以此偵測熱重載舊模組
 
 
 

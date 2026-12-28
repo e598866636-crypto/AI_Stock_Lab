@@ -243,11 +243,17 @@ def sync_streak_history(days: int = BACKFILL_DAYS, db_path=None, session=None,
             "backfill_days": BACKFILL_DAYS}
 
 
+ESTIMATE_CALIBER = "估計金額（以最新收盤估算）"
+
+
 def compute_streaks(df: pd.DataFrame, actor: str = "total") -> pd.DataFrame:
     """df: date/code/name/foreign_net/trust_net/dealer_net（股）。
-    回傳每檔連買/連續賣超天數（正=連買、負=連賣）、累計與當日張數。"""
+    回傳每檔連買/連續賣超天數（正=連買、負=連賣）、連續累計與當日張數，
+    以及近 5 個交易日累計張數 cum5_lots（不分方向、窗內加總；
+    歷史不足 5 日以實際天數 cum5_days 計算並標示）。"""
     if df.empty:
-        return pd.DataFrame(columns=["code", "name", "streak", "cum_lots", "today_lots"])
+        return pd.DataFrame(columns=["code", "name", "streak", "cum_lots",
+                                     "today_lots", "cum5_lots", "cum5_days"])
     df = df.copy()
     df["net"] = (df["foreign_net"] + df["trust_net"] + df["dealer_net"]
                  if actor == "total" else df[f"{actor}_net"])
@@ -265,14 +271,70 @@ def compute_streaks(df: pd.DataFrame, actor: str = "total") -> pd.DataFrame:
                     cum += v
                 else:
                     break
+        cum5 = nets[-5:]
         out.append({"code": code, "name": g["name"].iloc[-1] if "name" in g else "",
                     "streak": streak, "cum_lots": round(cum / 1000, 1),
-                    "today_lots": round(nets[-1] / 1000, 1) if nets else 0.0})
+                    "today_lots": round(nets[-1] / 1000, 1) if nets else 0.0,
+                    "cum5_lots": round(sum(cum5) / 1000, 1),
+                    "cum5_days": len(cum5)})
     return pd.DataFrame(out)
 
 
+def latest_closes(db_path=None) -> dict:
+    """本機 stock_prices 每檔最新收盤 {code: (close, date)}；表不存在回 {}。"""
+    conn = _connect(db_path)
+    try:
+        rows = conn.execute(
+            "SELECT ticker, close, date FROM stock_prices "
+            "WHERE (ticker, date) IN (SELECT ticker, MAX(date) FROM stock_prices "
+            "GROUP BY ticker)").fetchall()
+    except Exception:
+        return {}
+    finally:
+        conn.close()
+    return {_norm_code(t): (float(c), d) for t, c, d in rows
+            if c is not None and float(c) > 0}
+
+
+def attach_estimates(rows: list[dict], closes: dict) -> list[dict]:
+    """為清單列附最新收盤與 5 日估計金額（萬元）。
+
+    口徑：估計金額（以最新收盤估算）＝5 日累計張數×1,000 股×最新收盤，
+    非實際成交金額（窗內每日價格不同）；缺收盤者 est_amount_5d_wan=None
+    標示缺項，不以 0 或推估價填充。"""
+    out = []
+    for row in rows:
+        r = dict(row)
+        close, close_date = (closes or {}).get(str(r.get("code")), (None, None))
+        r["latest_close"] = close
+        r["close_date"] = close_date
+        r["est_amount_5d_wan"] = (round(float(r.get("cum5_lots") or 0) * close / 10, 1)
+                                  if close else None)
+        out.append(r)
+    return out
+
+
+SORT_KEYS = {"streak": "連續天數", "cum5_lots": "5日累計張數",
+             "est_amount_5d_wan": ESTIMATE_CALIBER, "cum_lots": "連續累計張數"}
+
+
+def sort_streak_rows(rows: list[dict], sort_by: str = "streak",
+                     side: str = "buy") -> list[dict]:
+    """清單排序：買超由大到小、賣超由小到大（最負在前）；缺值恆排最後。"""
+    key = sort_by if sort_by in SORT_KEYS else "streak"
+
+    def _sort_key(r):
+        value = r.get(key)
+        if value is None:
+            return (1, 0.0, str(r.get("code", "")))
+        return (0, -float(value) if side == "buy" else float(value),
+                str(r.get("code", "")))
+
+    return sorted(rows, key=_sort_key)
+
+
 def streak_summary(actor: str = "total", db_path=None, top: int = 12,
-                   window_days: int = BACKFILL_DAYS) -> dict:
+                   window_days: int = BACKFILL_DAYS, close_prices=None) -> dict:
     """法人連續買賣超摘要；計算視窗為最近 window_days 個交易日（預設
     BACKFILL_DAYS，與回補天數一致，DB 累積更久也不拉長視窗）。"""
     conn = _connect(db_path)
@@ -285,7 +347,9 @@ def streak_summary(actor: str = "total", db_path=None, top: int = 12,
         return {"actor": actor, "latest_date": None, "stored_days": 0,
                 "total_stored_days": 0, "window_days": window_days,
                 "buy_top": [], "sell_top": [], "buy_all": [], "sell_all": [],
-                "counts": {}, "same_direction": [], "universe": 0}
+                "counts": {}, "same_direction": [], "universe": 0,
+                "close_coverage": {"with_close": 0, "total": 0},
+                "estimate_caliber": ESTIMATE_CALIBER}
     window_dates = sorted(df["date"].unique())[-window_days:]
     df = df[df["date"].isin(window_dates)]
     stored = len(window_dates)
@@ -298,7 +362,9 @@ def streak_summary(actor: str = "total", db_path=None, top: int = 12,
         return {"actor": actor, "latest_date": latest, "stored_days": stored,
                 "total_stored_days": total_stored, "window_days": window_days,
                 "buy_top": [], "sell_top": [], "buy_all": [], "sell_all": [],
-                "counts": {}, "same_direction": [], "universe": 0}
+                "counts": {}, "same_direction": [], "universe": 0,
+                "close_coverage": {"with_close": 0, "total": 0},
+                "estimate_caliber": ESTIMATE_CALIBER}
     names_map = _names()
     df["name"] = df["code"].map(lambda c: names_map.get(c, ""))
     # v2.9.63：分母統一——只計最新資料日仍在追蹤的普通股。舊版 universe
@@ -315,7 +381,10 @@ def streak_summary(actor: str = "total", db_path=None, top: int = 12,
     buy_all = streaks[streaks["streak"] > 0].sort_values(
         ["streak", "cum_lots"], ascending=False)
     sell_all = streaks[streaks["streak"] < 0].sort_values(["streak", "cum_lots"])
-    buy, sell = buy_all.head(top), sell_all.head(top)
+    closes = latest_closes(db_path) if close_prices is None else close_prices
+    buy_records = attach_estimates(buy_all.to_dict("records"), closes)
+    sell_records = attach_estimates(sell_all.to_dict("records"), closes)
+    with_close = int(sum(1 for c in streaks["code"] if c in closes))
     # 外資+投信同向連續買超 >=3 日
     f = compute_streaks(df, "foreign").set_index("code")["streak"]
     t = compute_streaks(df, "trust").set_index("code")["streak"]
@@ -325,9 +394,11 @@ def streak_summary(actor: str = "total", db_path=None, top: int = 12,
     return {"actor": actor, "latest_date": latest, "stored_days": stored,
             "total_stored_days": total_stored, "window_days": window_days,
             "universe": universe, "counts": counts,
-            "buy_top": buy.to_dict("records"), "sell_top": sell.to_dict("records"),
-            "buy_all": buy_all.to_dict("records"),
-            "sell_all": sell_all.to_dict("records"),
+            "buy_top": buy_records[:top], "sell_top": sell_records[:top],
+            "buy_all": buy_records,
+            "sell_all": sell_records,
+            "close_coverage": {"with_close": with_close, "total": universe},
+            "estimate_caliber": ESTIMATE_CALIBER,
             # v2.9.65：外資投信同向買超依一致性程度排序——先比 min(外資,投信) 天數
             # （較弱一方決定一致性程度），再比合計天數、代號，結果恆定。
             "same_direction": [{"code": c, "name": names.get(c, ""),

@@ -28,7 +28,7 @@ from engines.name_engine import NameEngine
 # 以 LOGIC_VERSION 守衛強制 reload 一次。
 try:
     import engines.name_engine as _name_mod
-    if getattr(_name_mod, "LOGIC_VERSION", 0) < 67:
+    if getattr(_name_mod, "LOGIC_VERSION", 0) < 68:
         import importlib as _il_name
         _il_name.reload(_name_mod)
         NameEngine = _name_mod.NameEngine
@@ -133,8 +133,37 @@ def _render_wantgoo_links(keys=None, ticker=None):
     except Exception as _e:
         st.caption(f"玩股網連結暫無法產生：{_e}")
 
+# v2.9.68 注意/處置燈號：TWSE/TPEx 官方公開端點，快取 30 分鐘；
+# 測試環境不打網路，抓取失敗回 None 顯示缺項，不編造。
+@st.cache_data(ttl=1800, show_spinner=False)
+def _notice_disposal_cached(_today_iso: str):
+    from engines.notice_disposal import fetch_notice_disposal
+    return fetch_notice_disposal()
+
+def _notice_disposal_data():
+    if os.environ.get("PYTEST_CURRENT_TEST") or \
+            os.environ.get("TQAI_DISABLE_NOTICE_DISPOSAL") == "1":
+        return None
+    try:
+        from datetime import date as _date_nd
+        return _notice_disposal_cached(_date_nd.today().isoformat())
+    except Exception:
+        return None
+
+def _notice_disposal_caption(_nd):
+    if not _nd:
+        return "注意/處置燈號：缺項（官方端點未取得或測試環境停用），不編造。"
+    _counts = _nd.get("source_counts") or {}
+    _txt = (f"注意/處置燈號（官方公告，查詢日 {_nd.get('as_of')}）："
+            f"近期注意 {_nd.get('attention_count')} 檔、處置名單 {_nd.get('disposal_count')} 檔"
+            f"（TWSE注意 {_counts.get('TWSE注意')} 筆／TWSE處置 {_counts.get('TWSE處置')} 筆／"
+            f"TPEx注意 {_counts.get('TPEx注意')} 筆／TPEx處置 {_counts.get('TPEx處置')} 筆）")
+    if _nd.get("missing"):
+        _txt += "；缺項來源：" + "、".join(_nd["missing"])
+    return _txt + "。燈號為公告狀態描述，非買賣建議。"
+
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.67"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.68"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -359,7 +388,7 @@ section[data-testid="stSidebar"] .stRadio label{border-radius:10px;padding:6px 1
 
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.67</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.68</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -475,6 +504,11 @@ def _get_ticker_scoped_state(key: str, ticker: str):
 
 
 def _set_navigation_mode(target: str):
+    # v2.9.68：資料同步＋資料品質中心合併為「🗂️ 資料管理」單一入口兩頁籤；
+    # 舊目標名稱自動映射到對應頁籤，既有按鈕全部保留可達。
+    if target in ("🤖 資料同步", "🧰 資料品質中心"):
+        st.session_state["data_mgmt_tab"] = target
+        target = "🗂️ 資料管理"
     st.session_state["navigation_mode"] = target
 
 # 預設旗標讓首頁等純導覽頁也能安全共用下方既有分支。
@@ -487,7 +521,7 @@ with st.sidebar:
     # v2.9.52 功能審計：日常看盤在前、研究實驗降級在後、維護最後
     mode_options = ["🏠 市場總覽", "🎯 Anna 策略候選", "🔍 個股分析", "🏆 市場排行", "📊 籌碼分析", "📰 盤後籌碼報告", "🔁 法人連續買賣超",
                     "📡 條件篩選（自訂清單）", "🌍 總經監測", "📰 新聞監測（自選股）",
-                    "🔬 事件研究", "📈 長期複利研究", "🤖 資料同步", "🧰 資料品質中心"]
+                    "🔬 事件研究", "📈 長期複利研究", "🗂️ 資料管理"]
     st.markdown("**🧭 工作區**")
     mode = st.radio("選擇工作區", mode_options, key="navigation_mode",
                     label_visibility="collapsed",
@@ -504,7 +538,7 @@ with st.sidebar:
     if mode == "🔍 個股分析":
         try:
             import engines.ui_presets as _uip_mod
-            if getattr(_uip_mod, "LOGIC_VERSION", 0) < 67:
+            if getattr(_uip_mod, "LOGIC_VERSION", 0) < 68:
                 import importlib as _il_uip
                 _il_uip.reload(_uip_mod)
             _recent = _uip_mod.dedupe_recent(st.session_state.get("recent_stocks"))
@@ -563,7 +597,7 @@ with st.sidebar:
 
         if ticker:
             import engines.ui_presets as _uip2
-            if getattr(_uip2, "LOGIC_VERSION", 0) < 67:
+            if getattr(_uip2, "LOGIC_VERSION", 0) < 68:
                 import importlib as _il_uip2
                 _il_uip2.reload(_uip2)
             _push_recent = _uip2.push_recent
@@ -713,8 +747,8 @@ with st.sidebar:
         st.info("先填已核對的財報數據，再閱讀熊／基準／牛情境；研究分數不是百倍機率。")
         run_btn = scan_btn = rank_btn = chip_flow_btn = macro_btn = news_center_btn = research_btn = False
         force_refresh = False
-    elif mode == "🧰 資料品質中心":
-        st.caption("診斷、同步和修復本機資料。外部同步只會在使用者按下按鈕後執行；未知值不會被推測填補。")
+    elif mode == "🗂️ 資料管理":
+        st.caption("資料同步與資料品質中心合併入口：頁面內切換兩頁籤，功能全部保留。外部同步只會在使用者按下按鈕後執行；未知值不會被推測填補。")
         run_btn = scan_btn = rank_btn = chip_flow_btn = macro_btn = news_center_btn = research_btn = False
         force_refresh = False
     
@@ -925,6 +959,7 @@ if mode == "🔁 法人連續買賣超":
     import engines.streak_stats as _streak_mod
     _il_streak.reload(_streak_mod)
     ACTORS, filter_streak_rows = _streak_mod.ACTORS, _streak_mod.filter_streak_rows
+    SORT_KEYS, sort_streak_rows = _streak_mod.SORT_KEYS, _streak_mod.sort_streak_rows
     BACKFILL_DAYS = _streak_mod.BACKFILL_DAYS
     streak_summary, sync_streak_history = _streak_mod.streak_summary, _streak_mod.sync_streak_history
     st.markdown("### 🔁 法人連續買賣超")
@@ -974,29 +1009,55 @@ if mode == "🔁 法人連續買賣超":
         _c = _sum["counts"]
         st.markdown(f"連續買超 ≥3/≥5/≥10 日：{_c['buy>=3']} / {_c['buy>=5']} / {_c['buy>=10']} 檔｜"
                     f"連續賣超 ≥3/≥5/≥10 日：{_c['sell>=3']} / {_c['sell>=5']} / {_c['sell>=10']} 檔")
-        _fc1, _fc2 = st.columns(2)
+        _cov = _sum.get("close_coverage") or {}
+        st.caption(f"5 日累計張數為近 5 個交易日法人買賣超加總；"
+                   f"{_sum.get('estimate_caliber', '估計金額（以最新收盤估算）')}（萬元）"
+                   f"＝5 日累計張數×最新收盤÷10，非實際成交金額。"
+                   f"最新收盤覆蓋 {_cov.get('with_close', '—')}/{_cov.get('total', '—')} 檔，"
+                   "缺收盤標示缺項；收盤日期可能早於法人資料日期，見清單欄位。")
+        _fc1, _fc2, _fc3 = st.columns(3)
         _fmode = _fc1.radio("天數篩選", ["全部", "至少", "剛好"], horizontal=True,
                             key="streak_filter_mode")
         _fdays = _fc2.slider("天數", 1, BACKFILL_DAYS, 5, key="streak_filter_days",
                              disabled=(_fmode == "全部"))
+        _sort_label = _fc3.selectbox("清單排序", list(SORT_KEYS.values()),
+                                     key="streak_sort_by")
+        _sort_by = [k for k, v in SORT_KEYS.items() if v == _sort_label][0]
         # v2.9.59：以全體名單篩選計數（與總覽一致），清單僅顯示前 20 名
         _streak_ph = _stale_guard("streak_signature", (_actor, _fmode, _fdays),
                                   f"法人別 {_actor_label}、天數篩選 {_fmode} {_fdays} 日")
         _buy_all = filter_streak_rows(_sum.get("buy_all") or _sum["buy_top"], _fmode, _fdays)
         _sell_all = filter_streak_rows(_sum.get("sell_all") or _sum["sell_top"], _fmode, _fdays)
-        _buy_rows, _sell_rows = _buy_all[:20], _sell_all[:20]
+        _buy_rows = sort_streak_rows(_buy_all, _sort_by, "buy")[:20]
+        _sell_rows = sort_streak_rows(_sell_all, _sort_by, "sell")[:20]
+        _nd_streak = _notice_disposal_data()
+        def _streak_display(_rows):
+            from engines.notice_disposal import badge_for as _badge
+            return [{"代號": _r.get("code"), "名稱": _r.get("name"),
+                     "注意/處置": _badge(_r.get("code"), _nd_streak),
+                     "連續天數": _r.get("streak"),
+                     "連續累計張數": _r.get("cum_lots"),
+                     "當日張數": _r.get("today_lots"),
+                     "5日累計張數": _r.get("cum5_lots"),
+                     "5日實際天數": _r.get("cum5_days"),
+                     "最新收盤": _r.get("latest_close") if _r.get("latest_close") else "缺項",
+                     "估計金額（以最新收盤估算，萬元）":
+                         _r.get("est_amount_5d_wan")
+                         if _r.get("est_amount_5d_wan") is not None else "缺項",
+                     "收盤日期": _r.get("close_date") or "缺項"} for _r in _rows]
         _label = "全部" if _fmode == "全部" else f"{_fmode} {_fdays} 日"
         st.caption(f"篩選：{_label}｜全體符合連續買超 {len(_buy_all)} 檔、連續賣超 {len(_sell_all)} 檔"
                    "（清單顯示前 20 名）")
         _l, _r = st.columns(2)
         with _l:
             st.markdown("#### 連續買超 Top")
-            st.dataframe(_buy_rows or [{"說明": "無符合天數名單"}],
+            st.dataframe(_streak_display(_buy_rows) or [{"說明": "無符合天數名單"}],
                          width="stretch", hide_index=True)
         with _r:
             st.markdown("#### 連續賣超 Top")
-            st.dataframe(_sell_rows or [{"說明": "無符合天數名單"}],
+            st.dataframe(_streak_display(_sell_rows) or [{"說明": "無符合天數名單"}],
                          width="stretch", hide_index=True)
+        st.caption(_notice_disposal_caption(_nd_streak))
         st.markdown("#### 外資＋投信同向連續買超 ≥3 日（外資投信同向買超）")
         st.caption("排序：一致性程度＝min(外資天數, 投信天數) 由大到小，其次合計天數。")
         st.dataframe(_sum["same_direction"] or [{"說明": "目前無符合名單"}],
@@ -1069,7 +1130,7 @@ if mode == "🏠 市場總覽":
         ("📰 新聞監測（自選股）", "追蹤股新聞彙整。", "📰 新聞監測（自選股）"),
         ("🔬 事件研究", "研究工具，結果需樣本外驗證。", "🔬 事件研究"),
         ("📈 長期複利研究", "長期成長研究框架，非選股訊號。", "📈 長期複利研究"),
-        ("🤖 資料同步", "一鍵同步行情、名錄與集保持股。", "🤖 資料同步"),
+        ("🗂️ 資料管理", "資料同步（行情、名錄與集保持股）與資料品質中心，單一入口兩頁籤。", "🗂️ 資料管理"),
     ]
     for i, (title, body, target) in enumerate(home_cards):
         with hcols[i % 3]:
@@ -1087,10 +1148,28 @@ if mode == "🏠 市場總覽":
 if mode == "📈 長期複利研究":
     render_bagger_lab(st)
 
-if mode == "🧰 資料品質中心":
+# v2.9.68 資料管理：資料同步＋資料品質中心單一入口，總覽卡＋兩頁籤
+_data_mgmt_tab = None
+if mode == "🗂️ 資料管理":
+    st.markdown("""<section class="tqai-page-hero">
+      <div class="tqai-eyebrow">DATA MANAGEMENT · v2.9.68</div><h1>資料管理</h1>
+      <p>資料同步與資料品質中心合併為單一入口：先看總覽，再切換頁籤執行同步、診斷與修復。全部原功能保留可達。</p>
+      <div class="tqai-hero-steps"><span>1 看總覽</span><span>2 同步官方來源</span><span>3 診斷品質</span><span>4 修復驗收</span></div>
+    </section>""", unsafe_allow_html=True)
+    _dm_stats, _dm_latest, _ = _auto_update_snapshot()
+    _dm_cols = st.columns(4)
+    _dm_cols[0].metric("資料品質", str((_data_health or {}).get("status", "unknown")).upper())
+    _dm_cols[1].metric("快取股票（不含指數）", f"{int(_dm_stats.get('cached_tickers') or 0):,} 檔")
+    _dm_cols[2].metric("行情筆數", f"{int(_dm_stats.get('total_rows') or 0):,}")
+    _dm_cols[3].metric("資料最新日期", str(_dm_latest or "未知"))
+    _data_mgmt_tab = st.radio("資料管理頁籤", ["🤖 資料同步", "🧰 資料品質中心"],
+                              horizontal=True, key="data_mgmt_tab",
+                              label_visibility="collapsed")
+
+if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🧰 資料品質中心":
     current_report = _data_health or {"status": "unknown", "issues": []}
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.67</div><h1>資料診斷與品質中心</h1>
+      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.68</div><h1>資料診斷與品質中心</h1>
       <p>依照「診斷 → 同步 → 修復 → 驗收」完成資料維護。所有修復都保留來源證據；不確定的價格、ETF 身分與持股變化不會被猜測補值。</p>
       <div class="tqai-hero-steps"><span>1 診斷問題</span><span>2 同步官方來源</span><span>3 修復或隔離</span><span>4 重新驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -1740,6 +1819,14 @@ if mode == "🏆 市場排行":
                                     f"排序 {_sort_by}、門檻≥{_min_score}、顯示 {_show_n} 檔")
             _strong = _sort_rank(_strong_all, _sort_by, False, _min_score, _show_n)
             _weak = _sort_rank(_weak_all, _sort_by, True, None, _show_n)
+            _nd_rank = _notice_disposal_data()
+            try:
+                from engines.notice_disposal import annotate_dataframe as _annotate_nd
+                _strong = _annotate_nd(_strong, "代號", _nd_rank)
+                _weak = _annotate_nd(_weak, "代號", _nd_rank)
+            except Exception:
+                pass
+            st.caption(_notice_disposal_caption(_nd_rank))
             _c1, _c2 = st.columns(2)
             with _c1:
                 st.markdown(f"**多方條件交集（符合 {len(_strong_all)} 檔，顯示 {len(_strong)}）**")
@@ -1750,8 +1837,8 @@ if mode == "🏆 市場排行":
             _stale_done(_rank_ph, f"排序 {_sort_by}、門檻≥{_min_score}、顯示 {_show_n} 檔")
     except Exception as _e:
         st.caption(f"趨勢條件交集暫無法產生：{_e}")
-    with st.expander("🗺️ 產業地圖（快取成分股趨勢強弱）"):
-        st.caption("依官方產業分類彙總本機快取成分股的趨勢強度指數平均與強勢檔數；快取越多越完整。")
+    with st.expander("🗺️ 產業地圖／產業資金熱力圖（快取成分股趨勢強弱）"):
+        st.caption("依官方產業分類彙總本機快取成分股；熱力圖色階為各指標在產業間的正規化（紅=相對高、綠=相對低），格內為原始數值。成分股為快取子集，檔數少的產業代表性有限；快取越多越完整。")
         try:
             import sqlite3 as _sq2
             _conn2 = _sq2.connect("data/tqai.db")
@@ -1761,12 +1848,29 @@ if mode == "🏆 市場排行":
             if _scan2.empty:
                 st.info("快取資料不足。")
             else:
-                _m = _scan2.merge(_dir, left_on="代號", right_on="code", how="left")
-                _g = _m.groupby("industry").agg(成分股=("代號","count"), 平均趨勢強度指數=("trend_score","mean"),
-                                                強勢檔數=("狀態", lambda s: (s=="強勢").sum()),
-                                                平均60日漲幅=("60日漲幅%","mean")).reset_index().rename(columns={"industry":"產業"})
-                _g = _g.sort_values("平均趨勢強度指數", ascending=False)
-                st.dataframe(_g.round(1), width="stretch", hide_index=True)
+                from engines.industry_heatmap import (build_industry_heatmap,
+                                                      industry_rotation_summary)
+                _heat = build_industry_heatmap(_scan2, _dir)
+                _g = _heat["agg"]
+                if _g.empty:
+                    st.info("產業彙總資料不足。")
+                else:
+                    _fig_heat = fgo.Figure(data=fgo.Heatmap(
+                        z=_heat["z"], x=_heat["metrics"], y=_heat["industries"],
+                        text=_heat["text"], texttemplate="%{text}",
+                        colorscale=[[0, "#1a9850"], [0.5, "#ffffbf"], [1, "#d73027"]],
+                        zmin=0, zmax=1, colorbar=dict(title="相對強弱")))
+                    _fig_heat.update_layout(
+                        height=max(340, 30 * len(_heat["industries"])),
+                        margin=dict(l=10, r=10, t=30, b=10),
+                        title="產業資金熱力圖（色階正規化、格內原始值）",
+                        yaxis=dict(autorange="reversed"))
+                    st.plotly_chart(_fig_heat, width="stretch")
+                    _rot = industry_rotation_summary(_g)
+                    st.markdown("**產業輪動讀法（狀態描述）**")
+                    st.markdown("- 相對強勢產業：" + "；".join(_rot["strong"]))
+                    st.markdown("- 相對弱勢產業：" + "；".join(_rot["weak"]))
+                    st.dataframe(_g.round(1), width="stretch", hide_index=True)
         except Exception as _e:
             st.caption(f"產業地圖暫無法產生：{_e}")
     _render_wantgoo_links(keys={"industry","ranking","adl","foreign_rank","major_rank","dividend_yield"})
@@ -1904,12 +2008,38 @@ if mode == "📊 籌碼分析":
             if cf_result.get("margin_status_message"):
                 st.caption(f"⚠️ 融資融券資料：{cf_result['margin_status_message']}")
 
+            _chip_window = st.radio("統計天數窗（法人累計／融資融券與借券變化）",
+                                    [5, 10, 20], horizontal=True, key="chip_stat_window",
+                                    format_func=lambda _w: f"{_w} 日")
+            st.caption(f"天數窗 {_chip_window} 日：法人為窗內買賣超累計張數，融資融券／借券為窗內餘額變化張數；"
+                       "序列不足窗長時以實際天數計算並標示。僅涵蓋上市股票，與法人連續買賣超頁（上市＋上櫃）口徑不同。")
             cf_tab1, cf_tab2, cf_tab4, cf_tab3 = st.tabs(["🏛️ 三大法人連續買賣", "💰 融資融券連續增減", "📦 借券餘額連續增減", "🏆 綜合 籌碼評分（實驗）"])
 
             with cf_tab1:
                 st.info("法人法人連續買賣超已統一至「🔁 法人連續買賣超」工作區（上市＋上櫃、40 日回補、分天數篩選），此頁不再重複顯示僅上市的法人連續榜，避免口徑混淆。本頁保留融資融券、借券與 籌碼評分（實驗） 獨有內容。")
                 st.button("前往法人連續買賣超 →", key="chip_to_streak", type="primary",
                           on_click=_set_navigation_mode, args=("🔁 法人連續買賣超",), use_container_width=True)
+                _inst_raw = cf_result.get("institutional_streaks_raw") or {}
+                if any(((_c or {}).get("total") or {}).get("daily_net_shares")
+                       for _c in _inst_raw.values()):
+                    from engines.chip_windows import rank_window_cumulative
+                    _actor_win = st.selectbox("法人別（天數窗累計）",
+                                              ["三大法人合計", "外資", "投信", "自營商"],
+                                              key="chip_window_actor")
+                    _actor_key = {"三大法人合計": "total", "外資": "foreign",
+                                  "投信": "trust", "自營商": "dealer"}[_actor_win]
+                    _win_rank = rank_window_cumulative(
+                        _inst_raw, _actor_key, _chip_window, top_n=cf_top_n,
+                        names=cf_result.get("institutional_names") or {})
+                    _wc1, _wc2 = st.columns(2)
+                    with _wc1:
+                        st.markdown(f"#### {_actor_win} {_chip_window} 日累計買超前 N 名")
+                        st.dataframe(_win_rank["買超前N名"], width="stretch", hide_index=True)
+                    with _wc2:
+                        st.markdown(f"#### {_actor_win} {_chip_window} 日累計賣超前 N 名")
+                        st.dataframe(_win_rank["賣超前N名"], width="stretch", hide_index=True)
+                else:
+                    st.info("天數窗累計缺項：目前快取為舊格式（無逐日序列），取消「使用資料庫快取」重新計算後顯示。")
 
             with cf_tab2:
                 margin_rankings = cf_result.get("margin_rankings", {})
@@ -1928,6 +2058,26 @@ if mode == "📊 籌碼分析":
                         st.markdown("#### 🟢 融券連續減少前 N 名（融券餘額減少）")
                         st.dataframe(margin_rankings["融券"].get("連減前N名", pd.DataFrame()), width="stretch", hide_index=True)
 
+                _margin_raw = cf_result.get("margin_streaks_raw") or {}
+                if any(((_c or {}).get("margin_balance") or {}).get("daily_balances")
+                       for _c in _margin_raw.values()):
+                    from engines.chip_windows import rank_window_balance
+                    st.markdown(f"#### 融資融券 {_chip_window} 日餘額變化")
+                    for _bal_key, _bal_label in (("margin_balance", "融資"),
+                                                 ("short_balance", "融券")):
+                        _bal_rank = rank_window_balance(
+                            _margin_raw, _bal_key, _chip_window, top_n=cf_top_n,
+                            names=cf_result.get("margin_names") or {})
+                        _bc1, _bc2 = st.columns(2)
+                        with _bc1:
+                            st.markdown(f"**{_bal_label} {_chip_window} 日增加前 N 名**")
+                            st.dataframe(_bal_rank["增加前N名"], width="stretch", hide_index=True)
+                        with _bc2:
+                            st.markdown(f"**{_bal_label} {_chip_window} 日減少前 N 名**")
+                            st.dataframe(_bal_rank["減少前N名"], width="stretch", hide_index=True)
+                elif margin_rankings:
+                    st.info("天數窗變化缺項：目前快取為舊格式（無逐日餘額序列），取消「使用資料庫快取」重新計算後顯示。")
+
             with cf_tab4:
                 _lending = cf_result.get("lending_rankings") or {}
                 if not _lending:
@@ -1940,6 +2090,19 @@ if mode == "📊 籌碼分析":
                     with lc2:
                         st.markdown("#### 🟢 借券餘額連續減少前 N 名（借券餘額減少）")
                         st.dataframe(_lending.get("連減前N名", pd.DataFrame()), width="stretch", hide_index=True)
+                    _lend_raw = cf_result.get("lending_streaks_raw") or {}
+                    if any(((_c or {}).get("lending_balance") or {}).get("daily_balances")
+                           for _c in _lend_raw.values()):
+                        from engines.chip_windows import rank_window_balance as _rwb_lend
+                        _lend_rank = _rwb_lend(_lend_raw, "lending_balance",
+                                               _chip_window, top_n=cf_top_n,
+                                               names=cf_result.get("lending_names") or {})
+                        st.markdown(f"#### 借券餘額 {_chip_window} 日變化")
+                        _lc3, _lc4 = st.columns(2)
+                        with _lc3:
+                            st.dataframe(_lend_rank["增加前N名"], width="stretch", hide_index=True)
+                        with _lc4:
+                            st.dataframe(_lend_rank["減少前N名"], width="stretch", hide_index=True)
 
             with cf_tab3:
                 st.warning(
@@ -2254,6 +2417,21 @@ analysis_ticker = st.session_state.get("analysis_ticker")
 
 if mode == "🔍 個股分析" and analysis_ticker:
     ticker = analysis_ticker  # 讓下面既有的渲染邏輯繼續沿用 ticker 這個變數名稱
+    _nd_stock = _notice_disposal_data()
+    try:
+        from engines.notice_disposal import badge_for as _badge_stock
+        _stock_badge = _badge_stock(ticker, _nd_stock)
+    except Exception:
+        _stock_badge = "缺項"
+    if _stock_badge.startswith("🔴"):
+        st.error(f"注意/處置燈號：{_stock_badge}（{ticker} 目前在官方處置期間）")
+    elif _stock_badge.startswith("🟠"):
+        st.warning(f"注意/處置燈號：{_stock_badge}（{ticker} 處置即將開始）")
+    elif _stock_badge.startswith("🟡"):
+        st.warning(f"注意/處置燈號：{_stock_badge}（{ticker} 近期列入官方注意名單）")
+    else:
+        st.caption(f"注意/處置燈號：{_stock_badge}")
+    st.caption(_notice_disposal_caption(_nd_stock))
     _render_wantgoo_links(keys={"institutional","margin","dividend_calendar"}, ticker=ticker)
     with st.spinner("啟動底層特徵引擎與 Agent 辯論中..."):
         # AI Decision Pipeline 流水線執行
@@ -3509,7 +3687,7 @@ if mode == "🔍 個股分析" and analysis_ticker:
                 st.caption("法人資料抓取失敗，子圖留空。")
         try:
             import engines.trend_signals as _ts_mod
-            if getattr(_ts_mod, "LOGIC_VERSION", 0) < 67:
+            if getattr(_ts_mod, "LOGIC_VERSION", 0) < 68:
                 import importlib as _il_ts
                 _il_ts.reload(_ts_mod)
             classify_strength = _ts_mod.classify_strength
@@ -3802,9 +3980,9 @@ if mode == "🔍 個股分析" and analysis_ticker:
                         if item.get("link"):
                             st.caption(f"[原文連結]({item['link']})")
 
-if mode == "🤖 資料同步":
+if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
     st.markdown("""<section class='tqai-page-hero'>
-      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.67</div>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.68</div>
       <h1>資料同步</h1>
       <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
       <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>

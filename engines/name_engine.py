@@ -4,7 +4,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-LOGIC_VERSION = 67  # v2.9.67 改名；原 v2.9.66；app 以此偵測熱重載舊模組
+LOGIC_VERSION = 68  # v2.9.67 改名；原 v2.9.66；app 以此偵測熱重載舊模組
 
 import pandas as pd
 
