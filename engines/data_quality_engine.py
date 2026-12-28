@@ -314,7 +314,7 @@ class DataQualityEngine:
                         else:
                             report["shareholding_history"] = {"rows": 0, "codes": 0, "snapshot_dates": 0, "state": "missing"}
                             issue("shareholding_history_empty", "warning",
-                                  "本機尚無集保持股快照；按資料品質中心的「同步集保持股」取得全市場基準快照。缺資料不代表持股變化為零")
+                                  "本機尚無集保持股快照；按資料管理・品質診斷頁籤的「同步集保持股」取得全市場基準快照。缺資料不代表持股變化為零")
                     if "data_source_sync" in tables:
                         source_rows = conn.execute("SELECT source_key,status,last_attempt_at,last_success_at,record_count,source_data_date,message FROM data_source_sync").fetchall()
                         report["data_sources"] = {str(row[0]): {"status": row[1], "last_attempt_at": row[2],

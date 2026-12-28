@@ -17,7 +17,7 @@ class OptionsEngine:
     (https://www.taifex.com.tw/cht/3/pcRatioExcel)——公開資料、免費、
     不需要金鑰，已實際抓取驗證過欄位格式與資料屬實（非憑印象假設）。
     v2.9.60 起抓取/解析/比率重算統一走 engines.chip_report 的
-    fetch_pc_ratio_history()（與盤後籌碼報告同一來源、同一口徑
+    fetch_pc_ratio_history()（與籌碼中心・盤後報告同一來源、同一口徑
     PC_RATIO_CALIBER），本引擎只負責轉成總經頁既有 DataFrame 格式
     與雙向解讀文字，不再自抓 HTML 自算，避免兩套 PC ratio。
 

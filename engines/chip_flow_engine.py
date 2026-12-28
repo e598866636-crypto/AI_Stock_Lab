@@ -149,7 +149,7 @@ class ChipFlowEngine:
         streaks = {}
         for code, series in per_ticker_series.items():
             series.sort(key=lambda r: r[0])  # 由舊到新
-            # v2.9.68：保留逐日買賣超序列，供籌碼分析頁 5/10/20 日窗累計切換
+            # v2.9.68：保留逐日買賣超序列，供籌碼中心・連續動能頁籤 5/10/20 日窗累計切換
             streaks[code] = {}
             for _key, _idx in (("foreign", 1), ("trust", 2), ("dealer", 3), ("total", 4)):
                 _vals = [r[_idx] for r in series]
@@ -195,7 +195,7 @@ class ChipFlowEngine:
     @staticmethod
     def _streak_from_series(values: list) -> dict:
         """v2.9.69：委派共用核心 engines.streak_core（與 streak_stats
-        同一定義）。本引擎僅上市，法人連續買賣超頁為上市＋上櫃。"""
+        同一定義）。本引擎僅上市，籌碼中心・法人連續買賣超頁籤為上市＋上櫃。"""
         from engines.streak_core import streak_dict
         return streak_dict(values)
 
@@ -626,7 +626,7 @@ class ChipFlowEngine:
                                    db_path: str = None) -> dict:
         """
         整合 compute_institutional_streaks() + compute_margin_streaks() +
-        compute_chip_score()，並排出所有 Top N 排行，給「📊 籌碼分析」
+        compute_chip_score()，並排出所有 Top N 排行，給籌碼中心・連續動能頁籤
         頁面一次呼叫。
 
         ⚠️ 快取設計：跟 ChipEngine.get_market_wide_institutional_ranking() 同一套
@@ -679,7 +679,7 @@ class ChipFlowEngine:
 
         if inst_result.get("status") != "ok":
             return {"status": "unavailable",
-                    "message": inst_result.get("message", "⚠️ 三大法人資料無法取得，無法計算籌碼分析。")}
+                    "message": inst_result.get("message", "⚠️ 三大法人資料無法取得，無法計算籌碼中心・連續動能。")}
 
         lending_result = ChipFlowEngine.compute_lending_streaks(lookback_days=lookback_days)
 
