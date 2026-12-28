@@ -16,6 +16,9 @@ import re
 
 import pandas as pd
 
+LOGIC_VERSION = 66  # v2.9.66 波段最高分定義；app 以此偵測熱重載舊模組
+
+
 
 def compute_trend_markers(df: pd.DataFrame, buy_threshold: float = 70,
                           sell_threshold: float = 45) -> pd.DataFrame:
@@ -34,38 +37,50 @@ def compute_trend_markers(df: pd.DataFrame, buy_threshold: float = 70,
     out["marker"] = ""
     if "trend_score" not in out.columns or len(out) < 2:
         return out
-    # v2.9.65：遲滯狀態機取代單日穿越計數。單日穿越次數對門檻不單調
-    # （分數在 70.5↔71.5 震盪時，門檻 71 的穿越次數可多於門檻 70），
-    # 雲端驗證出現 B 門檻 70→71 標記 6→8 的反直覺結果。改為：
-    # B 只在「自上次 B 後分數曾跌破 S 門檻（重新武裝）」的波段首次
-    # 站上 B 門檻且站上季線時標記；S 對稱（曾站上 B 門檻才重新武裝）。
-    # 每個波段至多一個 B/S，門檻提高 B 數不增、S 門檻降低 S 數不增，
-    # 同一輸入結果恆定（純函數、無快取/狀態污染）。
-    markers = []
-    armed_buy = True
-    armed_sell = True
+    # v2.9.66：波段最高分定義（數學單調，非狀態機穿越計數）。
+    # 以「分數跌破 S 門檻」切分波段——切分只依 S 門檻、與 B 門檻無關；
+    # 每波段至多一個 B，置於波段內首次 score>=B門檻 且站上季線之日，
+    # 故 B 數 = 波段最高分達門檻（且達標日站上季線）之波段數，
+    # B 門檻提高時每波段指示函數單調不增，總數必不增。
+    # S 對稱：以「分數站上 B 門檻」切分（與 S 門檻無關），每波段至多
+    # 一個 S，S 門檻降低時 S 數必不增。純函數、無快取/狀態污染。
+    # 雲端 v2.9.65 仍出現 70→6、71→8：K-Zone 路徑未 reload，
+    # 熱重載沿用舊穿越邏輯模組；app 端以 LOGIC_VERSION 守衛強制 reload。
+    scores = [None if pd.isna(v) else float(v) for v in out["trend_score"]]
     has_sma = "sma_60" in out.columns
+    above60 = []
     for i in range(len(out)):
-        score = out["trend_score"].iloc[i]
-        if pd.isna(score):
-            markers.append("")
-            continue
-        score = float(score)
-        above60 = True
-        if has_sma and pd.notna(out["sma_60"].iloc[i]):
-            above60 = float(out["close"].iloc[i]) > float(out["sma_60"].iloc[i])
-        if score < sell_threshold:
-            armed_buy = True
-        if score >= buy_threshold:
-            armed_sell = True
-        if i >= 1 and armed_buy and score >= buy_threshold and above60:
-            markers.append("B")
-            armed_buy = False
-        elif i >= 1 and armed_sell and score < sell_threshold:
-            markers.append("S")
-            armed_sell = False
-        else:
-            markers.append("")
+        a = True
+        if has_sma and pd.notna(out["sma_60"].iloc[i]) and pd.notna(out["close"].iloc[i]):
+            a = float(out["close"].iloc[i]) > float(out["sma_60"].iloc[i])
+        above60.append(a)
+    markers = [""] * len(out)
+    # B：波段由跌破 sell_threshold 切分
+    wave_start = 0
+    waves = []
+    for i, sc in enumerate(scores):
+        if sc is not None and sc < sell_threshold:
+            waves.append((wave_start, i))
+            wave_start = i + 1
+    waves.append((wave_start, len(scores)))
+    for a, b in waves:
+        for i in range(max(a, 1), b):
+            if scores[i] is not None and scores[i] >= buy_threshold and above60[i]:
+                markers[i] = "B"
+                break
+    # S：波段由站上 buy_threshold 切分
+    wave_start = 0
+    waves = []
+    for i, sc in enumerate(scores):
+        if sc is not None and sc >= buy_threshold:
+            waves.append((wave_start, i))
+            wave_start = i + 1
+    waves.append((wave_start, len(scores)))
+    for a, b in waves:
+        for i in range(max(a, 1), b):
+            if scores[i] is not None and scores[i] < sell_threshold:
+                markers[i] = "S"
+                break
     out["marker"] = markers
     return out
 
