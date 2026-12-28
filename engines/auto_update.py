@@ -26,7 +26,7 @@ try:
 except Exception:  # pragma: no cover
     TAIPEI_TZ = None
 
-LOGIC_VERSION = 91
+LOGIC_VERSION = 92
 MARKET_CLOSE = time(13, 30)          # 台股收盤（Asia/Taipei）
 CACHE_TARGET_TICKERS = 850           # 全市場榜可用門檻
 ROUND_TICKERS = 300                  # 每輪同步上限（既有引擎預設）
@@ -93,7 +93,7 @@ def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
                          already_attempted: bool = False,
                          last_attempt_at: Any = None,
                          lagging_count: Any = 0) -> Dict[str, Any]:
-    # v2.9.91：lagging_count 改關鍵字參數。v2.9.90 把它插在 now 之前，
+    # v2.9.92：lagging_count 改關鍵字參數。v2.9.90 把它插在 now 之前，
     # 雲端熱重載沿用舊模組時 app 傳的落後檔數（int）被舊簽名當 now，
     # taipei_now 存取 int.tzinfo 崩潰、自動更新未執行、榜單停在舊日。
     """判斷開啟程式時是否自動同步、跑幾輪。

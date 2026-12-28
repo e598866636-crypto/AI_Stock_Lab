@@ -1,4 +1,4 @@
-"""v2.9.91 外部檢視吸收：董監 db_path、種子DB、回測成本、訊號帳本、路徑集中。"""
+"""v2.9.92 外部檢視吸收：董監 db_path、種子DB、回測成本、訊號帳本、路徑集中。"""
 import inspect
 import sqlite3
 

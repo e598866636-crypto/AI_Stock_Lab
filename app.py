@@ -26,7 +26,7 @@ def _ensure_fresh_module(module_name, required_names, min_logic_version=0):
 _ui_search = _ensure_fresh_module(
     "engines.ui_search_helpers",
     ("_resolve_stock_search", "_resolve_custom_scan_list"),
-    min_logic_version=91)
+    min_logic_version=92)
 _resolve_stock_search = _ui_search._resolve_stock_search
 _resolve_custom_scan_list = _ui_search._resolve_custom_scan_list
 
@@ -259,7 +259,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.91"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.92"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -334,7 +334,7 @@ def _run_program_auto_update():
         return
     try:
         _au_mod = _ensure_fresh_module("engines.auto_update",
-                                       ("auto_update_decision",), min_logic_version=91)
+                                       ("auto_update_decision",), min_logic_version=92)
         auto_update_decision = _au_mod.auto_update_decision
         _stats, _latest, _last_attempt = _auto_update_snapshot()
         _decision = auto_update_decision(_stats.get("cached_tickers"), _latest,
@@ -352,8 +352,29 @@ def _run_program_auto_update():
         with st.status(f"🔄 程式自動更新中（{'；'.join(_decision['reasons'])}），"
                        f"最多 {_rounds} 輪、每輪最多 300 檔，達 850 檔即停…",
                        expanded=True) as _status:
+            # v2.9.92 官方收盤表補K實際串接：先以官方 OHLCV 補齊應有
+            # 收盤日缺K（只補缺日），落後檔數變化明示；失敗分列不冒充。
+            _lag_before = int(_stats.get("lagging_count") or 0)
+            try:
+                _bf_mod = _ensure_fresh_module(
+                    "engines.official_close_backfill",
+                    ("fetch_and_backfill_official",), min_logic_version=92)
+                _bf = _bf_mod.fetch_and_backfill_official(
+                    _decision["expected_date"],
+                    db_path=DatabaseEngine.DEFAULT_DB_PATH)
+                _stats, _latest, _ = _auto_update_snapshot()
+                st.write(f"官方收盤表補K：寫入 {_bf.get('written', 0)} 列、"
+                         f"略過 {_bf.get('skipped', 0)} 列；落後檔數 "
+                         f"{_lag_before} → {int(_stats.get('lagging_count') or 0)}"
+                         + (f"；缺項：{'；'.join(_bf.get('missing_reasons') or [])}"
+                            if _bf.get("missing_reasons") else ""))
+                _prev_cached = max(_prev_cached, int(_stats.get("cached_tickers") or 0))
+            except Exception as _bf_e:
+                st.write(f"官方收盤表補K未完成（{type(_bf_e).__name__}: {_bf_e}），"
+                         "改以輪替同步補齊。")
             for _i in range(_rounds):
-                st.write(f"第 {_i + 1}/{_rounds} 輪同步中…")
+                _lag_round_before = int(_stats.get("lagging_count") or 0)
+                st.write(f"第 {_i + 1}/{_rounds} 輪同步中…（落後 {_lag_round_before} 檔）")
                 _res = AutoDataSyncEngine.run(
                     profile="auto_on_open", trigger_type="program_auto_update",
                     db_path=DatabaseEngine.DEFAULT_DB_PATH,
@@ -363,9 +384,12 @@ def _run_program_auto_update():
                                  "finished_at": _res.get("finished_at")})
                 _stats2, _latest2, _ = _auto_update_snapshot()
                 st.write(f"第 {_i + 1} 輪完成：快取 {display_count(_stats2.get('cached_tickers'))} 檔，"
-                         f"資料日期 {display_text(_latest2, missing='未知')}（狀態 {display_text(_res.get('status'), missing='未知')}）")
+                         f"資料日期 {display_text(_latest2, missing='未知')}，"
+                         f"落後檔數 {_lag_round_before} → {int(_stats2.get('lagging_count') or 0)}"
+                         f"（狀態 {display_text(_res.get('status'), missing='未知')}）")
                 _now_cached = int(_stats2.get("cached_tickers") or 0)
                 if _now_cached >= 850 and \
+                        int(_stats2.get("lagging_count") or 0) == 0 and \
                         str(_latest2 or "") >= _decision["expected_date"]:
                     _reached = True
                     break
@@ -946,7 +970,7 @@ with st.sidebar:
 if mode == "📋 TQAI 儀表板":
     _dash_mod = _ensure_fresh_module(
         "engines.ui_dashboard_workspace", ("render_dashboard_workspace",),
-        min_logic_version=91)
+        min_logic_version=92)
     _dash_mod.render_dashboard_workspace(
         st, app_version=APP_VERSION,
         auto_update_snapshot=_auto_update_snapshot,
@@ -965,7 +989,7 @@ if mode == "📋 TQAI 儀表板":
 if mode == "🎯 Anna 策略候選":
     _strategy_mod = _ensure_fresh_module(
         "engines.ui_strategy_workspace", ("render_strategy_workspace",),
-        min_logic_version=91)
+        min_logic_version=92)
     _strategy_mod.render_strategy_workspace(
         st, _auto_update_snapshot=_auto_update_snapshot,
         _intraday_cached=_intraday_cached, _df_display=_df_display,
@@ -978,7 +1002,7 @@ if mode == "🎯 Anna 策略候選":
 if mode in ("📰 盤後籌碼報告", "🔁 法人連續買賣超"):
     _chip_mod = _ensure_fresh_module(
         "engines.ui_chip_workspace", ("render_chip_workspace",),
-        min_logic_version=91)
+        min_logic_version=92)
     _chip_mod.render_chip_workspace(
         st, mode=mode,
         deps={              "_db_cache_signature": _db_cache_signature,
@@ -996,7 +1020,7 @@ if mode == "🏠 市場總覽":
     # v2.9.73：熱重載守衛（顯示文字改新名，防舊模組沿用舊名）
     _ov_mod = _ensure_fresh_module(
         "engines.ui_overview_workspace", ("render_overview_workspace",),
-        min_logic_version=91)
+        min_logic_version=92)
     _ov_mod.render_overview_workspace(
         st, auto_update_snapshot=_auto_update_snapshot,
         expected_close_date_str=_expected_close_date_str,
@@ -1010,7 +1034,7 @@ if mode == "📈 長期複利研究（實驗）":
     # v2.9.79 app.py 拆分第十步：渲染抽至 engines/ui_compound_workspace.py
     _compound_mod = _ensure_fresh_module(
         "engines.ui_compound_workspace", ("render_compound_workspace",),
-        min_logic_version=91)
+        min_logic_version=92)
     _compound_mod.render_compound_workspace(
         st, deps={"render_bagger_lab": render_bagger_lab})
 
@@ -1336,7 +1360,7 @@ if mode == "📡 條件篩選（自訂清單）":
     # v2.9.79 app.py 拆分第九步：渲染抽至 engines/ui_scan_workspace.py
     _scan_mod = _ensure_fresh_module(
         "engines.ui_scan_workspace", ("render_scan_workspace",),
-        min_logic_version=91)
+        min_logic_version=92)
     _scan_mod.render_scan_workspace(
         st, scan_btn=scan_btn, custom_list=custom_list, top_n=top_n,
         use_cache_scan=use_cache_scan,
@@ -1357,7 +1381,7 @@ if mode == "🏆 市場排行":
     # 熱重載守衛比照 _ensure_fresh_module/LOGIC_VERSION，避免雲端 ImportError
     _rank_mod = _ensure_fresh_module(
         "engines.ui_ranking_workspace", ("render_ranking_workspace",),
-        min_logic_version=91)
+        min_logic_version=92)
     _rank_mod.render_ranking_workspace(
         st, rank_btn=rank_btn, rank_top_n=rank_top_n, chip_engine=ChipEngine,
         stale_guard=_stale_guard, stale_done=_stale_done,
@@ -1597,7 +1621,7 @@ if mode == "🔬 事件研究（實驗）":
     # v2.9.77 app.py 拆分第八步：渲染抽至 engines/ui_event_workspace.py
     _event_mod = _ensure_fresh_module(
         "engines.ui_event_workspace", ("render_event_workspace",),
-        min_logic_version=91)
+        min_logic_version=92)
     _event_mod.render_event_workspace(
         st, research_btn=research_btn, ei_universe_label=ei_universe_label,
         ei_limit=ei_limit, ei_resume=ei_resume, ei_sleep=ei_sleep,
@@ -1625,7 +1649,7 @@ if mode == "🔍 個股分析" and analysis_ticker:
     # 熱重載守衛比照 _ensure_fresh_module/LOGIC_VERSION，避免雲端 ImportError
     _stock_mod = _ensure_fresh_module(
         "engines.ui_stock_workspace", ("render_stock_workspace",),
-        min_logic_version=91)
+        min_logic_version=92)
     _stock_mod.render_stock_workspace(
         st, analysis_ticker=analysis_ticker, use_cache=use_cache,
         db_cache_signature=_db_cache_signature,
@@ -1648,7 +1672,7 @@ if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
     try:
         _au_stats, _au_latest_date, _au_last_attempt = _auto_update_snapshot()
         _au_mod2 = _ensure_fresh_module("engines.auto_update",
-                                        ("auto_update_decision",), min_logic_version=91)
+                                        ("auto_update_decision",), min_logic_version=92)
         _au_decide = _au_mod2.auto_update_decision
         _au_now = _au_decide(_au_stats.get("cached_tickers"), _au_latest_date,
                              already_attempted=True, last_attempt_at=_au_last_attempt,
