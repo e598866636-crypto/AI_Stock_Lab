@@ -63,3 +63,40 @@ def reconcile(db_path=None) -> dict:
     finally:
         conn.close()
     return {"updated": updated, "total": total, "reconciled_5d": done5, "reconciled_20d": done20}
+
+
+def load_ledger(limit=200, db_path=None):
+    """讀回凍結訊號（新到舊）；表不存在/空回空 list，不編造。"""
+    from engines.db_engine import DatabaseEngine
+    conn = DatabaseEngine.get_connection(db_path)
+    try:
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(signal_ledger)")]
+        if not cols:
+            return []
+        cur = conn.execute(
+            "SELECT signal_date,code,signal_name,score,close_price,ret_5d,ret_20d "
+            "FROM signal_ledger ORDER BY signal_date DESC,code LIMIT ?", (int(limit),))
+        keys = ["signal_date", "code", "signal_name", "score",
+                "close_price", "ret_5d", "ret_20d"]
+        return [dict(zip(keys, row)) for row in cur.fetchall()]
+    finally:
+        conn.close()
+
+
+def ledger_summary(rows=None, db_path=None) -> dict:
+    """帳本彙總：總數、已對帳數、5/20日平均報酬與勝率（樣本不足明示）。"""
+    if rows is None:
+        rows = load_ledger(limit=100000, db_path=db_path)
+    def _stats(key):
+        vals = [float(r[key]) for r in rows if r.get(key) is not None]
+        if not vals:
+            return {"n": 0, "avg_ret_pct": None, "win_rate_pct": None}
+        return {"n": len(vals),
+                "avg_ret_pct": round(sum(vals) / len(vals) * 100, 2),
+                "win_rate_pct": round(sum(1 for v in vals if v > 0) / len(vals) * 100, 1)}
+    dates = sorted({str(r.get("signal_date")) for r in rows if r.get("signal_date")})
+    return {"total": len(rows), "signal_days": len(dates),
+            "latest_signal_date": dates[-1] if dates else None,
+            "ret_5d": _stats("ret_5d"), "ret_20d": _stats("ret_20d"),
+            "label": ("樣本不足（已對帳 <30 筆），僅累積證據、不作勝率結論"
+                      if _stats("ret_20d")["n"] < 30 else "已對帳 ≥30 筆，可初步判讀")}

@@ -7,7 +7,7 @@ ImportError。v2.9.73 另加排行結果條件簽章提示（舊數字不冒充�
 """
 import plotly.graph_objects as fgo
 
-LOGIC_VERSION = 88
+LOGIC_VERSION = 89
 
 
 def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
@@ -21,10 +21,16 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
         import importlib as _il
         import engines.trend_signals as _ts
         _il.reload(_ts)
+        import os as _os
+        from engines.config import DEFAULT_DB_PATH as _DBP
+        _db_mtime = _os.path.getmtime(_DBP) if _os.path.exists(_DBP) else 0
         @st.cache_data(ttl=600, show_spinner=False)
-        def scan_cached_strength():
+        def scan_cached_strength(_mtime):
             return _ts.scan_cached_strength()
-        _scan = scan_cached_strength()
+        _scan = scan_cached_strength(_db_mtime)
+        if not _scan.empty:
+            _fresh = _ts.scan_freshness(_scan)
+            (st.warning if _fresh["status"] == "stale" else st.caption)(_fresh["message"])
         if _scan.empty:
             st.info("本機快取資料不足，先到資料管理・同步頁籤更新行情。")
         else:
@@ -66,7 +72,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                 from engines.notice_disposal import annotate_dataframe as _annotate_nd
                 _strong = _annotate_nd(_strong, "代號", _nd_rank)
                 _weak = _annotate_nd(_weak, "代號", _nd_rank)
-            except Exception:
+            except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError):
                 pass
             st.caption(notice_disposal_caption(_nd_rank))
             _c1, _c2 = st.columns(2)
@@ -77,7 +83,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                 st.markdown(f"**空方條件交集（符合 {len(_weak_all)} 檔，顯示 {len(_weak)}）**")
                 st.dataframe(df_display(_weak.rename(columns={"trend_score": "趨勢強度指數"})), width="stretch", hide_index=True)
             stale_done(_rank_ph, f"排序 {_sort_by}、門檻≥{_min_score}、顯示 {_show_n} 檔")
-    except Exception as _e:
+    except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
         st.caption(f"趨勢條件交集暫無法產生：{_e}")
     with st.expander("🗺️ 產業地圖／產業資金熱力圖（快取成分股趨勢強弱）"):
         st.caption("依官方產業分類彙總本機快取成分股；色階＝相對指標（強勢占比/平均趨勢強度指數/交集占比/平均60日漲幅，紅=相對高、綠=相對低），絕對檔數僅格內標註不著色。成分為快取子集（排除指數/ETF/K線不足），覆蓋對帳見下方；檔數少的產業代表性有限。")
@@ -87,7 +93,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
             _dir = __import__("pandas").read_sql("SELECT code, industry, is_etf FROM stock_directory", _conn2)
             _cache2 = __import__("pandas").read_sql("SELECT ticker, COUNT(*) AS bars FROM stock_prices GROUP BY ticker", _conn2)
             _conn2.close()
-            _scan2 = scan_cached_strength()
+            _scan2 = scan_cached_strength(_db_mtime)
             if _scan2.empty:
                 st.info("快取資料不足。")
             else:
@@ -119,7 +125,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                     st.markdown("- 相對強勢產業：" + "；".join(_rot["strong"]))
                     st.markdown("- 相對弱勢產業：" + "；".join(_rot["weak"]))
                     st.dataframe(df_display(_g.round(1)), width="stretch", hide_index=True)
-        except Exception as _e:
+        except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
             st.caption(f"產業地圖暫無法產生：{_e}")
     render_wantgoo_links(keys={"industry","ranking","adl","foreign_rank","major_rank","dividend_yield"})
     st.divider()
@@ -128,7 +134,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
             try:
                 st.session_state["rank_result"] = chip_engine.get_market_wide_institutional_ranking(top_n=rank_top_n)
                 st.session_state["rank_result_top_n"] = rank_top_n
-            except Exception as e:
+            except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as e:
                 st.session_state["rank_result"] = {"status": "unavailable", "message": f"⚠️ 排行抓取失敗：{e}"}
 
     rank_result = st.session_state.get("rank_result")

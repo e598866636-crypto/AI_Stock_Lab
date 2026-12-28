@@ -4,7 +4,7 @@
 輸入不足明示，不編造；VaR 為常態近似，僅供風險量級參考。
 """
 
-LOGIC_VERSION = 88
+LOGIC_VERSION = 89
 
 
 def concentration(weights: dict, industries: dict | None = None) -> dict:
@@ -86,3 +86,28 @@ def daily_risk_limit(weights: dict, daily_vol_pct: dict,
             "var95_pct_normal_approx": round(var95, 3),
             "limit_pct": limit_pct, "breach": bool(var95 > limit_pct),
             "note": "全相關上界＋常態近似，非精確 VaR；覆蓋率未滿 100% 時僅代表已覆蓋部分"}
+
+
+def weights_from_watchlist(rows, prices=None) -> dict:
+    """自選清單→權重：市值=股數×(最新價或進場價)；缺股數/價格者列 excluded，不等權冒充。"""
+    weights, excluded = {}, []
+    for r in rows or []:
+        code = str(r.get("ticker") or r.get("code") or "").strip()
+        try:
+            shares = float(r.get("shares") or 0)
+        except (TypeError, ValueError):
+            shares = 0
+        price = (prices or {}).get(code) or r.get("entry_price")
+        try:
+            price = float(price) if price else 0
+        except (TypeError, ValueError):
+            price = 0
+        if code and shares > 0 and price > 0:
+            weights[code] = shares * price
+        elif code:
+            excluded.append(code)
+    if not weights:
+        return {"status": "insufficient_data", "weights": {}, "excluded": excluded,
+                "message": "自選清單無同時具股數與價格的部位（請於個股分析填部位資訊），不以等權冒充"}
+    return {"status": "ok", "weights": weights, "excluded": excluded,
+            "message": f"以 {len(weights)} 檔部位市值計算" + (f"；排除缺部位 {len(excluded)} 檔" if excluded else "")}

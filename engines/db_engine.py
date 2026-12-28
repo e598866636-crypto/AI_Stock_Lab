@@ -831,12 +831,12 @@ class DatabaseEngine:
         try:
             if status_filter:
                 df = pd.read_sql_query(
-                    "SELECT ticker, status, note, updated_at FROM watchlist_status WHERE status = ? ORDER BY updated_at DESC",
+                    "SELECT ticker, status, note, updated_at, entry_price, shares, current_stop FROM watchlist_status WHERE status = ? ORDER BY updated_at DESC",
                     conn, params=(status_filter,)
                 )
             else:
                 df = pd.read_sql_query(
-                    "SELECT ticker, status, note, updated_at FROM watchlist_status ORDER BY updated_at DESC", conn
+                    "SELECT ticker, status, note, updated_at, entry_price, shares, current_stop FROM watchlist_status ORDER BY updated_at DESC", conn
                 )
         except Exception:
             df = pd.DataFrame()

@@ -11,11 +11,11 @@ MOPS = "https://mopsov.twse.com.tw/mops/web/index"
 
 
 def test_version_synced():
-    assert 'APP_VERSION = "v2.9.88"' in APP
-    assert "v2.9.88" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.9.89"' in APP
+    assert "v2.9.89" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
     assert (ROOT / "CHANGELOG_v2.9.80.md").exists()
-    assert "v2.9.88" in (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "v2.9.88" in (ROOT / "替換說明.md").read_text(encoding="utf-8")
+    assert "v2.9.89" in (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "v2.9.89" in (ROOT / "替換說明.md").read_text(encoding="utf-8")
 
 
 def _ui_sources():
@@ -128,11 +128,11 @@ def test_tpex_twice_failure_marks_missing_with_endpoint_and_error(tmp_path):
 
 def test_compound_workspace_extracted():
     mod = (ROOT / "engines/ui_compound_workspace.py").read_text(encoding="utf-8")
-    assert "LOGIC_VERSION = 88" in mod
+    assert "LOGIC_VERSION = 89" in mod
     assert "def render_compound_workspace" in mod
     assert 'deps["render_bagger_lab"]' in mod
     assert "實驗功能：長期複利研究" in mod
-    assert "ui_compound_workspace" in APP and "min_logic_version=88" in APP
+    assert "ui_compound_workspace" in APP and "min_logic_version=89" in APP
     assert "render_bagger_lab(st)" not in APP  # 渲染已抽離，app 只注入
 
 

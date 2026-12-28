@@ -7,7 +7,7 @@ _ensure_fresh_module／LOGIC_VERSION 守衛載入，防雲端熱重載舊模組
 ImportError。籌碼分析頁籤仍在 app.py（ChipFlowEngine 逐日累積）。
 """
 
-LOGIC_VERSION = 88  # v2.9.82 儀表板四圖＋近10日表＋類股pp
+LOGIC_VERSION = 89  # v2.9.82 儀表板四圖＋近10日表＋類股pp
 
 
 def render_chip_workspace(st, *, mode, deps) -> None:
@@ -138,7 +138,7 @@ def render_chip_workspace(st, *, mode, deps) -> None:
             else:
                 st.info("近10日歷史表缺項（尚無累積歷史），不估計。")
             st.caption(f"已累積 {len(_hist)} 個交易日歷史。")
-        except Exception as _e:
+        except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
             st.caption(f"歷史累積暫無法寫入：{_e}")
 
     # 🔁 法人連續買賣超（v2.9.58）
