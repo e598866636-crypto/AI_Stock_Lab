@@ -5,7 +5,7 @@ WantGoo 連結與功能導覽。st 與依賴由呼叫端注入。
 """
 from engines.ui_format_helpers import display_count, display_value, latest_date_display
 
-LOGIC_VERSION = 83  # v2.9.83 部分缺項呈現（僅上市先呈現）
+LOGIC_VERSION = 84  # v2.9.84 儀表板卡直接呈現上市數字＋法人日期誠實標示
 
 # v2.9.78 公佈欄概念（參考 MoneyDJ 台股頁分類：注意股/警示股/增資
 # 上市/除權除息、全球股市收盤報導；僅吸收分類概念與原創版面，
@@ -34,9 +34,14 @@ def _render_dashboard_cards(st, df_display):
                 "普通股排除 ETF，缺項明示不估計。")
         return
     @st.cache_data(ttl=1800, show_spinner="抓取官方收盤表計算總覽…")
-    def _dashboard_cached(_today_iso):
-        from engines.dashboard_overview import latest_dashboard_overview
-        return latest_dashboard_overview()
+    def _dashboard_cached(_today_iso, _logic_version=84):
+        # v2.9.84：雲端熱重載舊 dashboard_overview 會回舊結構（無
+        # breadth_display）使三卡顯示缺項；版本進快取鍵＋模組守衛。
+        import importlib as _il
+        import engines.dashboard_overview as _do
+        if getattr(_do, "LOGIC_VERSION", 0) < 84:
+            _do = _il.reload(_do)
+        return _do.latest_dashboard_overview()
     from datetime import date as _date
     if st.button("🔄 更新儀表板式總覽", key="dashboard_overview_refresh"):
         _dashboard_cached.clear()
@@ -67,9 +72,14 @@ def _render_dashboard_cards(st, df_display):
         cols[1].metric("近漲停/近跌停", "缺項")
         cols[2].metric("普通股成交金額合計", "缺項")
     inst = ov.get("institutional") or {}
-    cols[3].metric("法人明細日期", inst.get("date") or "缺項",
-                   ("最近可得日（非當日）・" if inst.get("is_fallback") else "")
-                   + f"普通股 {inst.get('universe') or 0} 檔（排 ETF）")
+    # v2.9.84：無明細（universe 0 且無 Top）時日期欄標缺項/未公布，
+    # 不顯示查詢日期冒充已公布；有明細才顯示實際日/最近可得日。
+    _inst_has = bool(inst.get("buy_top") or inst.get("sell_top")) and bool(inst.get("universe"))
+    cols[3].metric("法人明細日期",
+                   (inst.get("date") or "缺項") if _inst_has else "缺項／未公布",
+                   (("最近可得日（非當日）・" if inst.get("is_fallback") else "")
+                    + f"普通股 {inst.get('universe') or 0} 檔（排 ETF）") if _inst_has
+                   else "上市 T86 與上櫃明細皆未取得，不以查詢日期冒充")
     if breadth:
         st.dataframe(df_display([
             {"市場": m, "資料日期": (ov.get("dates") or {}).get(m, "缺項"),

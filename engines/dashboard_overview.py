@@ -23,7 +23,7 @@ import requests
 
 from engines.name_fixes import clean_name
 
-LOGIC_VERSION = 83  # v2.9.83 部分缺項呈現（僅上市先呈現、法人最近可得日）
+LOGIC_VERSION = 84  # v2.9.84 部分呈現＋法人缺項日期 None
 logger = logging.getLogger(__name__)
 HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.tpex.org.tw/"}
 TWSE_MI_INDEX_URL = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"
@@ -338,6 +338,7 @@ def institutional_top10(day: date, session=None, directory: dict | None = None,
     last = locals().get("last") or {"date": day.isoformat(), "buy_top": [], "sell_top": [],
                                     "sources": [], "universe": 0, "missing_reasons": []}
     last["requested_date"] = day.isoformat()
+    last["date"] = None  # v2.9.84 缺項不回查詢日期冒充明細日
     last["is_fallback"] = False
     last["missing_reasons"] = list(last.get("missing_reasons") or []) + [
         f"法人明細近 {lookback} 日皆缺項（已查 {', '.join(d.isoformat() for d in tried) or '無交易日'}）"]
