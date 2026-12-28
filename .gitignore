@@ -21,9 +21,12 @@ logs/
 # Research outputs
 research/output/
 *.parquet
+# Golden regression frozen inputs are test fixtures and must be committed
+!tests/golden/raw/*.parquet
 
 # OS / editor
 .DS_Store
 Thumbs.db
 .idea/
 .vscode/
+data/notice_disposal_cache.json

@@ -21,7 +21,9 @@ notice_disposal_caption() 統一產生，app 直接引用勿自行拼湊。
 """
 from __future__ import annotations
 
+import json
 import logging
+import os
 import re
 import time
 from datetime import date, timedelta
@@ -29,7 +31,7 @@ from datetime import date, timedelta
 import requests
 
 logger = logging.getLogger(__name__)
-LOGIC_VERSION = 79  # v2.9.79 TPEx 重試/Referer/缺項原因，防熱重載舊模組
+LOGIC_VERSION = 80  # v2.9.80 上次成功快取備援，防熱重載舊模組
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 # v2.9.79：TPEx 端點雲端曾 HTTPError/ReadTimeout。帶 Referer（比照
 # chip_report/streak_stats 的 TPEx 慣例）、連線/讀取分開逾時、失敗
@@ -232,8 +234,69 @@ def _get_with_retry(sess, url, params, *, sleep=time.sleep):
     raise last_exc
 
 
+# v2.9.80：上次成功快取備援。TPEx 端點雲端多次 HTTPError/ReadTimeout，
+# 重試仍失敗時改用上次成功抓取的公告列，並明示備援日期，不冒充當日。
+CACHE_ENV = "TQAI_NOTICE_CACHE"
+DEFAULT_CACHE_PATH = os.path.join("data", "notice_disposal_cache.json")
+
+
+def _cache_path(cache_path=None) -> str:
+    return cache_path or os.environ.get(CACHE_ENV) or DEFAULT_CACHE_PATH
+
+
+def _serialize_rows(rows):
+    out = []
+    for r in rows:
+        item = dict(r)
+        for k in ("date", "period_start", "period_end"):
+            item[k] = item[k].isoformat() if item.get(k) else None
+        out.append(item)
+    return out
+
+
+def _deserialize_rows(rows):
+    out = []
+    for r in rows or []:
+        item = dict(r)
+        for k in ("date", "period_start", "period_end"):
+            v = item.get(k)
+            item[k] = date.fromisoformat(v) if v else None
+        out.append(item)
+    return out
+
+
+def _save_cache(cache_path, label, rows, today):
+    try:
+        path = _cache_path(cache_path)
+        data = {}
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as fh:
+                data = json.load(fh) or {}
+        data[label] = {"saved_on": today.isoformat(),
+                       "rows": _serialize_rows(rows)}
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False)
+    except Exception:  # noqa: BLE001 - 快取失敗不影響主流程
+        logger.warning("notice/disposal cache save failed: %s", label)
+
+
+def _load_cache(cache_path, label):
+    try:
+        path = _cache_path(cache_path)
+        if not os.path.exists(path):
+            return None, None
+        with open(path, encoding="utf-8") as fh:
+            entry = (json.load(fh) or {}).get(label)
+        if not entry:
+            return None, None
+        return _deserialize_rows(entry.get("rows")), entry.get("saved_on")
+    except Exception:  # noqa: BLE001
+        return None, None
+
+
 def fetch_notice_disposal(today: date | None = None, session=None,
-                          sleep=time.sleep) -> dict:
+                          sleep=time.sleep, cache_path=None) -> dict:
     """抓四個官方端點；失敗來源列 missing，其餘照常回傳（不編造）。
 
     計數口徑：attention_count／disposal_count／flagged_count 為
@@ -253,20 +316,33 @@ def fetch_notice_disposal(today: date | None = None, session=None,
         ("TPEx處置", TPEX_DISPOSAL_URL, {"response": "json"}, parse_tpex_disposal),
     ]
     attention, disposal, missing, counts, unique_counts = [], [], [], {}, {}
+    fallback = []  # v2.9.80：使用上次成功快取備援的來源標籤
     for label, url, params, parser in jobs:
         try:
             resp = _get_with_retry(sess, url, params, sleep=sleep)
             rows = _dedup_rows(parser(resp.json()))
+            _save_cache(cache_path, label, rows, today)
             counts[label] = len(rows)  # 原始公告筆數（相容舊鍵）
             unique_counts[label] = len(_unique_codes(rows))  # 去重檔數
             (attention if "注意" in label else disposal).extend(rows)
         except Exception as exc:
             logger.exception("notice/disposal fetch failed: %s", label)
-            # 缺項原因明示端點與錯誤類型（重試一次後仍失敗），不編造
-            missing.append(f"{label}（端點 {url}；{type(exc).__name__}；"
-                           f"已重試 {MAX_ATTEMPTS - 1} 次仍失敗）")
-            counts[label] = None
-            unique_counts[label] = None
+            cached_rows, saved_on = _load_cache(cache_path, label)
+            if cached_rows is not None:
+                # 備援：上次成功快取，明示日期，不冒充當日公告
+                fallback.append(label)
+                missing.append(f"{label}（端點 {url}；{type(exc).__name__}；"
+                               f"已重試 {MAX_ATTEMPTS - 1} 次仍失敗，"
+                               f"改用上次成功快取備援，保存日 {saved_on}）")
+                counts[label] = len(cached_rows)
+                unique_counts[label] = len(_unique_codes(cached_rows))
+                (attention if "注意" in label else disposal).extend(cached_rows)
+            else:
+                # 缺項原因明示端點與錯誤類型（重試一次後仍失敗），不編造
+                missing.append(f"{label}（端點 {url}；{type(exc).__name__}；"
+                               f"已重試 {MAX_ATTEMPTS - 1} 次仍失敗，無快取備援）")
+                counts[label] = None
+                unique_counts[label] = None
     attention, disposal = _dedup_rows(attention), _dedup_rows(disposal)
     return {"as_of": today.isoformat(),
             "attention": _group(attention), "disposal": _group(disposal),
@@ -278,7 +354,8 @@ def fetch_notice_disposal(today: date | None = None, session=None,
             # 原始公告筆數（與檔數口徑不同，caption 須分開標示）
             "attention_rows": len(attention), "disposal_rows": len(disposal),
             "source_counts": counts, "source_unique_counts": unique_counts,
-            "count_caliber": COUNT_CALIBER, "missing": missing}
+            "count_caliber": COUNT_CALIBER, "missing": missing,
+            "fallback_sources": fallback}
 
 
 def notice_disposal_caption(data: dict | None) -> str:
