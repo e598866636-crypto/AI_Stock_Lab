@@ -153,3 +153,17 @@ def test_mops_material_and_exdividend_parsers():
     assert "material_info_today" in ui and "mopsov.twse.com.tw" in ui
     ev = (ROOT / "engines/ui_event_workspace.py").read_text(encoding="utf-8")
     assert "t187ap04" in ev and "不爬取" in ev
+
+
+def test_official_bulletin_links_concept_only():
+    from engines.ui_overview_workspace import LOGIC_VERSION, OFFICIAL_BULLETIN_LINKS
+    assert LOGIC_VERSION == 78
+    labels = [x[0] for x in OFFICIAL_BULLETIN_LINKS]
+    for kw in ("注意股", "處置股", "除權除息", "重大訊息"):
+        assert any(kw in x for x in labels)
+    # 連結一律官方替代來源，不連 MoneyDJ、不抓專有內容
+    for _label, url in OFFICIAL_BULLETIN_LINKS:
+        assert "moneydj" not in url
+        assert any(d in url for d in ("twse.com.tw", "tpex.org.tw"))
+    ui = (ROOT / "engines/ui_overview_workspace.py").read_text(encoding="utf-8")
+    assert "公佈欄（官方來源）" in ui and "全球收盤摘要" in ui

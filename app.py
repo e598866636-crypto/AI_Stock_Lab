@@ -1158,7 +1158,7 @@ if mode == "🏠 市場總覽":
     # v2.9.73：熱重載守衛（顯示文字改新名，防舊模組沿用舊名）
     _ov_mod = _ensure_fresh_module(
         "engines.ui_overview_workspace", ("render_overview_workspace",),
-        min_logic_version=73)
+        min_logic_version=78)
     _ov_mod.render_overview_workspace(
         st, auto_update_snapshot=_auto_update_snapshot,
         expected_close_date_str=_expected_close_date_str,

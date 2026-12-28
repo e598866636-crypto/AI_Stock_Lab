@@ -5,7 +5,20 @@ WantGoo 連結與功能導覽。st 與依賴由呼叫端注入。
 """
 from engines.ui_format_helpers import display_count, display_value, latest_date_display
 
-LOGIC_VERSION = 73
+LOGIC_VERSION = 78
+
+# v2.9.78 公佈欄概念（參考 MoneyDJ 台股頁分類：注意股/警示股/增資
+# 上市/除權除息、全球股市收盤報導；僅吸收分類概念與原創版面，
+# 不抓取其付費/登入/專有內容、不抄版面）。連結一律官方替代來源：
+# TWSE/TPEx 公告、公開資訊觀測站（MOPS，公司輸入）。
+OFFICIAL_BULLETIN_LINKS = [
+    ("⚠️ 注意股（上市）", "https://www.twse.com.tw/zh/announcement/notice.html"),
+    ("⛔ 處置股（上市）", "https://www.twse.com.tw/zh/announcement/punish.html"),
+    ("⚠️ 注意股（上櫃）", "https://www.tpex.org.tw/zh-tw/bulletin/attention.html"),
+    ("⛔ 處置股（上櫃）", "https://www.tpex.org.tw/zh-tw/bulletin/disposal.html"),
+    ("🎁 除權除息", "https://mopsov.twse.com.tw/mops/web/index"),
+    ("📣 重大訊息／增資上市", "https://mopsov.twse.com.tw/mops/web/index"),
+]
 
 
 def render_overview_workspace(st, *, auto_update_snapshot, expected_close_date_str,
@@ -68,6 +81,21 @@ def render_overview_workspace(st, *, auto_update_snapshot, expected_close_date_s
         _focus[2].markdown(f'<div class="tqai-home-card"><h3>⚠️ 待處理異常</h3><p>目前 {_home_issue_count:,} 項資料提醒；異常先修再看訊號，詳見資料管理・品質診斷頁籤。</p></div>', unsafe_allow_html=True)
         render_intraday()
         render_wantgoo_links()
+        # v2.9.78：公佈欄分類深連結（官方來源）＋全球收盤摘要入口
+        st.markdown("### 📌 公佈欄（官方來源）")
+        st.caption("注意／處置以 TWSE・TPEx 官方公告為準（程式內燈號同源）；"
+                   "除權除息預告已整合官方 TWT48U 至個股基本面，重大訊息"
+                   "整合 t187ap04 當日快照；增資上市等公告至公開資訊"
+                   "觀測站（資料由各公司輸入）查閱。")
+        _bcols = st.columns(3)
+        for _bi, (_blabel, _burl) in enumerate(OFFICIAL_BULLETIN_LINKS):
+            _bcols[_bi % 3].markdown(f"- [{_blabel}]({_burl})")
+        st.markdown("### 🌐 全球收盤摘要")
+        st.caption("美股／歐股／亞股收盤與總經環境摘要入口（程式內總經監測，"
+                   "官方/公開行情來源）；不轉載券商晨訊與專欄等專有內容。")
+        st.button("開啟總經監測（全球收盤摘要） →", key="home_global_close",
+                  use_container_width=True,
+                  on_click=set_navigation_mode, args=("🌍 總經監測",))
         st.markdown("### 📰 自選股新聞")
         st.caption("彙總交易日誌標記過的自選股新聞篇數與情緒（規則式情緒、非大盤新聞）；完整明細在新聞監測。")
         st.button("開啟新聞監測（自選股） →", key="home_news_center", use_container_width=True,
