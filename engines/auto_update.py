@@ -26,6 +26,7 @@ try:
 except Exception:  # pragma: no cover
     TAIPEI_TZ = None
 
+LOGIC_VERSION = 91
 MARKET_CLOSE = time(13, 30)          # 台股收盤（Asia/Taipei）
 CACHE_TARGET_TICKERS = 850           # 全市場榜可用門檻
 ROUND_TICKERS = 300                  # 每輪同步上限（既有引擎預設）
@@ -34,7 +35,9 @@ MAX_AUTO_ROUNDS = 3                  # 自動輪替上限，避免開啟程式�
 
 def taipei_now(now: Optional[datetime] = None) -> datetime:
     """回傳 Asia/Taipei 當地 naive datetime（與既有引擎 _now 一致）。"""
-    if now is None:
+    if now is None or not isinstance(now, datetime):
+        # 防禦：雲端熱重載舊模組/舊呼叫端可能把 int（落後檔數）誤傳為 now，
+        # 不得因 .tzinfo 崩潰讓自動更新整段失效；視為未指定時間。
         return datetime.now(TAIPEI_TZ).replace(tzinfo=None) if TAIPEI_TZ else datetime.now()
     if now.tzinfo is not None:
         return now.astimezone(TAIPEI_TZ).replace(tzinfo=None) if TAIPEI_TZ else now.replace(tzinfo=None)
@@ -85,10 +88,14 @@ def _parse_date(value: Any) -> Optional[date]:
 STALE_RETRY_HOURS = 6  # 快取已足但來源落後（假日等）時，跨 session 最多 6 小時自動重試一次
 
 
-def auto_update_decision(cached_tickers: Any, latest_data_date: Any, lagging_count: Any = 0,
+def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
                          now: Optional[datetime] = None,
                          already_attempted: bool = False,
-                         last_attempt_at: Any = None) -> Dict[str, Any]:
+                         last_attempt_at: Any = None,
+                         lagging_count: Any = 0) -> Dict[str, Any]:
+    # v2.9.91：lagging_count 改關鍵字參數。v2.9.90 把它插在 now 之前，
+    # 雲端熱重載沿用舊模組時 app 傳的落後檔數（int）被舊簽名當 now，
+    # taipei_now 存取 int.tzinfo 崩潰、自動更新未執行、榜單停在舊日。
     """判斷開啟程式時是否自動同步、跑幾輪。
 
     回傳 dict：should_run, rounds, reasons（中文）, expected_date,

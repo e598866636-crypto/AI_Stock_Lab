@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""官方收盤表補齊當日K（v2.9.90）：只補缺日、不覆寫既有列；
+"""官方收盤表補齊當日K（v2.9.91）：只補缺日、不覆寫既有列；
 OHLC 不齊不寫（不以收盤冒充開高低）。"""
 import sqlite3
 from engines.config import DEFAULT_DB_PATH

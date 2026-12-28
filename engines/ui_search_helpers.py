@@ -3,7 +3,7 @@
 純邏輯、不依賴 Streamlit，可獨立單元測試。app.py 以原名 import 回來，
 行為與拆分前一致。
 """
-LOGIC_VERSION = 90  # v2.9.85 熱重載守衛全面盤點補齊
+LOGIC_VERSION = 91  # v2.9.85 熱重載守衛全面盤點補齊
 from engines.data_engine import DataEngine
 from engines.name_engine import NameEngine
 from engines.stock_directory_engine import StockDirectoryEngine

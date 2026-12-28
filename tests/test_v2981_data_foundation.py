@@ -5,8 +5,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_version():
-    assert 'APP_VERSION = "v2.9.90"' in (ROOT / "app.py").read_text(encoding="utf-8")
-    assert "v2.9.90" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.9.91"' in (ROOT / "app.py").read_text(encoding="utf-8")
+    assert "v2.9.91" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
 
 
 def test_unified_actor_row_both_engines():
