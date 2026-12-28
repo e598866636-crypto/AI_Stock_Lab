@@ -7,12 +7,55 @@ import pandas as pd
 import plotly.graph_objects as fgo
 from engines.logging_config import get_logger
 logger = get_logger(__name__)
-from engines.ui_search_helpers import _resolve_stock_search, _resolve_custom_scan_list
-from engines.ui_format_helpers import (format_metric_value, format_stars, trend_state_label,
-    EXPERIMENTAL_SCORE_WARNING, display_value, display_count, sanitize_display_rows,
-    source_status_label, resolve_source_display_status, latest_date_display,
-    format_percent_value, institutional_participation_display)
-from engines.ui_display_sanitize import display_text, sanitize_dataframe_for_display as _df_display
+# v2.9.71.1 熱修：Streamlit Cloud 熱重載會沿用 sys.modules 內的舊版
+# engines 模組，新版 app.py import 新函數名（如 format_percent_value）
+# 時在模組頂層直接 ImportError、整個 app 無法啟動。守衛必須在
+# from-import 之前執行：先 import 模組本體，缺任一所需名稱或
+# LOGIC_VERSION 過舊就 reload 磁碟上的新版，再取名稱。
+import importlib as _importlib
+
+
+def _ensure_fresh_module(module_name, required_names, min_logic_version=0):
+    mod = _importlib.import_module(module_name)
+    if (getattr(mod, "LOGIC_VERSION", 0) < min_logic_version
+            or any(not hasattr(mod, n) for n in required_names)):
+        mod = _importlib.reload(mod)
+    return mod
+
+
+_ui_search = _ensure_fresh_module(
+    "engines.ui_search_helpers",
+    ("_resolve_stock_search", "_resolve_custom_scan_list"))
+_resolve_stock_search = _ui_search._resolve_stock_search
+_resolve_custom_scan_list = _ui_search._resolve_custom_scan_list
+
+_ui_fmt = _ensure_fresh_module(
+    "engines.ui_format_helpers",
+    ("format_metric_value", "format_stars", "trend_state_label",
+     "EXPERIMENTAL_SCORE_WARNING", "display_value", "display_count",
+     "sanitize_display_rows", "source_status_label",
+     "resolve_source_display_status", "latest_date_display",
+     "format_percent_value", "institutional_participation_display"),
+    min_logic_version=711)
+format_metric_value = _ui_fmt.format_metric_value
+format_stars = _ui_fmt.format_stars
+trend_state_label = _ui_fmt.trend_state_label
+EXPERIMENTAL_SCORE_WARNING = _ui_fmt.EXPERIMENTAL_SCORE_WARNING
+display_value = _ui_fmt.display_value
+display_count = _ui_fmt.display_count
+sanitize_display_rows = _ui_fmt.sanitize_display_rows
+source_status_label = _ui_fmt.source_status_label
+resolve_source_display_status = _ui_fmt.resolve_source_display_status
+latest_date_display = _ui_fmt.latest_date_display
+format_percent_value = _ui_fmt.format_percent_value
+institutional_participation_display = _ui_fmt.institutional_participation_display
+
+_ui_sanitize = _ensure_fresh_module(
+    "engines.ui_display_sanitize",
+    ("display_text", "sanitize_dataframe_for_display"),
+    min_logic_version=711)
+display_text = _ui_sanitize.display_text
+_df_display = _ui_sanitize.sanitize_dataframe_for_display
 from engines.data_engine import DataEngine
 from engines.indicator_engine import IndicatorEngine
 from engines.structure_engine import StructureEngine
@@ -169,7 +212,7 @@ def _notice_disposal_caption(_nd):
                 "燈號為公告狀態描述，非買賣建議。")
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.71"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.71.1"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
