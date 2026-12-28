@@ -23,7 +23,7 @@ def test_overview_extracted():
     mod = pathlib.Path("engines/ui_overview_workspace.py")
     if not mod.exists():
         mod = pathlib.Path("../engines/ui_overview_workspace.py")
-    assert "LOGIC_VERSION = 90" in mod.read_text(encoding="utf-8")
+    assert "LOGIC_VERSION = 91" in mod.read_text(encoding="utf-8")
 
 def test_mi_index_close_parser_honors_date():
     from datetime import date

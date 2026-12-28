@@ -222,7 +222,7 @@ class AutoDataSyncEngine:
         `source_data_date` describes the data's own date. They are not interchangeable.
         """
         cls._ensure_schema(db_path)
-        now = now or cls._now()
+        now = now if isinstance(now, datetime) else cls._now()
         if now.tzinfo is not None:
             now = (now.astimezone(TAIPEI_TZ).replace(tzinfo=None)
                    if TAIPEI_TZ else now.replace(tzinfo=None))
@@ -611,7 +611,7 @@ class AutoDataSyncEngine:
             age_days = ((as_of or cls._now().date()) - date.fromisoformat(str(latest)[:10])).days
         except (TypeError, ValueError):
             return True
-        # v2.9.90: stale = latest bar before expected session (12/24 on 12/28
+        # v2.9.91: stale = latest bar before expected session (12/24 on 12/28
         # is 4 calendar days but one session behind; old >4d rule missed 502).
         try:
             from engines.auto_update import expected_latest_trading_day
@@ -805,7 +805,7 @@ class AutoDataSyncEngine:
             stats["invalid_ohlc_rows"] = int((~valid_ohlc).sum())
             candidate = candidate[valid_ohlc].copy()
 
-        market_now = now or cls._now()
+        market_now = now if isinstance(now, datetime) else cls._now()
         if market_now.tzinfo is not None:
             market_now = market_now.astimezone(TAIPEI_TZ).replace(tzinfo=None) if TAIPEI_TZ else market_now.replace(tzinfo=None)
         today_text = market_now.date().isoformat()

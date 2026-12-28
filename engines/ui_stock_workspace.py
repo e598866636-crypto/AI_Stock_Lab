@@ -8,7 +8,7 @@ ImportError。v2.9.75 另加載入效能快取：RS/相對量宇宙、基準、�
 基本面報告 cache_data 10 分鐘，鍵含 DB 簽章，同步後自動失效。
 """
 
-LOGIC_VERSION = 90
+LOGIC_VERSION = 91
 
 
 from engines.ui_stock_helpers import close_date_notice, compute_rs_universe  # noqa: F401
