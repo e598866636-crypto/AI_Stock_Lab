@@ -56,10 +56,11 @@ class BacktestEngine:
         position_size_pct: float = 1.0,
         buy_fee_pct: float = 0.1425 / 100,
         sell_fee_pct: float = 0.1425 / 100,
-        sell_tax_pct: float = 0.30 / 100,
+        sell_tax_pct: float = None,  # None=依 instrument_type：個股0.3%/股票型ETF0.1%
         execution_lag: int = 1,
         max_participation_pct: float = 10.0,
-        slippage_bps: float = 0.0,  # 建議實務評估傳 5；預設 0 維持舊口徑相容
+        slippage_bps: float = 5.0,  # v2.9.87 預設 5bps（原 0 低估成本）
+        instrument_type: str = "stock",  # stock|etf，決定預設證交稅
         assume_limit_lock_unfilled: bool = True,
         limit_pct: float = 0.10,
         limit_tolerance_pct: float = 0.5,
@@ -93,7 +94,7 @@ class BacktestEngine:
             raise ValueError("position_size_pct 必須大於 0 且不超過 1。")
         for fee_name, fee_value in (("buy_fee_pct", buy_fee_pct),
                                     ("sell_fee_pct", sell_fee_pct),
-                                    ("sell_tax_pct", sell_tax_pct)):
+                                    ("sell_tax_pct", 0.0 if sell_tax_pct is None else sell_tax_pct)):
             if not np.isfinite(fee_value) or fee_value < 0:
                 raise ValueError(f"{fee_name} 必須是大於或等於 0 的有限數值。")
         if isinstance(execution_lag, bool) or not isinstance(execution_lag, (int, np.integer)) or execution_lag < 1:
@@ -106,6 +107,10 @@ class BacktestEngine:
             raise ValueError("limit_pct 必須介於 0 與 1 之間。")
         if not np.isfinite(limit_tolerance_pct) or limit_tolerance_pct < 0:
             raise ValueError("limit_tolerance_pct 必須是大於或等於 0 的有限數值。")
+        if instrument_type not in ("stock", "etf"):
+            raise ValueError("instrument_type 必須是 'stock' 或 'etf'。")
+        if sell_tax_pct is None:
+            sell_tax_pct = 0.10 / 100 if instrument_type == "etf" else 0.30 / 100
         slippage = slippage_bps / 10000.0  # v2.9.25：買進加價、賣出減價
         if df.empty:
             raise ValueError("回測資料為空：請確認行情下載、日期範圍及上游篩選條件；未產生回測績效。")
@@ -401,7 +406,7 @@ class BacktestEngine:
                 'total_fees_paid': total_fees,
                 'cost_drag_pct_of_initial': round(total_fees / initial_capital * 100, 3) if initial_capital else None,
                 'note': '手續費/證交稅已逐筆扣除；滑價以買進加價、賣出減價反映於成交價，'
-                        '未另計入 total_fees_paid。ETF 證交稅率與個股不同，使用者須自行調整 sell_tax_pct。',
+                        '未另計入 total_fees_paid。ETF 證交稅率 0.1%、個股 0.3%（instrument_type 決定，可用 sell_tax_pct 覆寫）。',
             },
             'unfilled_trades': unfilled_trades,
             'unfilled_count': len(unfilled_trades),

@@ -1,4 +1,4 @@
-import xml.etree.ElementTree as ET
+from defusedxml import ElementTree as ET  # v2.9.87 防 XML 外部實體攻擊
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 
@@ -20,7 +20,7 @@ class NewsEngine:
        「Yahoo股市個股新聞RSS」。Yahoo奇摩股市目前沒有穩定、可用代碼
        查詢的公開RSS端點（舊端點多半已失效／改版），Google新聞RSS
        用關鍵字搜尋（股票代碼 + 公司名稱）覆蓋率與穩定性都更好，完全
-       免費、免金鑰，且用 stdlib xml.etree 解析，不需要額外安裝
+       免費、免金鑰，且用 defusedxml 解析（防 XXE），不需要額外安裝
        feedparser。缺點：搜尋式來源，非「純個股官方新聞源」，偶爾會
        混入不相關結果（例如代碼剛好是其他語境的數字），這裡沒有做
        額外的相關性過濾，使用時請自行留意。

@@ -45,7 +45,7 @@ def test_execution_lag_delays_buy_and_sell_to_requested_bar_count():
     df = bars([9, 10, 12, 13, 14, 15], scores=[80, 80, 80, 40, 40, 40])
     result_df, summary = BacktestEngine.run_backtest(
         df, initial_capital=100_000, buy_fee_pct=0, sell_fee_pct=0,
-        sell_tax_pct=0, use_atr_exit=False, execution_lag=2,
+        sell_tax_pct=0, use_atr_exit=False, execution_lag=2, slippage_bps=0,  # v2.9.87 預設5bps，本測隔離成本
     )
     # 沒有持倉的前兩根 K 棒權益維持 100,000；買進後權益直到第三根後才隨價格上升。
     assert result_df["equity"].iloc[1] == pytest.approx(100_000)
@@ -59,7 +59,7 @@ def test_net_trade_statistics_include_entry_and_exit_costs():
     df = bars([9, 10, 11, 12], scores=[80, 80, 40, 40])
     _, summary = BacktestEngine.run_backtest(
         df, initial_capital=1_000, buy_fee_pct=0.01, sell_fee_pct=0.01,
-        sell_tax_pct=0.01, use_atr_exit=False,
+        sell_tax_pct=0.01, use_atr_exit=False, slippage_bps=0,
     )
     # 買進10元，賣出12元；費用及稅合計後，淨報酬應低於20%的價格毛報酬。
     assert summary["gross_expectancy_pct"] == 20.0

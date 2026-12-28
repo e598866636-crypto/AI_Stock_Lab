@@ -8,7 +8,7 @@
 每日筆記、系統快照。st 與依賴由呼叫端注入。
 """
 
-LOGIC_VERSION = 86  # v2.9.86 TQAI 儀表板專屬工作區
+LOGIC_VERSION = 87  # v2.9.86 TQAI 儀表板專屬工作區
 
 
 def _fetch_overview(st):
@@ -78,7 +78,7 @@ def render_dashboard_workspace(st, *, app_version, auto_update_snapshot,
     st.markdown("### 📈 指數趨勢（加權指數，本機快取）")
     try:
         import sqlite3
-        conn = sqlite3.connect("data/tqai.db")
+        conn = sqlite3.connect(__import__("engines.config",fromlist=["DEFAULT_DB_PATH"]).DEFAULT_DB_PATH)
         try:
             rows = conn.execute(
                 "SELECT date, close FROM stock_prices WHERE ticker='^TWII' "

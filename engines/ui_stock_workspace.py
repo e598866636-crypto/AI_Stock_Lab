@@ -8,7 +8,7 @@ ImportError。v2.9.75 另加載入效能快取：RS/相對量宇宙、基準、�
 基本面報告 cache_data 10 分鐘，鍵含 DB 簽章，同步後自動失效。
 """
 
-LOGIC_VERSION = 86
+LOGIC_VERSION = 87
 
 
 def close_date_notice(close_date, expected_date, is_intraday_estimate=False):
@@ -237,7 +237,7 @@ def render_stock_workspace(st, *, analysis_ticker, use_cache,
             backtest_input_df = df
 
         if len(backtest_input_df) >= 30:
-            _, report = BacktestEngine.run_backtest(backtest_input_df)
+            _, report = BacktestEngine.run_backtest(backtest_input_df, instrument_type='etf' if str(ticker).startswith('00') else 'stock')
         else:
             report = {
                 'total_return': 0.0, 'win_rate': 0.0, 'max_drawdown': 0.0,
