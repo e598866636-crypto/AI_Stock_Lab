@@ -280,17 +280,10 @@ def compute_streaks(df: pd.DataFrame, actor: str = "total") -> pd.DataFrame:
         # v2.9.69：共用核心（與 chip_flow 僅上市口徑同一定義；
         # 本頁上市＋上櫃，範圍差異見 streak_core 分工說明）
         # v2.9.70：對外天數正數＋direction，賣超不再顯示負天數。
-        from engines.streak_core import directional_streak
-        streak, direction, cum = directional_streak(nets)
-        signed = streak if direction == "買超" else -streak
-        cum5 = nets[-5:]
-        out.append({"code": code, "name": g["name"].iloc[-1] if "name" in g else "",
-                    "streak": streak, "direction": direction,
-                    "signed_streak": signed,
-                    "cum_lots": round(cum / 1000, 1),
-                    "today_lots": round(nets[-1] / 1000, 1) if nets else 0.0,
-                    "cum5_lots": round(sum(cum5) / 1000, 1),
-                    "cum5_days": len(cum5)})
+        from engines.streak_core import actor_streak_row
+        out.append({"code": code,
+                    "name": g["name"].iloc[-1] if "name" in g else "",
+                    **actor_streak_row(nets)})
     return pd.DataFrame(out)
 
 

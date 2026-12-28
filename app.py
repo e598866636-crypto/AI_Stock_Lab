@@ -258,7 +258,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.80"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.81"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -521,7 +521,7 @@ p, li, .stCaption, [data-testid="stCaptionContainer"] { color:#c7d8e8; }
 </style>
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.80</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.81</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -935,7 +935,7 @@ if mode == "🎯 Anna 策略候選":
         _render_wantgoo_links=_render_wantgoo_links)
 
 # 📰 盤後籌碼報告（v2.9.58）：官方資料卡片 + 歷史累積
-# 📰🔁 籌碼中心盤後報告／法人連續買賣超（v2.9.80 app.py 拆分第十步：
+# 📰🔁 籌碼中心盤後報告／法人連續買賣超（v2.9.81 app.py 拆分第十步：
 # 渲染抽至 engines/ui_chip_workspace.py，熱重載守衛比照其他工作區）
 if mode in ("📰 盤後籌碼報告", "🔁 法人連續買賣超"):
     _chip_mod = _ensure_fresh_module(
@@ -979,7 +979,7 @@ if mode == "📈 長期複利研究（實驗）":
 _data_mgmt_tab = None
 if mode == "🗂️ 資料管理":
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA MANAGEMENT · v2.9.80</div><h1>資料管理</h1>
+      <div class="tqai-eyebrow">DATA MANAGEMENT · v2.9.81</div><h1>資料管理</h1>
       <p>資料管理單一入口兩頁籤（同步／品質診斷）：先看總覽，再切換頁籤執行同步、診斷與修復。全部原功能保留可達。</p>
       <div class="tqai-hero-steps"><span>1 看總覽</span><span>2 同步官方來源</span><span>3 診斷品質</span><span>4 修復驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -1023,6 +1023,27 @@ if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🧰 資料品質中心
                             help="stock_directory 列數（COUNT *）；資料管理・同步頁籤「名錄代碼」為 DISTINCT code，定義不同。")
     overview_cols[4].metric("事件 ETF 未驗證", display_count(event_detail.get("etf_unknown_rows"), missing="未知"))
 
+    with st.expander("🧱 資料地基儀表（集保累積／調整價對帳／OOS 累積）"):
+        try:
+            from engines.data_foundation import (YAHOO_ADJUSTED_LABEL,
+                oos_accumulation, shareholding_accumulation)
+            _sh_dates = [d for d in (holder_detail.get("first_date"),
+                                     holder_detail.get("latest_date")) if d]
+            _sh = shareholding_accumulation(
+                _sh_dates, count=holder_detail.get("snapshot_dates"))
+            _oos = oos_accumulation(oos_trading_days=int(
+                current_report.get("oos_trading_days", 0) or 0))
+            _fc = st.columns(3)
+            _fc[0].metric("集保快照累積", f"{_sh['snapshots']} 期", _sh["status"])
+            _fc[1].metric("OOS 累積交易日", f"{_oos['oos_trading_days']} 日",
+                          f"距下一季 {_oos['days_to_next_quarter']} 日")
+            _fc[2].metric("OOS 進度", f"{_oos['progress_pct']}%", _oos["status"])
+            st.caption(_sh["message"])
+            st.caption(YAHOO_ADJUSTED_LABEL)
+            st.caption(f"趨勢強度指數 OOS：cutoff {_oos['cutoff']}，{_oos['status']}；"
+                       f"檢查入口 {_oos['entry']}。未滿一季不判讀、不調權重。")
+        except Exception as _e:
+            st.caption(f"資料地基儀表暫無法產生：{_e}")
     st.markdown("<div class='tqai-step-note'><b>安全順序：</b>先查看診斷明細，再同步來源，然後只修復已定位的問題。隔離無效列會改變有效行情表，執行前請先備份 <code>data/tqai.db</code>。</div>", unsafe_allow_html=True)
 
     last_result = st.session_state.get("data_maintenance_last_result")
@@ -1573,7 +1594,7 @@ if mode == "🔍 個股分析" and analysis_ticker:
 
 if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
     st.markdown("""<section class='tqai-page-hero'>
-      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.80</div>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.81</div>
       <h1>資料管理・同步</h1>
       <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
       <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>

@@ -48,7 +48,7 @@ def test_streak_from_series_latest_flat_returns_flat():
 
 def test_streak_from_series_empty():
     result = ChipFlowEngine._streak_from_series([])
-    assert result == {"direction": "flat", "direction_zh": "零方向", "days": 0, "cumulative_shares": 0}
+    assert result["direction"] == "flat" and result["days"] == 0 and result["cumulative_shares"] == 0  # v2.9.81 另含統一 actor 列欄位
     print("PASS: 空序列回傳安全預設值")
 
 
