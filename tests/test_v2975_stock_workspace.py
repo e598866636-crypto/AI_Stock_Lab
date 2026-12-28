@@ -11,9 +11,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 def test_stock_workspace_extracted_with_guard():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
     mod = (ROOT / "engines/ui_stock_workspace.py").read_text(encoding="utf-8")
-    assert LOGIC_VERSION == 85
+    assert LOGIC_VERSION == 86
     assert "engines.ui_stock_workspace" in app
-    assert "min_logic_version=85" in app
+    assert "min_logic_version=86" in app
     assert "def render_stock_workspace" in mod
     # 大區塊已不在 app.py（特徵流水線標記只在模組）
     assert "啟動底層特徵引擎" not in app

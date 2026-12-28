@@ -1,4 +1,4 @@
-"""Streamlit 煙霧測試：11 工作區＋籌碼中心三頁籤＋資料管理兩頁籤。
+"""Streamlit 煙霧測試：12 工作區＋籌碼中心三頁籤＋資料管理兩頁籤。
 
 v2.9.72：籌碼三入口合併為「📊 籌碼中心」；事件/複利標示實驗。
 """
@@ -12,7 +12,7 @@ os.environ.setdefault("TQAI_DISABLE_OFFICIAL_FUNDAMENTALS", "1")  # 煙霧測試
 pytest.importorskip("streamlit")
 from streamlit.testing.v1 import AppTest
 
-MODES = ["🏠 市場總覽", "🎯 Anna 策略候選", "🔍 個股分析", "📡 條件篩選（自訂清單）", "🏆 市場排行",
+MODES = ["🏠 市場總覽", "📋 TQAI 儀表板", "🎯 Anna 策略候選", "🔍 個股分析", "📡 條件篩選（自訂清單）", "🏆 市場排行",
          "🌍 總經監測", "📰 新聞監測（自選股）", "🔬 事件研究（實驗）",
          "📈 長期複利研究（實驗）"]
 CHIP_TABS = ["📊 籌碼分析", "📰 盤後籌碼報告", "🔁 法人連續買賣超"]
