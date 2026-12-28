@@ -1,0 +1,129 @@
+"""engines/ui_strategy_workspace.py — Anna 策略候選渲染（v2.9.74 app.py 拆分第六步）。
+
+自 app.py 抽離，行為不變：四週期候選、過濾排除清單、風險控制規則；
+v2.9.74 另加候選驗證紀錄（固定錨點、事後檢查表、勝率未驗證標示，
+見 engines/pick_validation.py）。st 與依賴由呼叫端注入；app.py 以
+_ensure_fresh_module／LOGIC_VERSION 守衛載入，防雲端熱重載舊模組
+ImportError。
+"""
+
+LOGIC_VERSION = 74
+
+
+def render_strategy_workspace(st, *, _auto_update_snapshot, _intraday_cached,
+                              _df_display, display_text, _set_navigation_mode,
+                              _render_wantgoo_links):
+    from engines.operation_desk import HORIZONS, RISK_RULES, attach_intraday_prices, select_picks
+    st.markdown("### 🎯 Anna 策略候選")
+    st.caption("策略候選清單（Anna 依公開資料與量化條件篩選）")
+    st.caption("Anna 從台股挑選短線／隔日沖／波段／長線候選，附理由、參考進場區間、參考停損、目標與失效條件。"
+               "狀態描述、非買賣建議、無獲利保證；情境機率為判斷式估計、未經校準；最終交易由你本人執行，不自動下單。")
+    try:
+        import importlib as _il2
+        import engines.trend_signals as _ts2
+        _il2.reload(_ts2)
+        @st.cache_data(ttl=600, show_spinner=False)
+        def _desk_scan():
+            return _ts2.scan_cached_strength()
+        _scan = _desk_scan()
+    except Exception as _e:
+        _scan = None
+        st.warning(f"篩選暫無法產生：{_e}")
+    if _scan is None or _scan.empty:
+        _desk_stats, _desk_latest, _ = _auto_update_snapshot()
+        _desk_cached = int(_desk_stats.get("cached_tickers") or 0)
+        st.warning(f"目前快取 {_desk_cached} 檔（全市場門檻 850 檔）、資料日期 "
+                   f"{_desk_latest or '未知'}，可篩選檔數不足（需 ≥80 根日 K）。"
+                   "程式開啟時會自動輪替補齊至 850 檔或 3 輪上限；"
+                   "若尚未達標，按下方按鈕立即續跑同步。")
+        _dc1, _dc2 = st.columns(2)
+        if _dc1.button("🔄 立即補齊同步", key="desk_sync_now", type="primary"):
+            st.session_state["auto_update_attempted"] = False
+            st.rerun()
+        _dc2.button("前往資料管理・同步頁籤 →", key="desk_goto_sync",
+                    on_click=_set_navigation_mode, args=("🤖 資料同步",))
+    else:
+        st.caption(f"篩選範圍：本機快取 {len(_scan)} 檔（已排除 ETF）；快取越多選股越完整，"
+                   "非全市場即時排名。短線/隔日沖另用 TWSE MIS 盤中資料。")
+        _rows = _scan.to_dict("records")
+        # 盤中：只查強勢候選前 30 檔，節流官方端點
+        _cand = [r for r in _rows if (r.get("trend_score") or 0) >= 45][:30]
+        _d = _intraday_cached(",".join(str(r["代號"]) for r in _cand)) if _cand else {}
+        _intra = {q["code"]: q for q in _d.get("stocks", [])}
+        _picks, _excluded = select_picks(_rows, _intra, return_excluded=True)
+        # 補抓所有入選股的 MIS 盤中價（波段/長線入選者可能不在前 30 候選內）
+        _missing = sorted({pk["code"] for _l in _picks.values() for pk in _l} - set(_intra))
+        if _missing:
+            _d2 = _intraday_cached(",".join(str(c) for c in _missing))
+            _intra.update({q["code"]: q for q in _d2.get("stocks", [])})
+            if _d2.get("as_of"):
+                _d = _d2
+            _picks = attach_intraday_prices(_picks, _intra)
+        st.caption(f"盤中資料時間：{display_text(_d.get('as_of'), missing='未知')}｜來源：{display_text(_d.get('source'), missing='未知')}｜"
+                   "價格欄為 MIS 盤中價；抓不到者標明快取收盤日期（非即時）。")
+        for _hz in HORIZONS:
+            st.markdown(f"#### {_hz}候選")
+            if _hz in ("短線", "隔日沖"):
+                st.warning("高風險週期：TQAI 證據弱，追價與隔日跳空虧損常見，部位請嚴格控制。")
+            if not _picks[_hz]:
+                st.info(f"目前無符合{_hz}判準的候選（不硬湊名單）。")
+                continue
+            st.dataframe(_df_display([{"代號": pk["code"], "名稱": pk["name"],
+                           "盤中價/價格": pk["price"], "漲跌%": pk.get("change_pct"),
+                           "價格來源": pk.get("price_source"),
+                           "快取收盤": pk.get("cached_close"),
+                           "快取日期": pk.get("cached_date"),
+                           "趨勢強度指數": round(pk["trend_score"], 1) if pk["trend_score"] is not None else None,
+                           "理由": pk["rationale"], "參考進場區間": pk["entry_zone"],
+                           "參考停損": pk["stop"], "參考目標": pk["target"],
+                           "失效條件": pk["invalidation"], "情境機率（未校準）": pk["probability"]}
+                          for pk in _picks[_hz]]), width="stretch", hide_index=True)
+        st.caption("排序鍵：波段依趨勢強度指數由高至低、長線依 60 日漲幅（mom60）由高至低、"
+                   "短線/隔日沖依盤中漲幅。")
+        st.caption("過濾規則：流動性（近20日均成交金額≥5,000萬且均量≥300張）、"
+                   "短線/隔日沖量能與近漲停不追、波段乖離季線≤25%、長線不破季線；"
+                   "機率為公式估計未校準。")
+        if _excluded:
+            # v2.9.63：同一檔可能在多週期被排除，計數以不重複檔數為準
+            _excl_unique = len({e.get("code") for e in _excluded})
+            with st.expander(f"被過濾排除的候選（{_excl_unique} 檔、{len(_excluded)} 筆週期紀錄，含原因）"):
+                st.dataframe(_df_display(_excluded), width="stretch", hide_index=True)
+        st.markdown("#### 風險控制規則")
+        for _r in RISK_RULES:
+            st.markdown(f"- {_r}")
+
+        # v2.9.74 驗證紀錄自動化：固定錨點不改寫，事後檢查與勝率未驗證標示
+        st.markdown("#### 候選驗證紀錄（固定錨點）")
+        from engines.pick_validation import (anchor_to_markdown, evaluate_anchor,
+                                             make_anchor_record, summarize_outcomes)
+        if st.button("📌 固定本次候選為驗證錨點", key="desk_anchor_fix"):
+            st.session_state["desk_anchor"] = make_anchor_record(
+                _picks, as_of=_d.get("as_of"), source=_d.get("source"),
+                cache_size=len(_scan), data_date=_d.get("as_of"))
+        _anchor = st.session_state.get("desk_anchor")
+        if _anchor:
+            st.caption(f"錨點 {_anchor['anchor_id']}｜時間 {_anchor['as_of']}｜"
+                       f"快取 {_anchor['cache_size']} 檔｜{_anchor['label']}")
+            _bars = {}
+            for _r in _anchor["records"]:
+                _q = _intra.get(_r["code"]) or {}
+                if _q.get("price") is not None:
+                    _bars[_r["code"]] = [{"date": _d.get("as_of"),
+                                          "high": _q.get("high") or _q["price"],
+                                          "low": _q.get("low") or _q["price"],
+                                          "close": _q["price"]}]
+            _rows_eval = evaluate_anchor(_anchor, _bars)
+            _sum = summarize_outcomes(_rows_eval)
+            st.dataframe(_df_display(_rows_eval), width="stretch", hide_index=True)
+            st.caption(f"即時對照（非事後結案）：目標 {_sum['overall']['target']}／"
+                       f"停損 {_sum['overall']['stop']}／未結案 {_sum['overall']['open']}／"
+                       f"無資料 {_sum['overall']['no_data']}；勝率 "
+                       f"{_sum['overall']['win_rate_pct']}%。{_sum['label']}")
+            st.download_button("⬇️ 下載驗證紀錄 Markdown",
+                               anchor_to_markdown(_anchor, _rows_eval),
+                               file_name=f"anna-picks-anchor-{_anchor['anchor_id']}.md",
+                               key="desk_anchor_download")
+        else:
+            st.caption("尚未固定錨點；固定後錨點價與參考停損/目標不隨盤中價格改寫，"
+                       "供事後檢查。勝率未驗證、樣本不足前僅供紀錄對照。")
+        _render_wantgoo_links(keys={"ranking", "major_rank", "foreign_rank", "industry"})
