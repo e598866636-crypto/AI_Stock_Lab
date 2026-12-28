@@ -14,6 +14,10 @@ DataFrame 的 object 欄位混入 None/NaN/"nan" 字串時表格直接顯示。
 技術 JSON 稽核區（st.json）刻意保留 null，呼叫端須加註
 「null＝缺項/未知」標示，不在此清理。
 """
+
+# v2.9.71.1：供 app.py 熱重載守衛判斷模組新舊（711 = v2.9.71.1）。
+LOGIC_VERSION = 711
+
 import pandas as pd
 
 from engines.ui_format_helpers import display_value, is_missing_display
