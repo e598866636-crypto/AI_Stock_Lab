@@ -23,13 +23,22 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from datetime import date, timedelta
 
 import requests
 
 logger = logging.getLogger(__name__)
-LOGIC_VERSION = 70  # v2.9.70 去重口徑/caption，防熱重載舊模組
+LOGIC_VERSION = 79  # v2.9.79 TPEx 重試/Referer/缺項原因，防熱重載舊模組
 HEADERS = {"User-Agent": "Mozilla/5.0"}
+# v2.9.79：TPEx 端點雲端曾 HTTPError/ReadTimeout。帶 Referer（比照
+# chip_report/streak_stats 的 TPEx 慣例）、連線/讀取分開逾時、失敗
+# 固定間隔重試一次；兩次皆失敗才標缺項並明示端點與錯誤類型。
+TPEX_HEADERS = {**HEADERS, "Referer": "https://www.tpex.org.tw/"}
+TWSE_HEADERS = {**HEADERS, "Referer": "https://www.twse.com.tw/"}
+REQUEST_TIMEOUT = (5, 20)  # (connect, read) 秒
+RETRY_DELAY_SEC = 1.0
+MAX_ATTEMPTS = 2  # 首次 + 重試一次
 TWSE_NOTICE_URL = "https://www.twse.com.tw/rwd/zh/announcement/notice"
 TWSE_DISPOSAL_URL = "https://www.twse.com.tw/rwd/zh/announcement/punish"
 TPEX_ATTENTION_URL = "https://www.tpex.org.tw/www/zh-tw/bulletin/attention"
@@ -197,7 +206,34 @@ def _unique_codes(rows: list[dict]) -> set:
     return {_norm_code(r["code"]) for r in rows if _norm_code(r["code"])}
 
 
-def fetch_notice_disposal(today: date | None = None, session=None) -> dict:
+def _headers_for(url: str) -> dict:
+    return TPEX_HEADERS if "tpex.org.tw" in url else TWSE_HEADERS
+
+
+def _get_with_retry(sess, url, params, *, sleep=time.sleep):
+    """GET 失敗（逾時/HTTP 錯誤/連線錯誤）固定間隔重試一次。
+
+    回傳 resp；兩次皆失敗拋出最後一次例外，由呼叫端標缺項原因。
+    解析錯誤（欄位不符等）不在此重試——那是資料口徑問題，重抓無益。
+    """
+    last_exc = None
+    for attempt in range(MAX_ATTEMPTS):
+        try:
+            resp = sess.get(url, params=params, headers=_headers_for(url),
+                            timeout=REQUEST_TIMEOUT)
+            resp.raise_for_status()
+            return resp
+        except Exception as exc:  # noqa: BLE001 - 重試後由呼叫端標缺項
+            last_exc = exc
+            if attempt + 1 < MAX_ATTEMPTS:
+                logger.warning("notice/disposal fetch retry %s: %s",
+                               url, type(exc).__name__)
+                sleep(RETRY_DELAY_SEC)
+    raise last_exc
+
+
+def fetch_notice_disposal(today: date | None = None, session=None,
+                          sleep=time.sleep) -> dict:
     """抓四個官方端點；失敗來源列 missing，其餘照常回傳（不編造）。
 
     計數口徑：attention_count／disposal_count／flagged_count 為
@@ -219,15 +255,16 @@ def fetch_notice_disposal(today: date | None = None, session=None) -> dict:
     attention, disposal, missing, counts, unique_counts = [], [], [], {}, {}
     for label, url, params, parser in jobs:
         try:
-            resp = sess.get(url, params=params, headers=HEADERS, timeout=20)
-            resp.raise_for_status()
+            resp = _get_with_retry(sess, url, params, sleep=sleep)
             rows = _dedup_rows(parser(resp.json()))
             counts[label] = len(rows)  # 原始公告筆數（相容舊鍵）
             unique_counts[label] = len(_unique_codes(rows))  # 去重檔數
             (attention if "注意" in label else disposal).extend(rows)
         except Exception as exc:
             logger.exception("notice/disposal fetch failed: %s", label)
-            missing.append(f"{label}（{type(exc).__name__}）")
+            # 缺項原因明示端點與錯誤類型（重試一次後仍失敗），不編造
+            missing.append(f"{label}（端點 {url}；{type(exc).__name__}；"
+                           f"已重試 {MAX_ATTEMPTS - 1} 次仍失敗）")
             counts[label] = None
             unique_counts[label] = None
     attention, disposal = _dedup_rows(attention), _dedup_rows(disposal)

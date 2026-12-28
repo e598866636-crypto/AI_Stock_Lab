@@ -8,7 +8,7 @@ ImportError。v2.9.75 另加載入效能快取：RS/相對量宇宙、基準、�
 基本面報告 cache_data 10 分鐘，鍵含 DB 簽章，同步後自動失效。
 """
 
-LOGIC_VERSION = 78
+LOGIC_VERSION = 79
 
 
 def close_date_notice(close_date, expected_date, is_intraday_estimate=False):
@@ -777,9 +777,11 @@ def render_stock_workspace(st, *, analysis_ticker, use_cache,
                            f"{_ex.get('kind') or ''}"
                            + (f"，現金股利 {_ex['cash_dividend']:.2f} 元"
                               if _ex.get("cash_dividend") is not None else ""))
-            st.caption("🔗 公開資訊觀測站（月營收/財報/重大訊息/法說/股東會/XBRL，"
-                       "資料由各公司輸入）：https://mopsov.twse.com.tw/mops/web/index"
-                       "（本程式僅用官方 OpenAPI 快照：t187ap04 重大訊息當日、"
+            # v2.9.79：Markdown 連結必須閉合；裸網址緊貼全形括號會被
+            # autolink 併入後續中文說明，href 變成含 %EF%BC%88 的壞連結。
+            st.caption("🔗 [公開資訊觀測站](https://mopsov.twse.com.tw/mops/web/index)"
+                       "（月營收/財報/重大訊息/法說/股東會/XBRL，資料由各公司輸入；"
+                       "本程式僅用官方 OpenAPI 快照：t187ap04 重大訊息當日、"
                        "t187ap05 月營收、t187ap06 財報、TWT48U 除權息預告；"
                        "歷史重大訊息/法說/股東會無 OpenAPI 快照，請至 MOPS 查閱，不爬取網站。）")
 
