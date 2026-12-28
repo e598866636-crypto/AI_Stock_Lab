@@ -5,7 +5,7 @@ WantGoo 連結與功能導覽。st 與依賴由呼叫端注入。
 """
 from engines.ui_format_helpers import display_count, display_value, latest_date_display
 
-LOGIC_VERSION = 82  # v2.9.82 儀表板吸收：總覽卡＋自選筆記
+LOGIC_VERSION = 83  # v2.9.83 部分缺項呈現（僅上市先呈現）
 
 # v2.9.78 公佈欄概念（參考 MoneyDJ 台股頁分類：注意股/警示股/增資
 # 上市/除權除息、全球股市收盤報導；僅吸收分類概念與原創版面，
@@ -51,15 +51,16 @@ def _render_dashboard_cards(st, df_display):
     for reason in ov.get("missing_reasons") or []:
         st.warning(f"缺項（不編造）：{reason}")
     breadth = ov.get("breadth") or {}
-    combined = ov.get("breadth_combined")
+    combined = ov.get("breadth_display") or ov.get("breadth_combined")
+    scope = ov.get("display_scope") or ("上市+上櫃" if ov.get("breadth_combined") else "缺項")
     cols = st.columns(4)
     if combined:
-        cols[0].metric("漲跌家數（上市+上櫃）",
+        cols[0].metric(f"漲跌家數（{scope}）",
                        f"漲 {combined['up']} / 跌 {combined['down']}",
-                       f"平 {combined['flat']}・缺 {combined['missing']}・共 {combined['total']} 檔")
-        cols[1].metric("近漲停/近跌停（±9.5%）",
+                       f"平 {combined['flat']}・缺 {combined['missing']}・共 {combined['total']} 檔・{ov.get('display_date') or ''}")
+        cols[1].metric(f"近漲停/近跌停（±9.5%，{scope}）",
                        f"{combined['near_limit_up']} / {combined['near_limit_down']}")
-        cols[2].metric("普通股成交金額合計",
+        cols[2].metric(f"普通股成交金額合計（{scope}）",
                        f"{ov['turnover_total_yi']:,.2f} 億" if ov.get("turnover_total_yi") is not None else "缺項")
     else:
         cols[0].metric("漲跌家數（合併）", "缺項")
@@ -67,7 +68,8 @@ def _render_dashboard_cards(st, df_display):
         cols[2].metric("普通股成交金額合計", "缺項")
     inst = ov.get("institutional") or {}
     cols[3].metric("法人明細日期", inst.get("date") or "缺項",
-                   f"普通股 {inst.get('universe') or 0} 檔（排 ETF）")
+                   ("最近可得日（非當日）・" if inst.get("is_fallback") else "")
+                   + f"普通股 {inst.get('universe') or 0} 檔（排 ETF）")
     if breadth:
         st.dataframe(df_display([
             {"市場": m, "資料日期": (ov.get("dates") or {}).get(m, "缺項"),
@@ -76,13 +78,13 @@ def _render_dashboard_cards(st, df_display):
             for m, b in breadth.items()]), width="stretch", hide_index=True)
     left, right = st.columns(2)
     with left:
-        st.markdown("#### 成交金額排行 Top10（普通股，排 ETF）")
+        st.markdown(f"#### 成交金額排行 Top10（普通股，排 ETF，{scope}）")
         if ov.get("turnover_top"):
             st.dataframe(df_display(ov["turnover_top"]), width="stretch", hide_index=True)
         else:
             st.info("成交金額排行缺項（官方收盤表未取得或上市/上櫃日期不一致），不估計。")
     with right:
-        st.markdown("#### 類股漲跌排行（官方產業分類）")
+        st.markdown(f"#### 類股漲跌排行（官方產業分類，{scope}）")
         sectors = ov.get("sectors") or []
         if sectors:
             st.dataframe(df_display(sectors[:5] + sectors[-5:] if len(sectors) > 10 else sectors),

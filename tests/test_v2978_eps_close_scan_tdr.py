@@ -17,8 +17,8 @@ OFFICIAL_2330 = {
 
 
 def test_version_synced():
-    assert 'APP_VERSION = "v2.9.82"' in APP
-    assert "v2.9.82" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.9.83"' in APP
+    assert "v2.9.83" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
     assert (ROOT / "CHANGELOG_v2.9.78.md").exists()
 
 
@@ -157,7 +157,7 @@ def test_mops_material_and_exdividend_parsers():
 
 def test_official_bulletin_links_concept_only():
     from engines.ui_overview_workspace import LOGIC_VERSION, OFFICIAL_BULLETIN_LINKS
-    assert LOGIC_VERSION == 82
+    assert LOGIC_VERSION == 83
     labels = [x[0] for x in OFFICIAL_BULLETIN_LINKS]
     for kw in ("注意股", "處置股", "除權除息", "重大訊息"):
         assert any(kw in x for x in labels)
