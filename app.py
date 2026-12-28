@@ -124,7 +124,7 @@ def _render_wantgoo_links(keys=None, ticker=None):
         st.caption(f"玩股網連結暫無法產生：{_e}")
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.63"  # v2.9.63：全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.64"  # v2.9.64：全站版本單一來源，子模組不再各自標舊版號
 st.set_page_config(layout="wide", page_title=f"TQAI Pro Enterprise {APP_VERSION}", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
@@ -335,7 +335,7 @@ section[data-testid="stSidebar"] .stRadio label{border-radius:10px;padding:6px 1
 
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.63</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.64</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -478,6 +478,14 @@ with st.sidebar:
     st.markdown("---")
     
     if mode == "🔍 個股深度分析":
+        _recent = st.session_state.get("recent_stocks") or []
+        if _recent:
+            st.caption("🕘 最近查詢（快速切換）")
+            _rcols = st.columns(min(len(_recent), 4))
+            for _i, _r in enumerate(_recent[:4]):
+                if _rcols[_i].button(f"{_r['code']} {_r.get('name','')}".strip(),
+                                     key=f"recent_{_r['code']}"):
+                    st.session_state["stock_search_input"] = _r["code"]
         _quick = st.columns(4)
         for _i, (_code, _nm) in enumerate([("2330", "台積電"), ("2317", "鴻海"),
                                            ("2454", "聯發科"), ("0050", "台灣50")]):
@@ -511,6 +519,11 @@ with st.sidebar:
             resolved_name = NameEngine.get_name(ticker)
             st.caption(f"🔎 已將「{search_input.strip()}」解析為 [{ticker}] {resolved_name}")
 
+        if ticker:
+            from engines.ui_presets import push_recent as _push_recent
+            st.session_state["recent_stocks"] = _push_recent(
+                st.session_state.get("recent_stocks"), ticker,
+                NameEngine.get_name(ticker) or "")
         run_btn = st.button(
             "🚀 啟動 AI 多智能體分析", width="stretch", type="primary",
             disabled=(not ticker),
@@ -1017,7 +1030,7 @@ if mode == "🚀 百倍股研究室":
 if mode == "🧰 資料修復中心":
     current_report = _data_health or {"status": "unknown", "issues": []}
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.63</div><h1>資料診斷與修復中心</h1>
+      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.64</div><h1>資料診斷與修復中心</h1>
       <p>依照「診斷 → 同步 → 修復 → 驗收」完成資料維護。所有修復都保留來源證據；不確定的價格、ETF 身分與持股變化不會被猜測補值。</p>
       <div class="tqai-hero-steps"><span>1 診斷問題</span><span>2 同步官方來源</span><span>3 修復或隔離</span><span>4 重新驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -1634,15 +1647,43 @@ if mode == "🏆 全市場排行榜":
         if _scan.empty:
             st.info("本機快取資料不足，先到自動資料更新同步行情。")
         else:
-            _strong = _scan[(_scan["狀態"] == "強勢") & (_scan["60日漲幅%"] > 0)]
-            _weak = _scan[(_scan["狀態"] == "弱勢") & (_scan["60日漲幅%"] < 0)].sort_values("trend_score")
+            from engines.ui_presets import (FOCUS_STRATEGIES as _FOCUS,
+                                             save_strategy as _save_strat,
+                                             sort_filter_ranking as _sort_rank)
+            with st.expander("⭐ 焦點策略清單（有資料來源者）"):
+                for _f in _FOCUS:
+                    st.markdown(f"- **{_f['name']}**（{_f['where']}）：{_f['desc']}")
+                st.caption("分點/神秘券商/高手勝率屬付費專有資料，TQAI 無來源、不編造。")
+            _rc = st.columns(3)
+            _sort_by = _rc[0].selectbox("排序欄位", ["trend_score", "60日漲幅%", "收盤"],
+                                        key="rank_sort_by")
+            _min_score = _rc[1].slider("多方 trend_score 門檻≥", 0, 100, 70,
+                                       key="rank_min_score")
+            _show_n = _rc[2].slider("顯示檔數", 5, 50, 20, key="rank_show_n")
+            _sc = st.columns(2)
+            _strat_name = _sc[0].text_input("策略名稱（儲存目前排序/門檻）",
+                                            key="rank_strat_name")
+            if _sc[1].button("💾 儲存策略", key="rank_strat_save") and _strat_name.strip():
+                st.session_state["rank_strategies"] = _save_strat(
+                    st.session_state.get("rank_strategies"), _strat_name,
+                    {"sort_by": _sort_by, "min_score": _min_score, "show_n": _show_n})
+                st.success(f"已儲存策略「{_strat_name.strip()}」（本次工作階段）")
+            _saved = st.session_state.get("rank_strategies") or {}
+            if _saved:
+                st.caption("已存策略：" + "、".join(
+                    f"{k}（{v['sort_by']}≥{v['min_score']}，前{v['show_n']}）"
+                    for k, v in _saved.items()))
+            _strong_all = _scan[(_scan["狀態"] == "強勢") & (_scan["60日漲幅%"] > 0)]
+            _weak_all = _scan[(_scan["狀態"] == "弱勢") & (_scan["60日漲幅%"] < 0)]
+            _strong = _sort_rank(_strong_all, _sort_by, False, _min_score, _show_n)
+            _weak = _sort_rank(_weak_all, _sort_by, True, None, _show_n)
             _c1, _c2 = st.columns(2)
             with _c1:
-                st.markdown(f"**多方交集（{len(_strong)} 檔）**")
-                st.dataframe(_strong.head(20), width="stretch", hide_index=True)
+                st.markdown(f"**多方交集（符合 {len(_strong_all)} 檔，顯示 {len(_strong)}）**")
+                st.dataframe(_strong, width="stretch", hide_index=True)
             with _c2:
-                st.markdown(f"**空方交集（{len(_weak)} 檔）**")
-                st.dataframe(_weak.head(20), width="stretch", hide_index=True)
+                st.markdown(f"**空方交集（符合 {len(_weak_all)} 檔，顯示 {len(_weak)}）**")
+                st.dataframe(_weak, width="stretch", hide_index=True)
     except Exception as _e:
         st.caption(f"趨勢交集榜暫無法產生：{_e}")
     with st.expander("🗺️ 產業地圖（快取成分股趨勢強弱）"):
@@ -2510,6 +2551,9 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
         r3.metric("📈 trend_score 趨勢狀態", f"{_trend_latest:.1f} / 100" if pd.notna(_trend_latest) else "資料不足",
                   help="中期趨勢狀態描述（季線位置、60日動能、季線乖離）；權重先驗、樣本外驗證中，非買賣訊號。")
         r4.metric("🛡️ 決策信心 (Confidence)", f"{latest['confidence']}")
+        from engines.ui_presets import health_light as _health
+        _hl, _hl_desc = _health(_trend_latest)
+        st.caption(f"持股健檢：{_hl}（{_hl_desc}；狀態描述非買賣建議）")
         st.caption(f"趨勢狀態：{trend_state_label(_trend_latest)}。預設只突出 trend_score＋證據＋13 條件；ai_score 等五套 100 分評分已收進下方「實驗評分」expander。")
         
         st.info(f"**⚖️ 主審裁決 (Judge Action Guide)：** {latest['action_guide']}")
@@ -3367,8 +3411,19 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
                                format_func=lambda d: f"近{d}日", key="kzone_range")
         from engines.kzone_chart import PANELS as _KZ_PANELS, build_kzone_figure
         from engines.trend_score import add_trend_score as _add_trend
-        _panels = st.multiselect("子圖（最多 6 個）", _KZ_PANELS,
-                                 default=["成交量", "MACD", "KD"], key="kzone_panels")
+        from engines.ui_presets import KZONE_PRESETS as _PRESETS, preset_panels as _preset
+        _preset_name = st.radio("子圖預設組合", list(_PRESETS), horizontal=True,
+                                key="kzone_preset")
+        if st.session_state.get("_kzone_preset_applied") != _preset_name:
+            st.session_state["kzone_panels"] = _preset(_preset_name)
+            st.session_state["_kzone_preset_applied"] = _preset_name
+        _panels = st.multiselect("子圖（最多 6 個，可再微調）", _KZ_PANELS,
+                                 key="kzone_panels")
+        _bc = st.columns(2)
+        _buy_th = _bc[0].slider("B 門檻（trend_score 上穿）", 50, 95, 70, key="bs_buy_th")
+        _sell_th = _bc[1].slider("S 門檻（trend_score 下穿）", 5, 49, 45, key="bs_sell_th")
+        if (_buy_th, _sell_th) != (70, 45):
+            st.caption("自訂 B/S 門檻未經因子驗證，僅供狀態觀察。")
         recent_df = _add_trend(df).tail(_range_days)
         if any(_p in _panels for _p in ("外資", "投信", "自營商")):
             try:
@@ -3384,7 +3439,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
                 st.caption("法人資料抓取失敗，子圖留空。")
         try:
             from engines.trend_signals import classify_strength, compute_trend_markers
-            recent_df = compute_trend_markers(recent_df)
+            recent_df = compute_trend_markers(recent_df, _buy_th, _sell_th)
             _strength = classify_strength(recent_df)
             _nb = int((recent_df["marker"] == "B").sum())
             _ns = int((recent_df["marker"] == "S").sum())
@@ -3670,7 +3725,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
 
 if mode == "🤖 自動資料更新":
     st.markdown("""<section class='tqai-page-hero'>
-      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.63</div>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.64</div>
       <h1>自動資料更新</h1>
       <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
       <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>

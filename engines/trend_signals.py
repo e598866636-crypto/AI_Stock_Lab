@@ -17,8 +17,19 @@ import re
 import pandas as pd
 
 
-def compute_trend_markers(df: pd.DataFrame) -> pd.DataFrame:
-    """回傳含 marker 欄位（'B'/'S'/''）的副本；需要 trend_score 與 sma_60。"""
+def compute_trend_markers(df: pd.DataFrame, buy_threshold: float = 70,
+                          sell_threshold: float = 45) -> pd.DataFrame:
+    """回傳含 marker 欄位（'B'/'S'/''）的副本；需要 trend_score 與 sma_60。
+
+    v2.9.64：B/S 門檻可自訂（概念借鏡 Darvish 自訂條件；預設 70/45 不變，
+    自訂門檻未經因子驗證，僅供狀態觀察）。門檻不合法時退回預設。
+    """
+    try:
+        buy_threshold = float(buy_threshold); sell_threshold = float(sell_threshold)
+    except (TypeError, ValueError):
+        buy_threshold, sell_threshold = 70.0, 45.0
+    if not (0 < sell_threshold < buy_threshold <= 100):
+        buy_threshold, sell_threshold = 70.0, 45.0
     out = df.copy()
     out["marker"] = ""
     if "trend_score" not in out.columns or len(out) < 2:
@@ -26,8 +37,8 @@ def compute_trend_markers(df: pd.DataFrame) -> pd.DataFrame:
     score = out["trend_score"]
     prev = score.shift(1)
     above60 = out["close"] > out["sma_60"] if "sma_60" in out.columns else pd.Series(True, index=out.index)
-    buy = (prev < 70) & (score >= 70) & above60
-    sell = ((prev >= 45) & (score < 45)) | ((~above60) & (score < 45) & (prev >= 45))
+    buy = (prev < buy_threshold) & (score >= buy_threshold) & above60
+    sell = ((prev >= sell_threshold) & (score < sell_threshold)) | ((~above60) & (score < sell_threshold) & (prev >= sell_threshold))
     out.loc[buy, "marker"] = "B"
     out.loc[sell, "marker"] = "S"
     return out
