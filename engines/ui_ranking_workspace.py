@@ -1,0 +1,186 @@
+"""engines/ui_ranking_workspace.py — 市場排行渲染（v2.9.73 app.py 拆分第五步）。
+
+自 app.py 抽離，行為不變：趨勢條件交集、產業地圖／產業資金熱力圖、
+三大法人單日排行。st 與依賴由呼叫端注入；app.py 以
+_ensure_fresh_module／LOGIC_VERSION 守衛載入，防雲端熱重載舊模組
+ImportError。v2.9.73 另加排行結果條件簽章提示（舊數字不冒充新條件）。
+"""
+import plotly.graph_objects as fgo
+
+LOGIC_VERSION = 73
+
+
+def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
+                             stale_guard, stale_done, notice_disposal_data,
+                             notice_disposal_caption, df_display,
+                             render_wantgoo_links):
+    st.markdown("### 🎯 趨勢條件交集（本機快取）")
+    st.caption("強勢 ∩ 60日正報酬 / 弱勢 ∩ 60日負報酬，用 TQAI 自己的趨勢強度指數做交集；"
+               "狀態描述、非買賣建議。已排除 ETF（含槓桿/反向），只留個股；快取檔數越多榜單越完整。")
+    try:
+        import importlib as _il
+        import engines.trend_signals as _ts
+        _il.reload(_ts)
+        @st.cache_data(ttl=600, show_spinner=False)
+        def scan_cached_strength():
+            return _ts.scan_cached_strength()
+        _scan = scan_cached_strength()
+        if _scan.empty:
+            st.info("本機快取資料不足，先到資料管理・同步頁籤更新行情。")
+        else:
+            from engines.ui_presets import (FOCUS_STRATEGIES as _FOCUS,
+                                             save_strategy as _save_strat,
+                                             sort_filter_ranking as _sort_rank)
+            with st.expander("⭐ 焦點條件清單（有資料來源者）"):
+                for _f in _FOCUS:
+                    st.markdown(f"- **{_f['name']}**（{_f['where']}）：{_f['desc']}")
+                st.caption("分點/神秘券商/高手勝率屬付費專有資料，TQAI 無來源、不編造。")
+            _rc = st.columns(3)
+            _sort_by = _rc[0].selectbox("排序欄位", ["trend_score", "60日漲幅%", "收盤"],
+                                        format_func=lambda v: "趨勢強度指數" if v == "trend_score" else v,
+                                        key="rank_sort_by")
+            _min_score = _rc[1].slider("多方趨勢強度指數門檻≥", 0, 100, 70,
+                                       key="rank_min_score")
+            _show_n = _rc[2].slider("顯示檔數", 5, 50, 20, key="rank_show_n")
+            _sc = st.columns(2)
+            _strat_name = _sc[0].text_input("策略名稱（儲存目前排序/門檻）",
+                                            key="rank_strat_name")
+            if _sc[1].button("💾 儲存策略", key="rank_strat_save") and _strat_name.strip():
+                st.session_state["rank_strategies"] = _save_strat(
+                    st.session_state.get("rank_strategies"), _strat_name,
+                    {"sort_by": _sort_by, "min_score": _min_score, "show_n": _show_n})
+                st.success(f"已儲存策略「{_strat_name.strip()}」（本次工作階段）")
+            _saved = st.session_state.get("rank_strategies") or {}
+            if _saved:
+                st.caption("已存策略：" + "、".join(
+                    f"{k}（{v['sort_by']}≥{v['min_score']}，前{v['show_n']}）"
+                    for k, v in _saved.items()))
+            _strong_all = _scan[(_scan["狀態"] == "強勢") & (_scan["60日漲幅%"] > 0)]
+            _weak_all = _scan[(_scan["狀態"] == "弱勢") & (_scan["60日漲幅%"] < 0)]
+            _rank_ph = stale_guard("rank_signature", (_sort_by, _min_score, _show_n),
+                                    f"排序 {_sort_by}、門檻≥{_min_score}、顯示 {_show_n} 檔")
+            _strong = _sort_rank(_strong_all, _sort_by, False, _min_score, _show_n)
+            _weak = _sort_rank(_weak_all, _sort_by, True, None, _show_n)
+            _nd_rank = notice_disposal_data()
+            try:
+                from engines.notice_disposal import annotate_dataframe as _annotate_nd
+                _strong = _annotate_nd(_strong, "代號", _nd_rank)
+                _weak = _annotate_nd(_weak, "代號", _nd_rank)
+            except Exception:
+                pass
+            st.caption(notice_disposal_caption(_nd_rank))
+            _c1, _c2 = st.columns(2)
+            with _c1:
+                st.markdown(f"**多方條件交集（符合 {len(_strong_all)} 檔，顯示 {len(_strong)}）**")
+                st.dataframe(df_display(_strong.rename(columns={"trend_score": "趨勢強度指數"})), width="stretch", hide_index=True)
+            with _c2:
+                st.markdown(f"**空方條件交集（符合 {len(_weak_all)} 檔，顯示 {len(_weak)}）**")
+                st.dataframe(df_display(_weak.rename(columns={"trend_score": "趨勢強度指數"})), width="stretch", hide_index=True)
+            stale_done(_rank_ph, f"排序 {_sort_by}、門檻≥{_min_score}、顯示 {_show_n} 檔")
+    except Exception as _e:
+        st.caption(f"趨勢條件交集暫無法產生：{_e}")
+    with st.expander("🗺️ 產業地圖／產業資金熱力圖（快取成分股趨勢強弱）"):
+        st.caption("依官方產業分類彙總本機快取成分股；色階＝相對指標（強勢占比/平均趨勢強度指數/交集占比/平均60日漲幅，紅=相對高、綠=相對低），絕對檔數僅格內標註不著色。成分為快取子集（排除指數/ETF/K線不足），覆蓋對帳見下方；檔數少的產業代表性有限。")
+        try:
+            import sqlite3 as _sq2
+            _conn2 = _sq2.connect("data/tqai.db")
+            _dir = __import__("pandas").read_sql("SELECT code, industry, is_etf FROM stock_directory", _conn2)
+            _cache2 = __import__("pandas").read_sql("SELECT ticker, COUNT(*) AS bars FROM stock_prices GROUP BY ticker", _conn2)
+            _conn2.close()
+            _scan2 = scan_cached_strength()
+            if _scan2.empty:
+                st.info("快取資料不足。")
+            else:
+                from engines.industry_heatmap import (build_industry_heatmap,
+                                                      classify_cache_exclusions,
+                                                      industry_rotation_summary)
+                _cov2 = classify_cache_exclusions(_cache2, _scan2, _dir)
+                _heat = build_industry_heatmap(_scan2, _dir, cache_coverage=_cov2)
+                st.caption(_heat["coverage"]["note"])
+                st.caption(_heat["definitions"]["strong"] + "；" + _heat["definitions"]["intersection"]
+                           + "；" + _heat["definitions"]["coloring"])
+                _g = _heat["agg"]
+                if _g.empty:
+                    st.info("產業彙總資料不足。")
+                else:
+                    _fig_heat = fgo.Figure(data=fgo.Heatmap(
+                        z=_heat["z"], x=_heat["metrics"], y=_heat["industries"],
+                        text=_heat["text"], texttemplate="%{text}",
+                        colorscale=[[0, "#1a9850"], [0.5, "#ffffbf"], [1, "#d73027"]],
+                        zmin=0, zmax=1, colorbar=dict(title="相對強弱")))
+                    _fig_heat.update_layout(
+                        height=max(340, 30 * len(_heat["industries"])),
+                        margin=dict(l=10, r=10, t=30, b=10),
+                        title="產業資金熱力圖（色階=相對指標、格內標註檔數）",
+                        yaxis=dict(autorange="reversed"))
+                    st.plotly_chart(_fig_heat, width="stretch")
+                    _rot = industry_rotation_summary(_g)
+                    st.markdown("**產業輪動讀法（狀態描述）**")
+                    st.markdown("- 相對強勢產業：" + "；".join(_rot["strong"]))
+                    st.markdown("- 相對弱勢產業：" + "；".join(_rot["weak"]))
+                    st.dataframe(df_display(_g.round(1)), width="stretch", hide_index=True)
+        except Exception as _e:
+            st.caption(f"產業地圖暫無法產生：{_e}")
+    render_wantgoo_links(keys={"industry","ranking","adl","foreign_rank","major_rank","dividend_yield"})
+    st.divider()
+    if rank_btn:
+        with st.spinner("抓取 TWSE 全市場三大法人買賣超資料中..."):
+            try:
+                st.session_state["rank_result"] = chip_engine.get_market_wide_institutional_ranking(top_n=rank_top_n)
+                st.session_state["rank_result_top_n"] = rank_top_n
+            except Exception as e:
+                st.session_state["rank_result"] = {"status": "unavailable", "message": f"⚠️ 排行抓取失敗：{e}"}
+
+    rank_result = st.session_state.get("rank_result")
+    if rank_result and st.session_state.get("rank_result_top_n") not in (None, rank_top_n):
+        st.warning("⏳ 條件已變更（每類別顯示前 N 名），下方為舊條件結果，"
+                   "請按左側「🏆 抓取最新排行」重新計算，更新完成前請勿以舊數字判讀。")
+
+    if rank_result:
+        if rank_result.get("status") != "ok":
+            st.warning(rank_result.get("message", "⚠️ 暫時無法取得排行資料。"))
+        else:
+            st.success(f"📅 資料日期：{rank_result['date']}（共 {rank_result['total_stocks']} 檔上市股票有三大法人買賣超資料）")
+            st.caption("⚠️ 僅涵蓋「上市」股票，上櫃（TPEx）因資料來源不同，暫不支援此排行。資料來源：TWSE 三大法人買賣超日報 (T86)。")
+
+            category = st.selectbox("選擇法人類別", ["三大法人合計", "外資", "投信", "自營商"])
+            rankings = rank_result["rankings"][category]
+
+            # 把「標的」（[代碼] 名稱，跟其他頁面格式一致）排到最前面顯示，
+            # 原始的「代碼」「名稱」欄位保留在 DataFrame 裡（CSV 下載會完整
+            # 匯出全部欄位），只是顯示順序上讓「標的」優先。
+            display_cols = ["標的", "外資買賣超", "投信買賣超", "自營商買賣超", "三大法人合計買賣超"]
+
+            def _reorder(d):
+                cols = [c for c in display_cols if c in d.columns]
+                rest = [c for c in d.columns if c not in cols]
+                return d[cols + rest]
+
+            buy_df = _reorder(rankings["買超前N名"])
+            sell_df = _reorder(rankings["賣超前N名"])
+
+            rk_col1, rk_col2 = st.columns(2)
+            with rk_col1:
+                st.markdown(f"#### 🟢 {category} 買超前 N 名")
+                st.dataframe(df_display(buy_df), width="stretch", hide_index=True)
+                st.download_button(
+                    "⬇️ 下載買超名單 (CSV)",
+                    data=buy_df.to_csv(index=False).encode("utf-8-sig"),
+                    file_name=f"institutional_ranking_{category}_buy_{rank_result['date']}.csv",
+                    mime="text/csv",
+                    key="dl_buy_csv",
+                )
+            with rk_col2:
+                st.markdown(f"#### 🔴 {category} 賣超前 N 名")
+                st.dataframe(df_display(sell_df), width="stretch", hide_index=True)
+                st.download_button(
+                    "⬇️ 下載賣超名單 (CSV)",
+                    data=sell_df.to_csv(index=False).encode("utf-8-sig"),
+                    file_name=f"institutional_ranking_{category}_sell_{rank_result['date']}.csv",
+                    mime="text/csv",
+                    key="dl_sell_csv",
+                )
+
+            st.caption("💡 提示：連續多日出現在同一類別買超前段班的個股，依選股學院文件經驗，較具備波段上漲潛力；建議搭配「個股分析」頁面查看該股的技術面/基本面是否同步支持。")
+    else:
+        st.info("👈 請在左側點擊「🏆 抓取最新排行」。")

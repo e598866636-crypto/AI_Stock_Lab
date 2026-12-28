@@ -5,7 +5,7 @@ WantGoo 連結與功能導覽。st 與依賴由呼叫端注入。
 """
 from engines.ui_format_helpers import display_count, display_value, latest_date_display
 
-LOGIC_VERSION = 72
+LOGIC_VERSION = 73
 
 
 def render_overview_workspace(st, *, auto_update_snapshot, expected_close_date_str,
@@ -41,7 +41,7 @@ def render_overview_workspace(st, *, auto_update_snapshot, expected_close_date_s
         hm1, hm2, hm3, hm4, hm5, hm6 = st.columns(6)
         hm1.metric("資料品質", display_value(str(_home_status).upper(), missing="未知"))
         hm2.metric("快取股票（不含指數）", display_count(_home_db.get("cached_tickers"), suffix=" 檔"),
-                   help="單一來源 get_db_stats：COUNT DISTINCT ticker 且不含 ^ 指數／代理代碼。品質中心「代碼數（含指數）」定義不同、數字較大，非矛盾。")
+                   help="單一來源 get_db_stats：COUNT DISTINCT ticker 且不含 ^ 指數／代理代碼。資料管理・品質診斷頁籤「代碼數（含指數）」定義不同、數字較大，非矛盾。")
         hm3.metric("行情筆數", display_count(_home_db.get("total_rows")))
         hm4.metric(f"最新日K日期（{_home_date['label']}）", _home_date["latest"],
                    help="本機 stock_prices 最新日期。盤中當日K為估計值、收盤後定版；與右欄應有收盤日比較才知是否達標。")
@@ -51,21 +51,21 @@ def render_overview_workspace(st, *, auto_update_snapshot, expected_close_date_s
         st.caption(_home_date["caption"] + "。這些是資料狀態指標，不是策略績效。行情日期、名錄覆蓋和研究證據必須分開檢查。")
         if _home_status in {"blocked", "stale"}:
             st.error("建議下一步：先修復資料，再做近期交易判斷。舊行情只能用於明確標記日期的歷史研究。")
-            st.button("前往資料品質中心 →", key="home_fix_data_priority", type="primary",
+            st.button("前往資料管理・品質診斷頁籤 →", key="home_fix_data_priority", type="primary",
                       on_click=set_navigation_mode, args=("🧰 資料品質中心",), use_container_width=True)
         elif _home_status == "degraded":
             st.warning("建議下一步：先查看未完成的資料源與研究警示，再決定哪些分析可用。")
-            st.button("查看資料與來源狀態 →", key="home_review_data_priority",
+            st.button("查看資料管理・品質診斷頁籤 →", key="home_review_data_priority",
                       on_click=set_navigation_mode, args=("🧰 資料品質中心",), use_container_width=True)
         elif _home_status == "ok":
             st.success("資料健康檢查未發現目前已知的重大問題；這仍不代表交易訊號已具備獲利優勢。")
         else:
-            st.warning("目前無法確認資料狀態。請前往資料品質中心重新診斷，暫勿將未驗證資料用於近期交易決策。")
+            st.warning("目前無法確認資料狀態。請前往資料管理・品質診斷頁籤重新診斷，暫勿將未驗證資料用於近期交易決策。")
         st.markdown("### 市場重點")
         _focus = st.columns(3)
         _focus[0].markdown(f'<div class="tqai-home-card"><h3>📈 資料狀態</h3><p>品質 {display_value(str(_home_status).upper(), missing="未知")}｜快取（不含指數）{display_count(_home_db.get("cached_tickers"))} 檔｜最新日K {_home_latest}（{_home_date["label"]}）｜應有收盤日 {_home_date["expected"]}。先確認資料可信再看訊號。</p></div>', unsafe_allow_html=True)
-        _focus[1].markdown(f'<div class="tqai-home-card"><h3>⭐ 候選流程</h3><p>排行交集挑候選（快取 {_home_tickers:,} 檔），再進個股分析看 多子圖技術分析 與法人複核。</p></div>', unsafe_allow_html=True)
-        _focus[2].markdown(f'<div class="tqai-home-card"><h3>⚠️ 待處理異常</h3><p>目前 {_home_issue_count:,} 項資料提醒；異常先修再看訊號，詳見資料品質中心。</p></div>', unsafe_allow_html=True)
+        _focus[1].markdown(f'<div class="tqai-home-card"><h3>⭐ 候選流程</h3><p>排行交集挑候選（快取 {_home_tickers:,} 檔），再進個股分析看多子圖技術分析與法人複核。</p></div>', unsafe_allow_html=True)
+        _focus[2].markdown(f'<div class="tqai-home-card"><h3>⚠️ 待處理異常</h3><p>目前 {_home_issue_count:,} 項資料提醒；異常先修再看訊號，詳見資料管理・品質診斷頁籤。</p></div>', unsafe_allow_html=True)
         render_intraday()
         render_wantgoo_links()
         st.markdown("### 📰 自選股新聞")
@@ -77,13 +77,13 @@ def render_overview_workspace(st, *, auto_update_snapshot, expected_close_date_s
         home_cards = [
             ("🔍 個股分析", "多子圖技術分析、法人子圖、轉強/轉弱標記（B/S）、技術條件清單。", "🔍 個股分析"),
             ("🏆 市場排行", "趨勢條件交集、產業地圖、法人排行，先看全市場強弱。", "🏆 市場排行"),
-            ("📊 籌碼中心", "籌碼分析、盤後籌碼報告、法人連續買賣超單一入口三頁籤。", "📊 籌碼中心"),
+            ("📊 籌碼中心", "籌碼中心三頁籤：連續動能、盤後報告、法人連續買賣超。", "📊 籌碼中心"),
             ("📡 條件篩選（自訂清單）", f"自訂清單條件篩選（預設 {default_watchlist_len} 檔，非全市場），結果需個股複核。", "📡 條件篩選（自訂清單）"),
             ("🌍 總經監測", "總經與市場環境輔助資訊。", "🌍 總經監測"),
             ("📰 新聞監測（自選股）", "追蹤股新聞彙整。", "📰 新聞監測（自選股）"),
             ("🔬 事件研究（實驗）", "🧪 實驗：研究工具，結果需樣本外驗證。", "🔬 事件研究（實驗）"),
             ("📈 長期複利研究（實驗）", "🧪 實驗：長期成長研究框架，非選股訊號。", "📈 長期複利研究（實驗）"),
-            ("🗂️ 資料管理", "資料同步（行情、名錄與集保持股）與資料品質中心，單一入口兩頁籤。", "🗂️ 資料管理"),
+            ("🗂️ 資料管理", "資料管理兩頁籤：同步（行情、名錄與集保持股）與品質診斷。", "🗂️ 資料管理"),
         ]
         for i, (title, body, target) in enumerate(home_cards):
             with hcols[i % 3]:

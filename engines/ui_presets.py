@@ -7,7 +7,7 @@
 純函數、無 Streamlit 依賴，可單元測試。
 """
 
-LOGIC_VERSION = 68  # v2.9.67 改名；原 v2.9.66；app 以此偵測熱重載舊模組
+LOGIC_VERSION = 73  # v2.9.73 籌碼中心頁籤新名；app 以此偵測熱重載舊模組
 
 KZONE_PRESETS = {
     "趨勢量價": ["成交量", "MACD", "KD"],
@@ -81,11 +81,11 @@ def health_light(trend_score, mom60_pct=None, above_sma60=None):
 
 # 焦點條件清單（概念借鏡 CMoney 焦點股官方策略；只列 TQAI 有資料來源者）
 FOCUS_STRATEGIES = [
-    {"name": "外資投信外資投信同向買超", "where": "🔁 法人連續買賣超",
+    {"name": "外資投信外資投信同向買超", "where": "📊 籌碼中心・法人連續買賣超頁籤",
      "desc": "外資與投信同向連續買超≥3日（外資投信同向買超）"},
     {"name": "強勢趨勢交集", "where": "🏆 市場排行",
      "desc": "強勢 ∩ 60日正報酬，排除 ETF"},
-    {"name": "法人連買排行", "where": "🔁 法人連續買賣超",
+    {"name": "法人連買排行", "where": "📊 籌碼中心・法人連續買賣超頁籤",
      "desc": "依法人別與天數篩選連買/連賣"},
     {"name": "Anna 波段候選", "where": "🎯 Anna 策略候選",
      "desc": "趨勢強度指數≥70 且流動性/乖離過濾通過"},
