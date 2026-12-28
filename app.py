@@ -169,7 +169,7 @@ def _notice_disposal_caption(_nd):
                 "燈號為公告狀態描述，非買賣建議。")
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.70"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.71"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -402,7 +402,7 @@ section[data-testid="stSidebar"] .stRadio label{border-radius:10px;padding:6px 1
 
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.70</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.71</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -1183,7 +1183,7 @@ if mode == "📈 長期複利研究":
 _data_mgmt_tab = None
 if mode == "🗂️ 資料管理":
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA MANAGEMENT · v2.9.70</div><h1>資料管理</h1>
+      <div class="tqai-eyebrow">DATA MANAGEMENT · v2.9.71</div><h1>資料管理</h1>
       <p>資料同步與資料品質中心合併為單一入口：先看總覽，再切換頁籤執行同步、診斷與修復。全部原功能保留可達。</p>
       <div class="tqai-hero-steps"><span>1 看總覽</span><span>2 同步官方來源</span><span>3 診斷品質</span><span>4 修復驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -1205,7 +1205,7 @@ if mode == "🗂️ 資料管理":
 if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🧰 資料品質中心":
     current_report = _data_health or {"status": "unknown", "issues": []}
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.70</div><h1>資料診斷與品質中心</h1>
+      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.71</div><h1>資料診斷與品質中心</h1>
       <p>依照「診斷 → 同步 → 修復 → 驗收」完成資料維護。所有修復都保留來源證據；不確定的價格、ETF 身分與持股變化不會被猜測補值。</p>
       <div class="tqai-hero-steps"><span>1 診斷問題</span><span>2 同步官方來源</span><span>3 修復或隔離</span><span>4 重新驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -2031,22 +2031,31 @@ if mode == "📊 籌碼分析":
             except Exception as _e:
                 st.warning(f"籌碼日報抓取失敗：{_e}")
     with st.expander("🐋 大戶持股比例 Top（集保快照）"):
-        st.caption("TDCC 集保大戶持股比例，僅個股、排除 ETF；單一快照只能看水準、不能看變化。")
         try:
             import sqlite3 as _sq
+            from engines.shareholding_history import top_with_change as _sh_top
             _conn = _sq.connect("data/tqai.db")
-            _lh = __import__("pandas").read_sql(
-                "SELECT s.code AS 代號, d.name AS 名稱, s.large_holder_pct AS 大戶比例, "
-                "s.total_holders AS 股東人數, s.date AS 日期 FROM shareholding_snapshot_history s "
+            _all = __import__("pandas").read_sql(
+                "SELECT s.date, s.code, d.name AS 名稱, s.large_holder_pct, "
+                "s.total_holders AS 股東人數 FROM shareholding_snapshot_history s "
                 "LEFT JOIN stock_directory d ON d.code = s.code "
-                "WHERE s.date = (SELECT MAX(date) FROM shareholding_snapshot_history) "
-                "AND (d.is_etf IS NULL OR d.is_etf = 0) AND s.code NOT LIKE '00%' AND s.total_holders > 100 AND d.name IS NOT NULL "
-                "ORDER BY s.large_holder_pct DESC LIMIT 20", _conn)
+                "WHERE (d.is_etf IS NULL OR d.is_etf = 0) AND s.code NOT LIKE '00%' "
+                "AND s.total_holders > 100 AND d.name IS NOT NULL", _conn)
             _conn.close()
-            if _lh.empty:
+            if _all.empty:
                 st.info("尚無集保快照，先同步資料。")
             else:
-                st.dataframe(_df_display(_lh), width="stretch", hide_index=True)
+                _dates = sorted(_all["date"].astype(str).str[:10].unique())
+                if len(_dates) == 1:
+                    st.caption(f"TDCC 集保大戶持股比例，僅個股、排除 ETF；目前僅單一快照（{_dates[0]}），"
+                               "只能看水準、不能看變化，逐週同步後自動累積並顯示變化。")
+                else:
+                    st.caption(f"TDCC 集保大戶持股比例，僅個股、排除 ETF；已累積 {len(_dates)} 期快照"
+                               f"（{_dates[0]}～{_dates[-1]}），變化pp 為與前期快照差（百分點）。")
+                _lh = _sh_top(_all, top_n=20).rename(columns={
+                    "code": "代號", "large_holder_pct": "大戶比例%", "date": "日期"})
+                st.dataframe(_df_display(_lh[["代號", "名稱", "大戶比例%", "變化pp", "前期日期", "股東人數", "日期"]]),
+                             width="stretch", hide_index=True)
         except Exception as _e:
             st.caption(f"大戶持股暫無法產生：{_e}")
     if chip_flow_btn:
@@ -2192,78 +2201,9 @@ if mode == "📊 籌碼分析":
 # 詳見 macro_engine.py 的 class docstring。這是「背景參考儀表板」，
 # 不會影響任何個股的 ai_score/momentum_score 計算。
 if mode == "🌍 總經監測":
-    if macro_btn:
-        with st.spinner("抓取總經與跨市場報價中..."):
-            try:
-                snapshot = MacroEngine.get_snapshot()
-                flags = MacroEngine.build_macro_flags(snapshot)
-                st.session_state["macro_snapshot"] = snapshot
-                st.session_state["macro_flags"] = flags
-            except Exception as e:
-                st.session_state["macro_snapshot"] = None
-                st.session_state["macro_flags"] = [f"⚠️ 總經資料抓取失敗：{e}"]
-
-    snapshot = st.session_state.get("macro_snapshot")
-    flags = st.session_state.get("macro_flags")
-
-    if snapshot:
-        st.markdown("## 🌍 總經監測")
-
-        rows = []
-        for name, item in snapshot.items():
-            if item.get("status") != "ok":
-                rows.append({"指標": name, "代碼": display_text(item.get("symbol"), missing=""), "最新值": "缺項",
-                             "日變動%": None, "5日變動%": None, "20日變動%": None})
-            else:
-                rows.append({
-                    "指標": name, "代碼": item["symbol"], "最新值": item["latest"],
-                    "日變動%": item["chg_1d_pct"], "5日變動%": item["chg_5d_pct"],
-                    "20日變動%": item["chg_20d_pct"],
-                })
-        macro_df = pd.DataFrame(rows)
-        st.dataframe(_df_display(macro_df), width="stretch", hide_index=True)
-
-        failed_items = {name: item for name, item in snapshot.items() if item.get("status") != "ok"}
-        if failed_items:
-            with st.expander(f"⚠️ 有 {len(failed_items)} 項指標抓取失敗，點擊查看技術細節"):
-                for name, item in failed_items.items():
-                    st.caption(f"**{name}**（{display_text(item.get('symbol'), missing='')}）：{display_text(item.get('message'), missing='未知原因')}")
-
-        st.markdown("#### 📋 市場方向觀察（經驗法則，僅供參考）")
-        for f in (flags or []):
-            st.markdown(f"- {f}")
-
-        st.caption("⚠️ 以上規則為市場常見經驗法則，不是嚴謹統計檢定結果，不構成投資建議；資料來源為 Yahoo Finance 即時/近期報價。")
-
-        st.markdown("---")
-        st.markdown("#### 📐 臺指選擇權 Put/Call Ratio")
-        st.caption(
-            "⚠️ 資料源：TAIFEX官方公開網頁，僅涵蓋臺指選擇權(TXO)，不含個股選擇權/Greeks/IV；"
-            "PCR偏高/偏低在市場上有兩種相反的解讀角度（避險需求 vs 情緒過度反轉訊號），僅供參考。"
-        )
-        if st.button("📐 抓取最新PCR資料", key="pcr_btn"):
-            with st.spinner("抓取TAIFEX臺指選擇權Put/Call Ratio中..."):
-                try:
-                    st.session_state["pcr_report"] = OptionsEngine.build_pcr_report()
-                except Exception as e:
-                    st.session_state["pcr_report"] = {"status": "unavailable", "message": f"⚠️ PCR資料抓取時發生錯誤：{e}"}
-
-        pcr_report = st.session_state.get("pcr_report")
-        if pcr_report:
-            if pcr_report.get("status") != "ok":
-                st.warning(pcr_report.get("message", "⚠️ PCR資料暫時無法使用。"))
-            else:
-                pcr_col1, pcr_col2 = st.columns(2)
-                pcr_col1.metric("未平倉量PCR%", f"{pcr_report['pcr_oi_pct']}%")
-                pcr_col2.metric("成交量PCR%", f"{pcr_report['pcr_volume_pct']}%")
-                st.line_chart(pcr_report["history"].set_index("date")[["pcr_oi_pct", "pcr_volume_pct"]])
-                for f in pcr_report["flags"]:
-                    st.markdown(f"- {f}")
-    elif flags:
-        for f in flags:
-            st.warning(f)
-    else:
-        st.info("👈 請在左側點擊「🌍 抓取最新總經數據」。")
+    # v2.9.71 app.py 拆分第三步：渲染抽至 engines/ui_macro_workspace.py
+    from engines.ui_macro_workspace import render_macro_workspace
+    render_macro_workspace(st, MacroEngine, OptionsEngine, macro_btn)
 
 # ==========================================
 # 📰 新聞監測（自選股）（Phase 2，v2.9.12 新增）
@@ -3848,11 +3788,18 @@ if mode == "🔍 個股分析" and analysis_ticker:
                         st.markdown(f"- {f}")
 
                     trend = ChipEngine.get_shareholding_trend(ticker)
+                    from engines.shareholding_history import summarize_change as _sh_sum
+                    _sh = _sh_sum(trend)
+                    st.caption(f"ℹ️ {_sh['message']}")
                     if len(trend) >= 2:
                         st.markdown("**大戶持股佔比歷史趨勢（本系統累積記錄）**")
+                        _c1, _c2 = st.columns(2)
+                        _c1.metric("較前期變化（pp）", _sh["change_prev_pp"],
+                                   f"前期 {_sh['prev_date']}")
+                        if _sh["change_4snap_pp"] is not None:
+                            _c2.metric("較 4 期前變化（pp）", _sh["change_4snap_pp"],
+                                       f"基準 {_sh['change_4snap_date']}")
                         st.line_chart(trend.set_index("date")["large_holder_pct"])
-                    else:
-                        st.caption("ℹ️ 目前只有本次查詢的單一筆記錄，趨勢圖需要多次（跨週）查詢後才會累積出來。")
 
         with st.expander("🏛️ 董監事／大股東持股與設質分析 — 資料源：證交所董監持股開放資料，僅支援上市股票"):
             st.caption(
@@ -4062,7 +4009,7 @@ if mode == "🔍 個股分析" and analysis_ticker:
 
 if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
     st.markdown("""<section class='tqai-page-hero'>
-      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.70</div>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.71</div>
       <h1>資料同步</h1>
       <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
       <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>

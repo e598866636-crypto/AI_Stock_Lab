@@ -99,18 +99,51 @@ def verdict(result: dict) -> str:
     return "trend_score OOS IC20 ≤ 0，樣本內結果未延續，應降級或重新檢討權重（不得用 OOS 資料直接 refit 後宣稱驗證）。"
 
 
+QUARTER_TRADING_DAYS = 60  # 約一季；首次判讀約 2027-03（cutoff 後 60 交易日）
+
+
+def quarterly_schedule(cutoff: str = DEFAULT_CUTOFF, oos_trading_days: int = 0) -> dict:
+    """季度檢查排程狀態（v2.9.71）：樣本不足明示，不提前判讀。"""
+    quarters_done = oos_trading_days // QUARTER_TRADING_DAYS
+    return {
+        "cutoff": cutoff,
+        "oos_trading_days": int(oos_trading_days),
+        "quarter_trading_days": QUARTER_TRADING_DAYS,
+        "quarters_complete": int(quarters_done),
+        "days_to_next_quarter": int(QUARTER_TRADING_DAYS - oos_trading_days % QUARTER_TRADING_DAYS),
+        "status": ("樣本不足，僅累積" if quarters_done < 1
+                   else f"已滿 {quarters_done} 季，可依文件門檻判讀"),
+        "entry": "python -m research.trend_score_oos --db data/tqai.db "
+                 "--out research/output/trend_score_oos.json",
+    }
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="trend_score 季度 OOS 驗證")
     parser.add_argument("--db", default="data/tqai.db")
     parser.add_argument("--cutoff", default=DEFAULT_CUTOFF)
     parser.add_argument("--out", default=None, help="JSON 輸出路徑（選填）")
+    parser.add_argument("--check-schedule", action="store_true",
+                        help="只顯示季度檢查排程狀態（cutoff 後交易日數）")
     args = parser.parse_args(argv)
 
     sys.path.insert(0, os.getcwd())
     from research.factor_ic import build_panel
 
     panel = build_panel(args.db)
+    if args.check_schedule:
+        oos_days = panel.loc[pd.to_datetime(panel["date"]) >= pd.Timestamp(args.cutoff),
+                             "date"].nunique() if len(panel) else 0
+        sched = quarterly_schedule(args.cutoff, int(oos_days))
+        print(f"cutoff {sched['cutoff']}，OOS 交易日 {sched['oos_trading_days']}，"
+              f"距下一季檢查 {sched['days_to_next_quarter']} 個交易日；{sched['status']}")
+        print(f"執行入口：{sched['entry']}")
+        return 0
     result = evaluate_oos(panel, cutoff=args.cutoff)
+    result["schedule"] = quarterly_schedule(
+        args.cutoff,
+        int(panel.loc[pd.to_datetime(panel["date"]) >= pd.Timestamp(args.cutoff),
+                      "date"].nunique()) if len(panel) else 0)
     result["verdict"] = verdict(result)
     print(f"資料 {result['panel_date_min']} ~ {result['panel_date_max']}，"
           f"觀測 {result['panel_rows']}，股票 {result['panel_tickers']} 檔")
