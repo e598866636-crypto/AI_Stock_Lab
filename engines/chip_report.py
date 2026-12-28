@@ -432,6 +432,101 @@ def sector_shares(trade_rows: list[dict], industry_map: dict) -> list[dict]:
             for g in order if totals.get(g)]
 
 
+# ---------- 歷史趨勢（v2.9.82 儀表板四圖＋近10日表） ----------
+RETAIL_CALIBER = ("散戶指標為推估值：散戶多單＝全市場未平倉－三大法人多單、"
+                  "散戶空單＝全市場未平倉－三大法人空單，指標＝（散戶多單－散戶空單）"
+                  "÷全市場未平倉×100%（小台 MTX／微台 TMF 分列）；非官方直接統計")
+SECTOR_GROUP_CALIBER = ("類股資金占比分組：半導體/電子零組件/電腦及週邊/通信網路及光電/"
+                        "金融保險/航運與運輸/傳統產業/其他類股（上市成交金額、排除 ETF 與"
+                        "無產業別）；與儀表板 8 類股分組概念相同但歸類細節可能不同，"
+                        "跨來源比較須註明分組差異")
+CHIP_HISTORY_FIELDS = (
+    ("foreign_futures", "外資期貨淨部位(口)"),
+    ("retail_mtx", "小台散戶多空比(%)"),
+    ("vix", "VIX"),
+    ("semiconductor_share", "半導體資金占比(%)"),
+)
+
+
+def _history_value(report: dict, key: str):
+    if key == "foreign_futures":
+        return (report.get("inst_futures") or {}).get("foreign")
+    if key == "retail_mtx":
+        return (report.get("retail") or {}).get("mtx")
+    if key == "vix":
+        return report.get("vix")
+    if key == "semiconductor_share":
+        for row in report.get("sectors") or []:
+            if row.get("name") == "半導體":
+                return row.get("share")
+        return None
+    return report.get(key)
+
+
+def chip_history_series(history: list[dict]) -> dict:
+    """chip_daily_history payload → 儀表板四圖序列（依日期排序）。
+
+    欄位缺失保留 None 斷點並計有效筆數，不補值、不以 0 冒充；
+    valid<2 的欄位列入 accumulating，UI 明示累積中不畫假趨勢。"""
+    hist = sorted((h for h in history or [] if h.get("date")),
+                  key=lambda h: h["date"])
+    series, valid, accumulating = {}, {}, []
+    for key, label in CHIP_HISTORY_FIELDS:
+        values = [_history_value(h, key) for h in hist]
+        series[key] = {"label": label,
+                       "points": [{"日期": h["date"], label: v}
+                                  for h, v in zip(hist, values)]}
+        valid[key] = sum(1 for v in values if v is not None)
+        if valid[key] < 2:
+            accumulating.append(label)
+    return {"dates": [h["date"] for h in hist], "days": len(hist),
+            "series": series, "valid_counts": valid, "accumulating": accumulating}
+
+
+def chip_history_table(history: list[dict], days: int = 10) -> list[dict]:
+    """近 N 日歷史表（新到舊）；缺欄位明示「缺項」，不估計。"""
+    hist = sorted((h for h in history or [] if h.get("date")),
+                  key=lambda h: h["date"])[-days:]
+    rows = []
+    for h in reversed(hist):
+        def _v(key):
+            v = _history_value(h, key)
+            return v if v is not None else "缺項"
+        total = (h.get("inst_cash_combined") or {}).get("total")
+        rows.append({"日期": h["date"],
+                     "外資期貨淨部位(口)": _v("foreign_futures"),
+                     "小台散戶(%)": _v("retail_mtx"),
+                     "VIX": _v("vix"),
+                     "半導體占比(%)": _v("semiconductor_share"),
+                     "PC ratio(未平倉%)": h.get("pc_ratio")
+                     if h.get("pc_ratio") is not None else "缺項",
+                     "三大法人現貨合計(億,上市+上櫃)": total
+                     if total is not None else "缺項"})
+    return rows
+
+
+def sector_share_deltas(sectors: list[dict], history: list[dict],
+                        report_date: str | None = None, window: int = 5) -> list[dict]:
+    """類股占比 vs 前 window 日平均（pp）；歷史不足明示缺項不估計。
+
+    history 含當日 payload 時以 report_date 排除當日，避免自己比自己。"""
+    prior = sorted((h for h in history or []
+                    if h.get("date") and h["date"] != report_date),
+                   key=lambda h: h["date"])[-window:]
+    out = []
+    for row in sectors or []:
+        name, share = row.get("name"), row.get("share")
+        past = [next((s.get("share") for s in h.get("sectors") or []
+                      if s.get("name") == name), None) for h in prior]
+        past = [v for v in past if v is not None]
+        delta = (round(share - sum(past) / len(past), 2)
+                 if share is not None and len(past) == window else None)
+        out.append({"類股": name, "資金占比(%)": share,
+                    f"較前{window}日平均(pp)": delta if delta is not None else "缺項",
+                    "比較天數": f"{len(past)}/{window}"})
+    return out
+
+
 # ---------- DB 歷史累積 ----------
 def _db_path(db_path=None):
     return db_path or os.environ.get("TQAI_DB_PATH") or os.path.join(

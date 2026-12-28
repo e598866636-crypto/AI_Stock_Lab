@@ -7,7 +7,7 @@ _ensure_fresh_module／LOGIC_VERSION 守衛載入，防雲端熱重載舊模組
 ImportError。籌碼分析頁籤仍在 app.py（ChipFlowEngine 逐日累積）。
 """
 
-LOGIC_VERSION = 80
+LOGIC_VERSION = 82  # v2.9.82 儀表板四圖＋近10日表＋類股pp
 
 
 def render_chip_workspace(st, *, mode, deps) -> None:
@@ -20,7 +20,10 @@ def render_chip_workspace(st, *, mode, deps) -> None:
     _streak_summary_cached = deps['_streak_summary_cached']
     os = deps['os']
     if mode == "📰 盤後籌碼報告":
-        from engines.chip_report import latest_chip_report, load_chip_history, save_chip_history
+        from engines.chip_report import (RETAIL_CALIBER, SECTOR_GROUP_CALIBER,
+                                       chip_history_series, chip_history_table,
+                                       latest_chip_report, load_chip_history,
+                                       save_chip_history, sector_share_deltas)
         st.markdown("### 📰 籌碼中心・盤後報告")
         st.caption("TWSE/TAIFEX 官方公開資料計算，紅漲綠跌；查不到的項目標示缺項，不編造。"
                    "狀態描述，非買賣建議。")
@@ -80,6 +83,7 @@ def render_chip_workspace(st, *, mode, deps) -> None:
             _c.markdown(_card(_lab, f"{_val}{_suffix}" if _val is not None else "缺項"),
                         unsafe_allow_html=True)
         st.caption(f"PC ratio 口徑：{_rep.get('pc_ratio_caliber', 'TXO 所有月份 Put/Call 未平倉比')}")
+        st.caption(f"散戶口徑：{RETAIL_CALIBER}")
         _lt = _rep.get("large_traders") or {}
         st.markdown("#### 大額交易人（台指期，所有月份合計）")
         if _lt:
@@ -94,9 +98,13 @@ def render_chip_workspace(st, *, mode, deps) -> None:
                 st.caption(str(_lt["scope"]))
         else:
             st.info("大額交易人缺項（官方資料未取得）。")
-        st.markdown("#### 類股資金占比")
+        st.markdown("#### 類股資金占比（較前5日平均 pp）")
         if _rep.get("sectors"):
-            st.dataframe(_df_display(_rep["sectors"]), width="stretch", hide_index=True)
+            _prior_hist = load_chip_history()
+            st.dataframe(_df_display(sector_share_deltas(
+                _rep["sectors"], _prior_hist, report_date=_rep.get("date"))),
+                width="stretch", hide_index=True)
+            st.caption(SECTOR_GROUP_CALIBER + "；歷史未滿 5 日的類股 pp 明示缺項，不估計。")
         else:
             st.info("類股占比缺項（官方資料未取得）。")
         if _rep.get("missing"):
@@ -107,11 +115,28 @@ def render_chip_workspace(st, *, mode, deps) -> None:
         try:
             save_chip_history(_rep)
             _hist = load_chip_history()
-            if len(_hist) >= 2:
-                st.markdown("#### 歷史趨勢（累積中）")
-                st.line_chart({"外資期貨淨部位": [(h.get("inst_futures") or {}).get("foreign") for h in _hist],
-                               "小台散戶%": [(h.get("retail") or {}).get("mtx") for h in _hist],
-                               "PC ratio": [h.get("pc_ratio") for h in _hist]})
+            _series = chip_history_series(_hist)
+            st.markdown("#### 歷史趨勢四圖（儀表板吸收，累積中）")
+            st.caption(f"歷史 { _series['days']} 個交易日"
+                       f"（{(_series['dates'] or ['缺項'])[0]}～{(_series['dates'] or ['缺項'])[-1]}）；"
+                       "欄位缺失保留斷點並明示有效筆數，不補值、不以 0 冒充。"
+                       "儀表板實查歷史 21 筆（2026-11-26～12-24）未匯入，程式以本機累積為準。")
+            _chart_cols = st.columns(2)
+            for _ci, (_key, _entry) in enumerate(_series["series"].items()):
+                _label = _entry["label"]
+                _valid = _series["valid_counts"].get(_key, 0)
+                with _chart_cols[_ci % 2]:
+                    st.markdown(f"**{_label}**（有效 {_valid}/{_series['days']} 日）")
+                    if _valid >= 2:
+                        st.line_chart(_entry["points"], x="日期", y=_label)
+                    else:
+                        st.info(f"{_label} 累積中：有效 {_valid} 筆（需 ≥2 筆才畫趨勢），缺項不估計。")
+            st.markdown("#### 近10日歷史表")
+            _table = chip_history_table(_hist, days=10)
+            if _table:
+                st.dataframe(_df_display(_table), width="stretch", hide_index=True)
+            else:
+                st.info("近10日歷史表缺項（尚無累積歷史），不估計。")
             st.caption(f"已累積 {len(_hist)} 個交易日歷史。")
         except Exception as _e:
             st.caption(f"歷史累積暫無法寫入：{_e}")

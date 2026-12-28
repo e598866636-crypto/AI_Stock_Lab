@@ -198,6 +198,15 @@ class DatabaseEngine:
                 updated_at TEXT NOT NULL
             )
         """)
+        # v2.9.82：每日筆記（儀表板吸收）——本機 DB 保存；Streamlit Cloud
+        # 檔案系統不持久，重啟/重新部署可能遺失，UI 明示並提供下載備份。
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS daily_notes (
+                note_date TEXT PRIMARY KEY,
+                content TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+        """)
         conn.commit()
 
     # ==========================================
@@ -822,6 +831,97 @@ class DatabaseEngine:
         finally:
             conn.close()
         return df
+
+    @staticmethod
+    def delete_watchlist_status(ticker: str, db_path: str = None) -> dict:
+        """刪除自選目前狀態（v2.9.82）；歷史保留並補一筆刪除紀錄。"""
+        ticker = str(ticker).strip()
+        conn = DatabaseEngine.get_connection(db_path)
+        try:
+            cur = conn.cursor()
+            cur.execute("SELECT status FROM watchlist_status WHERE ticker = ?", (ticker,))
+            row = cur.fetchone()
+            if not row:
+                return {"status": "error", "message": f"⚠️ 查無自選紀錄：{ticker}"}
+            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            cur.execute("DELETE FROM watchlist_status WHERE ticker = ?", (ticker,))
+            cur.execute(
+                "INSERT INTO watchlist_status_history (ticker, from_status, to_status, note, changed_at) "
+                "VALUES (?, ?, ?, ?, ?)", (ticker, row[0], "已歸檔", "刪除自選（v2.9.82）", now))
+            conn.commit()
+            return {"status": "ok", "ticker": ticker}
+        finally:
+            conn.close()
+
+    # ==========================================
+    # 📝 每日筆記 (Daily Notes) — v2.9.82 儀表板吸收
+    # 本機 DB 保存；雲端檔案系統不持久，UI 明示下載備份。
+    # ==========================================
+    @staticmethod
+    def upsert_daily_note(note_date: str, content: str, db_path: str = None) -> dict:
+        note_date = str(note_date).strip()[:10]
+        try:
+            datetime.strptime(note_date, "%Y-%m-%d")
+        except ValueError:
+            return {"status": "error", "message": f"⚠️ 筆記日期格式須 YYYY-MM-DD：{note_date}"}
+        conn = DatabaseEngine.get_connection(db_path)
+        try:
+            now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            conn.execute(
+                "INSERT INTO daily_notes (note_date, content, updated_at) VALUES (?, ?, ?) "
+                "ON CONFLICT(note_date) DO UPDATE SET content=excluded.content, "
+                "updated_at=excluded.updated_at",
+                (note_date, str(content or ""), now))
+            conn.commit()
+            return {"status": "ok", "note_date": note_date, "updated_at": now}
+        finally:
+            conn.close()
+
+    @staticmethod
+    def get_daily_note(note_date: str, db_path: str = None):
+        conn = DatabaseEngine.get_connection(db_path)
+        try:
+            row = conn.execute(
+                "SELECT note_date, content, updated_at FROM daily_notes WHERE note_date = ?",
+                (str(note_date).strip()[:10],)).fetchone()
+            return ({"note_date": row[0], "content": row[1], "updated_at": row[2]}
+                    if row else None)
+        finally:
+            conn.close()
+
+    @staticmethod
+    def list_daily_notes(limit: int = 30, db_path: str = None) -> pd.DataFrame:
+        conn = DatabaseEngine.get_connection(db_path)
+        try:
+            return pd.read_sql_query(
+                "SELECT note_date, content, updated_at FROM daily_notes "
+                "ORDER BY note_date DESC LIMIT ?", conn, params=(int(limit),))
+        except Exception:
+            return pd.DataFrame(columns=["note_date", "content", "updated_at"])
+        finally:
+            conn.close()
+
+    @staticmethod
+    def delete_daily_note(note_date: str, db_path: str = None) -> dict:
+        conn = DatabaseEngine.get_connection(db_path)
+        try:
+            cur = conn.execute("DELETE FROM daily_notes WHERE note_date = ?",
+                               (str(note_date).strip()[:10],))
+            conn.commit()
+            if cur.rowcount == 0:
+                return {"status": "error", "message": f"⚠️ 查無該日筆記：{note_date}"}
+            return {"status": "ok", "note_date": str(note_date).strip()[:10]}
+        finally:
+            conn.close()
+
+    @staticmethod
+    def export_watchlist_notes(db_path: str = None) -> dict:
+        """自選＋每日筆記備份（JSON 可序列化）；雲端不持久時的下載備份。"""
+        wl = DatabaseEngine.list_watchlist(db_path=db_path)
+        notes = DatabaseEngine.list_daily_notes(limit=10000, db_path=db_path)
+        return {"exported_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "watchlist": wl.to_dict("records") if not wl.empty else [],
+                "daily_notes": notes.to_dict("records") if not notes.empty else []}
 
     # ==========================================
     # 📔 交易日誌 (Trade Journal) — v2.9.11 新增
