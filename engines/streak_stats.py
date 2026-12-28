@@ -3,8 +3,15 @@
 
 上市 TWSE T86 + 上櫃 TPEx 官方法人明細，排除 ETF，計算外資/投信/
 自營商/合計的連續買超、連續賣超天數與累計張數。每日明細累積存入
-DB 表 inst_daily_history，快取避免每次重抓全歷史；回補天數有上限。
+DB 表 inst_daily_history，快取避免每次重抓全歷史。
 抓不到的市場/日期標示缺口，不編造。
+
+v2.9.60 回補天數單一來源：BACKFILL_DAYS=40。sync_streak_history()
+預設、streak_summary() 計算視窗、UI 文案（parent 整合時引用本常數）
+一律用它，不再出現「UI 寫 40、實際同步 20」。
+安全性評估：首次回補 40 交易日＝80 次請求（每日 T86+TPEx 各一），
+逐日節流 0.35 秒避免 TWSE 高頻 403，雲端約 1–3 分鐘（spinner 顯示）；
+已存日期不重抓，之後每日更新僅補最新 1 日（2 次請求）。
 """
 from __future__ import annotations
 
@@ -13,6 +20,7 @@ import logging
 import os
 import re
 import sqlite3
+import time
 from datetime import date, timedelta
 
 import pandas as pd
@@ -24,7 +32,8 @@ from engines.name_fixes import clean_name
 logger = logging.getLogger(__name__)
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 ACTORS = {"foreign": "外資", "trust": "投信", "dealer": "自營商", "total": "合計"}
-MAX_BACKFILL_DAYS = 40
+BACKFILL_DAYS = 40  # 單一來源：sync 預設、summary 視窗、UI 文案共用
+MAX_BACKFILL_DAYS = BACKFILL_DAYS  # 相容舊名，值與 BACKFILL_DAYS 相同
 
 
 def _num(text) -> float:
@@ -49,6 +58,53 @@ def _connect(db_path=None):
     return conn
 
 
+def parse_tpex_institutional_payload(payload: dict, day: date) -> pd.DataFrame:
+    """解析 TPEx 三大法人買賣明細（股）。
+
+    官方 fields 為重複的「買進股數/賣出股數/買賣超股數」群組欄（無法人
+    名稱），群組順序固定為：外資及陸資(不含外資自營商)、外資自營商、
+    外資合計、投信、自營商(自行買賣)、自營商(避險)、自營商合計，
+    最後一欄三大法人買賣超股數合計。v2.9.60 前以欄名查找法人欄，
+    全部查無而靜默回 0（上櫃連買連賣假零）；改位置解析並驗證
+    買賣超＝買進－賣出、合計群組＝子群組加總、三大合計一致，
+    任一不符拋 ValueError，不硬湊。口徑與 T86 一致：外資含外資
+    自營商、自營商含自行買賣＋避險。
+    """
+    if payload.get("stat") not in (None, "ok", "OK"):
+        return pd.DataFrame()
+    payload_date = str(payload.get("date") or "").strip()
+    if payload_date and payload_date != day.strftime("%Y%m%d"):
+        raise ValueError(f"TPEx insti date {payload_date} != {day:%Y%m%d}")
+    rows = []
+    for table in payload.get("tables", []):
+        fields = [str(f).strip() for f in table.get("fields") or []]
+        data = table.get("data") or []
+        if not data:
+            continue
+        expected = ["代號", "名稱"] + ["買進股數", "賣出股數", "買賣超股數"] * 7 \
+            + ["三大法人買賣超股數合計"]
+        if fields != expected:
+            raise ValueError(f"TPEx insti fields unexpected: {fields}")
+        for row in data:
+            vals = [_num(v) for v in row[2:24]]
+            groups = [vals[i:i + 3] for i in range(0, 21, 3)]  # 7 群組
+            for buy, sell, net in groups:
+                if abs((buy - sell) - net) > 2:
+                    raise ValueError(f"TPEx insti net != buy-sell: {row}")
+            foreign = groups[2][2]   # 外資合計（含外資自營商）
+            trust = groups[3][2]
+            dealer = groups[6][2]    # 自營商合計（自行＋避險）
+            if abs(groups[0][2] + groups[1][2] - foreign) > 2 \
+                    or abs(groups[4][2] + groups[5][2] - dealer) > 2 \
+                    or abs(foreign + trust + dealer - vals[21]) > 2:
+                raise ValueError(f"TPEx insti groups do not sum: {row}")
+            rows.append({"date": day.isoformat(),
+                         "code": str(row[0]).strip(),
+                         "foreign_net": foreign, "trust_net": trust,
+                         "dealer_net": dealer})
+    return pd.DataFrame(rows)
+
+
 def fetch_tpex_institutional_day(day: date, session=None) -> pd.DataFrame:
     """上櫃三大法人買賣超（股）；失敗/假日回空表。"""
     sess = session or requests
@@ -56,23 +112,8 @@ def fetch_tpex_institutional_day(day: date, session=None) -> pd.DataFrame:
         resp = sess.get("https://www.tpex.org.tw/www/zh-tw/insti/dailyTrade",
                         params={"date": day.strftime("%Y/%m/%d"), "type": "Daily",
                                 "sect": "AL", "response": "json"},
-                        headers=HEADERS, timeout=20)
-        payload = resp.json()
-        rows = []
-        for table in payload.get("tables", []):
-            fields = table.get("fields", [])
-            idx = {n: i for i, n in enumerate(fields)}
-            for row in table.get("data", []):
-                def col(*names):
-                    for n in names:
-                        if n in idx:
-                            return _num(row[idx[n]])
-                    return 0.0
-                rows.append({"date": day.isoformat(), "code": str(row[0]).strip(),
-                             "foreign_net": col("外資及陸資買賣超股數", "外資買賣超股數"),
-                             "trust_net": col("投信買賣超股數"),
-                             "dealer_net": col("自營商買賣超股數")})
-        return pd.DataFrame(rows)
+                        headers=HEADERS, timeout=30)  # 全市場明細約 600KB，雲端較慢
+        return parse_tpex_institutional_payload(resp.json(), day)
     except Exception:
         logger.exception("TPEx institutional fetch failed for %s", day)
         return pd.DataFrame()
@@ -114,6 +155,30 @@ def ordinary_codes() -> set:
             and str(r.get("industry") or "").strip()}
 
 
+def otc_codes() -> set:
+    """上櫃普通股代號（種子名錄），供舊版假零歷史偵測。"""
+    return {str(r["code"]).strip() for r in _seed_rows()
+            if r.get("market") == "otc" and str(r.get("is_etf")) == "0"
+            and re.fullmatch(r"\d{4}", str(r["code"]).strip())}
+
+
+def _legacy_zero_dates(conn) -> set:
+    """v2.9.60 前 TPEx 解析錯誤使上櫃歷史全為假零；偵測並視為未存，
+    sync 時重抓覆寫，避免假零中斷連買連賣天數。"""
+    otc = otc_codes()
+    if not otc:
+        return set()
+    counts, good = {}, set()
+    for d, code, f, t, dl in conn.execute(
+            "SELECT date, code, foreign_net, trust_net, dealer_net "
+            "FROM inst_daily_history"):
+        if code in otc:
+            counts[d] = counts.get(d, 0) + 1
+            if f or t or dl:
+                good.add(d)
+    return {d for d, n in counts.items() if n >= 100 and d not in good}
+
+
 def _norm_code(code) -> str:
     """正規化代號變體：去空白/大寫/去 .TW/.TWO 後綴，避免同檔重複計數。"""
     c = str(code or "").strip().upper()
@@ -125,39 +190,54 @@ def _names() -> dict:
             for r in _seed_rows()}
 
 
-def sync_streak_history(days: int = 20, db_path=None, session=None) -> dict:
-    """回補最近 days 個交易日（上限 MAX_BACKFILL_DAYS），已存日期跳過。"""
+def sync_streak_history(days: int = BACKFILL_DAYS, db_path=None, session=None,
+                        throttle_seconds: float = 0.35) -> dict:
+    """確保最近 days 個交易日（上限 BACKFILL_DAYS）明細已存入 DB。
+
+    已存日期跳過不重抓；只對缺漏日發請求（每日上市+上櫃各一次），
+    逐日節流 throttle_seconds 降低 TWSE 高頻節流（403）風險。
+    v2.9.60 修正：舊版以「DB 總天數」判斷是否回補，存滿後永遠不再
+    補新交易日；新版以「最近 days 個交易日是否齊全」判斷。
+    """
     days = min(days, MAX_BACKFILL_DAYS)
     conn = _connect(db_path)
     have = {r[0] for r in conn.execute("SELECT DISTINCT date FROM inst_daily_history")}
+    have -= _legacy_zero_dates(conn)  # 舊版上櫃假零日期重抓覆寫
     names, ordinary = _names(), ordinary_codes()
-    fetched, missing, cursor, attempts = [], [], date.today(), 0
-    while len(fetched) + len([d for d in have]) < days and attempts < days * 2 + 14:
+    fetched, missing, cursor, attempts, ensured = [], [], date.today(), 0, 0
+    while ensured < days and attempts < days * 2 + 14:
         attempts += 1
-        if cursor.weekday() < 5 and cursor.isoformat() not in have:
-            frames = [fetch_institutional_day(cursor, session=session),
-                      fetch_tpex_institutional_day(cursor, session=session)]
-            frames = [f for f in frames if f is not None and not f.empty]
-            if frames:
-                df = pd.concat(frames)
-                df["code"] = df["code"].map(_norm_code)
-                df = df[df["code"].isin(ordinary)].drop_duplicates("code")
-                conn.executemany(
-                    "INSERT OR REPLACE INTO inst_daily_history VALUES (?,?,?,?,?,?)",
-                    [(r.date, r.code, names.get(r.code, ""), r.foreign_net,
-                      r.trust_net, r.dealer_net) for r in df.itertuples()])
-                conn.commit()
-                fetched.append(cursor.isoformat())
-                if len(frames) < 2:
-                    missing.append(f"{cursor.isoformat()} 上櫃或上市其一缺")
+        if cursor.weekday() < 5:
+            if cursor.isoformat() in have:
+                ensured += 1
             else:
-                missing.append(cursor.isoformat())
+                frames = [fetch_institutional_day(cursor, session=session),
+                          fetch_tpex_institutional_day(cursor, session=session)]
+                frames = [f for f in frames if f is not None and not f.empty]
+                if frames:
+                    df = pd.concat(frames)
+                    df["code"] = df["code"].map(_norm_code)
+                    df = df[df["code"].isin(ordinary)].drop_duplicates("code")
+                    conn.executemany(
+                        "INSERT OR REPLACE INTO inst_daily_history VALUES (?,?,?,?,?,?)",
+                        [(r.date, r.code, names.get(r.code, ""), r.foreign_net,
+                          r.trust_net, r.dealer_net) for r in df.itertuples()])
+                    conn.commit()
+                    fetched.append(cursor.isoformat())
+                    ensured += 1
+                    if len(frames) < 2:
+                        missing.append(f"{cursor.isoformat()} 上櫃或上市其一缺")
+                else:
+                    missing.append(cursor.isoformat())
+                if throttle_seconds:
+                    time.sleep(throttle_seconds)
         cursor -= timedelta(days=1)
     total_days = conn.execute("SELECT COUNT(DISTINCT date) FROM inst_daily_history").fetchone()[0]
     latest = conn.execute("SELECT MAX(date) FROM inst_daily_history").fetchone()[0]
     conn.close()
     return {"fetched": fetched, "missing": missing, "stored_days": total_days,
-            "latest_date": latest, "backfill_cap": MAX_BACKFILL_DAYS}
+            "latest_date": latest, "backfill_cap": MAX_BACKFILL_DAYS,
+            "backfill_days": BACKFILL_DAYS}
 
 
 def compute_streaks(df: pd.DataFrame, actor: str = "total") -> pd.DataFrame:
@@ -188,16 +268,24 @@ def compute_streaks(df: pd.DataFrame, actor: str = "total") -> pd.DataFrame:
     return pd.DataFrame(out)
 
 
-def streak_summary(actor: str = "total", db_path=None, top: int = 12) -> dict:
+def streak_summary(actor: str = "total", db_path=None, top: int = 12,
+                   window_days: int = BACKFILL_DAYS) -> dict:
+    """連買連賣摘要；計算視窗為最近 window_days 個交易日（預設
+    BACKFILL_DAYS，與回補天數一致，DB 累積更久也不拉長視窗）。"""
     conn = _connect(db_path)
     df = pd.read_sql("SELECT * FROM inst_daily_history ORDER BY date", conn)
     latest = conn.execute("SELECT MAX(date) FROM inst_daily_history").fetchone()[0]
-    stored = conn.execute("SELECT COUNT(DISTINCT date) FROM inst_daily_history").fetchone()[0]
+    total_stored = conn.execute(
+        "SELECT COUNT(DISTINCT date) FROM inst_daily_history").fetchone()[0]
     conn.close()
     if df.empty:
-        return {"actor": actor, "latest_date": None, "stored_days": 0, "buy_top": [],
-                "sell_top": [], "buy_all": [], "sell_all": [], "counts": {},
-                "same_direction": [], "universe": 0}
+        return {"actor": actor, "latest_date": None, "stored_days": 0,
+                "total_stored_days": 0, "window_days": window_days,
+                "buy_top": [], "sell_top": [], "buy_all": [], "sell_all": [],
+                "counts": {}, "same_direction": [], "universe": 0}
+    window_dates = sorted(df["date"].unique())[-window_days:]
+    df = df[df["date"].isin(window_dates)]
+    stored = len(window_dates)
     # v2.9.59：既有 DB 可能存有權證/ETF 等非普通股，讀取時以白名單過濾，
     # 代號正規化去重，名稱以修正表覆蓋（DB 內舊亂碼不顯示）。
     df["code"] = df["code"].map(_norm_code)
@@ -205,6 +293,7 @@ def streak_summary(actor: str = "total", db_path=None, top: int = 12) -> dict:
     df = df.drop_duplicates(["date", "code"], keep="last")
     if df.empty:
         return {"actor": actor, "latest_date": latest, "stored_days": stored,
+                "total_stored_days": total_stored, "window_days": window_days,
                 "buy_top": [], "sell_top": [], "buy_all": [], "sell_all": [],
                 "counts": {}, "same_direction": [], "universe": 0}
     names_map = _names()
@@ -223,6 +312,7 @@ def streak_summary(actor: str = "total", db_path=None, top: int = 12) -> dict:
     names = names_map
     universe = int(df[df["date"] == df["date"].max()]["code"].nunique())
     return {"actor": actor, "latest_date": latest, "stored_days": stored,
+            "total_stored_days": total_stored, "window_days": window_days,
             "universe": universe, "counts": counts,
             "buy_top": buy.to_dict("records"), "sell_top": sell.to_dict("records"),
             "buy_all": buy_all.to_dict("records"),

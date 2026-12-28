@@ -183,29 +183,43 @@ class ChipEngine:
 
     @staticmethod
     def _fetch_institutional_single_day(date_str: str) -> pd.DataFrame:
+        """單日全上市三大法人（統一口徑，見 engines.institutional.T86_CALIBER）。
+
+        v2.9.60：傳輸仍走本引擎節流/403 重試，解析改共用
+        institutional.parse_t86_payload()，回傳 date/code/name/
+        foreign_net/trust_net/dealer_net/total_net（股），與
+        streak_stats、chip_flow_engine 同日同檔數字一致。
+        舊版回傳原始欄位且外資不含外資自營商、自營商僅自行買賣，已廢止。
+        """
+        from datetime import date as _date
+
+        from engines.institutional import T86_COLUMNS, parse_t86_payload
+
+        day = _date(int(date_str[:4]), int(date_str[4:6]), int(date_str[6:8]))
         try:
             resp = ChipEngine._get_with_retry(
                 ChipEngine.TWSE_INSTITUTIONAL_URL,
-                params={"date": date_str, "selectType": "ALL", "response": "json"},
+                params={"date": date_str, "selectType": "ALLBUT0999",
+                        "response": "json"},
                 timeout=10,
             )
             resp.raise_for_status()
             data = resp.json()
         except Exception as e:
             ChipEngine._record_fetch_error("institutional", f"{type(e).__name__}: {e}")
-            return pd.DataFrame()
+            return pd.DataFrame(columns=T86_COLUMNS)
 
         if data.get("stat") != "OK" or not data.get("data"):
-            # stat != OK 對這支 API 而言，很多時候單純代表「這天不是交易日／
-            # 尚未公布」，是正常情況，不一定是連線問題，這裡如實記錄官方
-            # 回應的 stat/文字說明，方便判斷是哪一種。
-            ChipEngine._record_fetch_error("institutional", f"TWSE回應 stat={data.get('stat')}，說明：{data.get('stat')}")
-            return pd.DataFrame()
-
+            ChipEngine._record_fetch_error(
+                "institutional",
+                f"TWSE回應 stat={data.get('stat')}（非交易日或尚未公布）")
+            return pd.DataFrame(columns=T86_COLUMNS)
+        try:
+            df = parse_t86_payload(data, day)
+        except ValueError as e:
+            ChipEngine._record_fetch_error("institutional", str(e))
+            return pd.DataFrame(columns=T86_COLUMNS)
         ChipEngine._last_fetch_error.pop("institutional", None)
-
-        df = pd.DataFrame(data["data"], columns=data.get("fields", []))
-        df.columns = [str(c).strip() for c in df.columns]
         return df
 
     @staticmethod
@@ -218,41 +232,17 @@ class ChipEngine:
             df = ChipEngine._fetch_institutional_single_day(d.strftime("%Y%m%d"))
             if df.empty:
                 continue
-
-            code_col = ChipEngine._find_col(df.columns, "證券代號")
-            if code_col is None:
-                continue
-
-            df[code_col] = df[code_col].astype(str).str.strip()
-            match = df[df[code_col] == stock_code]
+            match = df[df["code"] == stock_code]
             if match.empty:
                 continue
-
             row = match.iloc[0]
-
-            def g(keyword):
-                col = ChipEngine._find_col(df.columns, keyword)
-                return ChipEngine._to_int(row[col]) if col else 0
-
-            # ⚠️ 修正說明：TWSE 已把欄位名稱從「外資及陸資買賣超股數」改成
-            # 「外陸資買賣超股數(不含外資自營商)」（拿掉了「及」字），原本
-            # 兩個關鍵字都對不上，導致 foreign_net 一直靜默拿到 0，个股籌碼
-            # 報告裡的外資買賣超長期以來都是錯的（顯示成0）而不是抓取失敗
-            # ——因為 g() 找不到欄位時回傳 0，不會被察覺是資料缺失。這裡
-            # 依序嘗試新舊兩種命名，確保不管 TWSE 用哪一種都抓得到。
-            foreign_net = g("外陸資買賣超股數") or g("外資及陸資買賣超股數") or g("外資買賣超股數")
-            trust_net = g("投信買賣超股數")
-            dealer_net = g("自營商買賣超股數(自行買賣)") or g("自營商買賣超股數")
-            total_net = g("三大法人買賣超股數") or (foreign_net + trust_net + dealer_net)
-
             return {
                 "date": d.strftime("%Y-%m-%d"),
-                "foreign_net": foreign_net,
-                "trust_net": trust_net,
-                "dealer_net": dealer_net,
-                "total_net": total_net,
+                "foreign_net": int(row["foreign_net"]),
+                "trust_net": int(row["trust_net"]),
+                "dealer_net": int(row["dealer_net"]),
+                "total_net": int(row["total_net"]),
             }
-
         return None
 
     # ==========================================
@@ -460,7 +450,7 @@ class ChipEngine:
         """
         from engines.db_engine import DatabaseEngine
 
-        cache_key = "chip_market_wide_institutional_raw"
+        cache_key = "chip_market_wide_institutional_raw_v2"  # v2: 統一 T86 口徑
         work = None
         date_str = None
 
@@ -481,50 +471,16 @@ class ChipEngine:
                 if df.empty:
                     continue
 
-                code_col = ChipEngine._find_col(df.columns, "證券代號")
-                name_col = ChipEngine._find_col(df.columns, "證券名稱")
-                if code_col is None:
-                    ChipEngine._record_fetch_error(
-                        "ranking",
-                        f"{d.strftime('%Y-%m-%d')}: 找不到「證券代號」欄位，實際欄位：{list(df.columns)}"
-                    )
-                    continue
-
-                # ⚠️ 同樣的欄位改名問題（見 get_institutional_snapshot 的說明）：
-                # TWSE 已把「外資及陸資買賣超股數」改名為「外陸資買賣超股數
-                # (不含外資自營商)」，依序嘗試新舊兩種命名。
-                foreign_col = ChipEngine._find_col(df.columns, "外陸資買賣超股數") \
-                    or ChipEngine._find_col(df.columns, "外資及陸資買賣超股數") \
-                    or ChipEngine._find_col(df.columns, "外資買賣超股數")
-                trust_col = ChipEngine._find_col(df.columns, "投信買賣超股數")
-                dealer_col = ChipEngine._find_col(df.columns, "自營商買賣超股數(自行買賣)") \
-                    or ChipEngine._find_col(df.columns, "自營商買賣超股數")
-                total_col = ChipEngine._find_col(df.columns, "三大法人買賣超股數")
-
-                if not all([foreign_col, trust_col, dealer_col]):
-                    # 當天頁面欄位對不上（例如TWSE偶爾微調格式），換下一個交易日再試，
-                    # 不要用錯誤對應的欄位硬算，避免排行榜資料失真。記下實際欄位名稱，
-                    # 方便比對是哪個欄位對不上（不是籠統的「格式異動」）。
-                    ChipEngine._record_fetch_error(
-                        "ranking",
-                        f"{d.strftime('%Y-%m-%d')}: 找不到法人買賣超欄位 "
-                        f"(外資={foreign_col}, 投信={trust_col}, 自營商={dealer_col})，"
-                        f"實際欄位：{list(df.columns)}"
-                    )
-                    continue
-
+                # 統一口徑解析結果（institutional.parse_t86_payload）：
+                # 外資含外資自營商、自營商含自行買賣＋避險、名稱經 clean_name
                 candidate = pd.DataFrame({
-                    "代碼": df[code_col].astype(str).str.strip(),
-                    "名稱": df[name_col].astype(str).str.strip() if name_col else "",
-                    "外資買賣超": df[foreign_col].apply(ChipEngine._to_int),
-                    "投信買賣超": df[trust_col].apply(ChipEngine._to_int),
-                    "自營商買賣超": df[dealer_col].apply(ChipEngine._to_int),
+                    "代碼": df["code"].astype(str).str.strip(),
+                    "名稱": df["name"].astype(str).str.strip(),
+                    "外資買賣超": df["foreign_net"].apply(ChipEngine._to_int),
+                    "投信買賣超": df["trust_net"].apply(ChipEngine._to_int),
+                    "自營商買賣超": df["dealer_net"].apply(ChipEngine._to_int),
+                    "三大法人合計買賣超": df["total_net"].apply(ChipEngine._to_int),
                 })
-                candidate["三大法人合計買賣超"] = (
-                    df[total_col].apply(ChipEngine._to_int) if total_col
-                    else candidate["外資買賣超"] + candidate["投信買賣超"] + candidate["自營商買賣超"]
-                )
-
                 # 過濾掉代碼格式異常的雜項列（權證、受益證券等非普通股/ETF代碼）
                 candidate = candidate[candidate["代碼"].str.match(r"^[0-9]{4,6}$")].reset_index(drop=True)
                 if candidate.empty:

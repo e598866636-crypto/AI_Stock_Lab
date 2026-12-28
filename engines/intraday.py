@@ -58,7 +58,7 @@ def parse_msg(m: dict) -> dict | None:
     }
 
 
-def fetch_quotes(channels: list[str], timeout: int = 15) -> list[dict]:
+def fetch_quotes(channels: list[str], timeout: int = 8) -> list[dict]:
     """批次抓 MIS 報價。channels 如 ['tse_t00.tw','tse_2330.tw','otc_1591.tw']。"""
     if not channels:
         return []

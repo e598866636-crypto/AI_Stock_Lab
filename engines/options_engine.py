@@ -1,8 +1,8 @@
-import io
+from datetime import date, timedelta
 
 import pandas as pd
-import requests
 
+from engines.chip_report import PC_RATIO_CALIBER, PC_RATIO_URL, fetch_pc_ratio_history
 from engines.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -16,6 +16,10 @@ class OptionsEngine:
     官方公開網頁「臺指選擇權Put/Call比」
     (https://www.taifex.com.tw/cht/3/pcRatioExcel)——公開資料、免費、
     不需要金鑰，已實際抓取驗證過欄位格式與資料屬實（非憑印象假設）。
+    v2.9.60 起抓取/解析/比率重算統一走 engines.chip_report 的
+    fetch_pc_ratio_history()（與盤後籌碼快報同一來源、同一口徑
+    PC_RATIO_CALIBER），本引擎只負責轉成總經頁既有 DataFrame 格式
+    與雙向解讀文字，不再自抓 HTML 自算，避免兩套 PC ratio。
 
     ⚠️ 誠實揭露（範圍限制，務必先讀完再使用）：
       1. 只涵蓋「臺指選擇權(TXO)」這個大盤指數選擇權商品的 Put/Call Ratio
@@ -24,14 +28,12 @@ class OptionsEngine:
          選擇權鏈報價資料，TAIFEX雖然也有公開部分資料（例如選擇權每日
          Delta值），但格式較複雜、這次沒有實際抓取驗證過，暫不支援，
          避免用沒驗證過的假設格式硬做。
-      2. 這個頁面沒有提供公開的JSON/CSV純資料API，是TAIFEX官方的HTML
-         表格頁面，這裡用pandas.read_html解析表格——如果TAIFEX改版頁面
-         結構，這裡的解析邏輯需要同步調整（沿用stock_directory_engine.py
-         解析TWSE ISIN頁面的同樣技巧與同樣的維護風險，已有防禦性檢查：
-         解析不出預期欄位時回傳空表，不會用錯位欄位硬算）。
-      3. 預設頁面只顯示最近約20個交易日，不是任意long-range歷史查詢；
-         若要更長歷史需要另外處理TAIFEX的日期區間查詢參數，目前未驗證，
-         暫不支援，只呈現頁面預設的近期窗口。
+      2. 官方頁面為 HTML 表格，由 chip_report.parse_pc_ratio_html()
+         解析並以原始口數重算比率交叉驗證；欄位改版或重算不符時
+         回傳空表，不會用錯位欄位硬算。
+      3. 查詢窗口為最近約 35 個日曆日（約 20 餘交易日）；官方支援
+         日期區間參數（2026-12-28 實測可查任意月份），但總經頁
+         只需要近期窗口，故不拉長歷史。
       4. Put/Call Ratio 的解讀本身在市場上就有分歧：PCR偏高，有人解讀為
          「避險/看空需求較高」，也有人解讀為「情緒過度悲觀的反轉訊號」；
          PCR偏低同樣有兩種相反的解讀角度。本引擎只呈現數字與雙向的常見
@@ -43,7 +45,7 @@ class OptionsEngine:
     未來才能確認的判斷，沒有 look-ahead bias 疑慮。
     """
 
-    PCR_URL = "https://www.taifex.com.tw/cht/3/pcRatioExcel"
+    PCR_URL = PC_RATIO_URL  # 單一來源：engines.chip_report
     HEADERS = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0 Safari/537.36"
     }
@@ -78,7 +80,7 @@ class OptionsEngine:
         """
         from engines.db_engine import DatabaseEngine
 
-        cache_key = "taifex_txo_pcr"
+        cache_key = "taifex_txo_pcr_v2"  # v2: chip_report 單一來源口徑
         if use_cache:
             cached = DatabaseEngine.get_cache(cache_key, max_age_hours=max_age_hours)
             if cached is not None:
@@ -88,40 +90,24 @@ class OptionsEngine:
                     logger.exception('suppressed exception in %s', __name__)
 
         try:
-            resp = requests.get(OptionsEngine.PCR_URL, headers=OptionsEngine.HEADERS, timeout=15)
-            resp.raise_for_status()
-            tables = pd.read_html(io.StringIO(resp.text))
+            today = date.today()
+            rows = fetch_pc_ratio_history(today - timedelta(days=35), today)
         except Exception as e:
             OptionsEngine._record_fetch_error(f"{type(e).__name__}: {e}")
             return pd.DataFrame()
-
-        df = None
-        for t in tables:
-            cols = [str(c) for c in t.columns]
-            if any("賣權成交量" in c for c in cols):
-                df = t
-                break
-        if df is None or df.empty:
-            OptionsEngine._record_fetch_error("頁面解析成功但找不到PCR表格（TAIFEX可能已改版頁面結構）")
-            return pd.DataFrame()
-
-        df.columns = [str(c).strip() for c in df.columns]
-        if not set(OptionsEngine._COLUMN_RENAME.keys()).issubset(set(df.columns)):
-            # 欄位跟預期不符（TAIFEX可能改版了頁面結構），如實回傳空表，
-            # 不要用錯位的欄位硬算，避免產生看似正常、實則張冠李戴的數字。
-            OptionsEngine._record_fetch_error(f"欄位格式與預期不符，實際欄位：{list(df.columns)[:10]}")
+        if not rows:
+            OptionsEngine._record_fetch_error("官方 Put/Call 比表無資料列")
             return pd.DataFrame()
 
         OptionsEngine._last_fetch_error = None
-
-        df = df.rename(columns=OptionsEngine._COLUMN_RENAME)
-        numeric_cols = ["put_volume", "call_volume", "pcr_volume_pct", "put_oi", "call_oi", "pcr_oi_pct"]
-        for col in numeric_cols:
-            df[col] = pd.to_numeric(df[col].astype(str).str.replace(",", "", regex=False), errors="coerce")
-        df = df.dropna(subset=["pcr_oi_pct"]).reset_index(drop=True)
-
-        # TAIFEX頁面預設是「新到舊」排序，反轉成「舊到新」方便畫時間序列折線圖
-        df = df.iloc[::-1].reset_index(drop=True)
+        # 轉成總經頁既有欄位/日期格式（舊到新），介面不變
+        df = pd.DataFrame([{
+            "date": r["date"].replace("-", "/"),
+            "put_volume": r["put_volume"], "call_volume": r["call_volume"],
+            "pcr_volume_pct": r["pc_volume_ratio"],
+            "put_oi": r["put_oi"], "call_oi": r["call_oi"],
+            "pcr_oi_pct": r["pc_ratio"],
+        } for r in rows])
 
         if use_cache and not df.empty:
             try:
@@ -168,6 +154,8 @@ class OptionsEngine:
             "date": str(latest["date"]),
             "pcr_oi_pct": round(pcr_oi, 2),
             "pcr_volume_pct": round(pcr_vol, 2),
+            "pc_ratio_caliber": PC_RATIO_CALIBER,
+            "put_oi": int(latest["put_oi"]), "call_oi": int(latest["call_oi"]),
             "history": df,
             "flags": flags,
         }

@@ -1,10 +1,23 @@
 # -*- coding: utf-8 -*-
 """盤後籌碼快報（v2.9.56 新增、v2.9.58 驗證防呆，原創實作）。
 
-以 TWSE / TPEx / TAIFEX 官方公開資料計算：指數、台指期與期現價差、
-三大法人現貨金額與期貨淨部位、散戶指標、PC ratio、類股資金占比。
+以 TWSE / TPEx / TAIFEX 官方公開資料計算：指數（含櫃買指數）、台指期
+與期現價差、三大法人現貨金額與期貨淨部位、前五大/前十大交易人淨部位、
+散戶指標、PC ratio、VIX（臺指選擇權波動率指數）、類股資金占比。
 抓不到的項目列入 missing 標示缺項，不編造、不抄襲任何期貨商快報。
 歷史累積存入 DB 表 chip_daily_history（date + JSON payload）。
+
+v2.9.60 口徑收斂：
+- PC ratio 單一來源在本模組（fetch_pc_ratio / fetch_pc_ratio_history，
+  TAIFEX 官方「臺指選擇權 Put/Call 比」表，口徑見 PC_RATIO_CALIBER）；
+  options_engine 總經頁改呼叫同一函數，不再自抓自算。
+  2026-12-24 實抓驗證：賣權未平倉 57,700 / 買權 96,253 = 59.95%，
+  與選擇權每日行情 CSV 逐履約價加總完全一致。
+- 櫃買指數（TPEx 官方月查詢 JSON）、前五大/前十大交易人
+  （TAIFEX 大額交易人下載，TX 所有月份合計 999999、交易人類別 0）、
+  VIX（TAIFEX 每日收盤下載檔，Daily Index 欄）補齊，不再硬編缺項。
+  2026-12-24 實抓：櫃買 290.22（+0.28，+0.10%）、前五大 +28,508 口、
+  前十大 +14,343 口、VIX 37.88，皆與儀表板/推播已知值一致。
 """
 from __future__ import annotations
 
@@ -13,6 +26,7 @@ import io
 import json
 import logging
 import os
+import re
 import sqlite3
 from datetime import date, timedelta
 
@@ -20,6 +34,17 @@ import requests
 
 logger = logging.getLogger(__name__)
 HEADERS = {"User-Agent": "Mozilla/5.0"}
+
+# PC ratio 單一口徑（盤後快報、總經頁、儀表板/推播共用此定義）
+PC_RATIO_CALIBER = ("TXO 所有月份（含週契約）Put/Call 未平倉比（%）"
+                    "＝賣權未平倉量÷買權未平倉量×100；"
+                    "成交量比之成交量含一般＋盤後時段")
+PC_RATIO_URL = "https://www.taifex.com.tw/cht/3/pcRatioExcel"
+TPEX_INDEX_URL = "https://www.tpex.org.tw/www/zh-tw/indexInfo/inx"
+LARGE_TRADERS_URL = "https://www.taifex.com.tw/cht/3/largeTraderFutDown"
+# VIX 每日收盤檔（月檔；官方僅保留近約 3 個月，逾窗抓不到標 missing）
+VIX_DAILY_URL = ("https://www.taifex.com.tw/file/taifex/Dailydownload/"
+                 "vix/log2data_eng/{yyyymm}new.txt")
 SECTOR_GROUPS = {
     "半導體": ["半導體業"],
     "電子零組件": ["電子零組件業"],
@@ -37,11 +62,25 @@ def _num(text) -> float:
         return 0.0
 
 
-def _get(session, url, params=None, timeout=20):
+def _get(session, url, params=None, timeout=10):
+    """GET 官方端點；連線中斷（IncompleteRead 等）重試一次再放棄。
+
+    2026-12-28 實抓 TAIFEX futContractsDateDown 曾回傳截斷內容，
+    單次失敗就標 missing 會讓快報無謂缺項，故重試一次（間隔 1 秒）。
+    """
+    import time
     sess = session or requests
-    resp = sess.get(url, params=params, headers=HEADERS, timeout=timeout)
-    resp.raise_for_status()
-    return resp
+    for attempt in range(2):
+        try:
+            resp = sess.get(url, params=params, headers=HEADERS, timeout=timeout)
+            resp.raise_for_status()
+            _ = resp.content  # 觸發完整讀取，截斷在此拋錯以便重試
+            return resp
+        except requests.exceptions.RequestException as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            if attempt or status in (403, 429):  # 被節流/挑戰時不重試加重
+                raise
+            time.sleep(1.0)
 
 
 # ---------- 純解析函式（可單元測試） ----------
@@ -138,18 +177,175 @@ def parse_fut_daily_csv(text: str, contract: str) -> dict:
             "contract_month": (near.get("到期月份(週別)") or "").strip()}
 
 
-def parse_opt_pc_ratio(text: str) -> float | None:
-    """TXO 所有月份 Put/Call 未平倉比（%），一般時段。"""
-    put = call = 0.0
+def parse_opt_pc_detail(text: str) -> dict | None:
+    """選擇權每日行情 CSV 逐履約價加總的 PC 明細（交叉驗證用）。
+
+    未平倉只計一般時段（盤後時段未沖銷欄為空）；成交量計一般＋盤後，
+    與 TAIFEX Put/Call 比表口徑一致（2026-12-24 兩邊數字完全相同）。
+    正式顯示走 fetch_pc_ratio() 單一來源，本函數僅供驗證/後備比對。
+    """
+    put_oi = call_oi = put_vol = call_vol = 0.0
     for row in csv.DictReader(io.StringIO(text)):
-        if (row.get("交易時段") or "一般").strip() != "一般":
+        cp = (row.get("買賣權") or "").strip()
+        if cp not in ("賣權", "買權"):
             continue
-        oi = _num(row.get("未沖銷契約數"))
-        if (row.get("買賣權") or "").strip() == "賣權":
-            put += oi
-        elif (row.get("買賣權") or "").strip() == "買權":
-            call += oi
-    return round(put / call * 100, 2) if call else None
+        vol = _num(row.get("成交量"))
+        oi = _num(row.get("未沖銷契約數")) \
+            if (row.get("交易時段") or "一般").strip() == "一般" else 0.0
+        if cp == "賣權":
+            put_oi, put_vol = put_oi + oi, put_vol + vol
+        else:
+            call_oi, call_vol = call_oi + oi, call_vol + vol
+    if not call_oi:
+        return None
+    return {"put_oi": int(put_oi), "call_oi": int(call_oi),
+            "pc_ratio": round(put_oi / call_oi * 100, 2),
+            "put_volume": int(put_vol), "call_volume": int(call_vol),
+            "pc_volume_ratio": round(put_vol / call_vol * 100, 2)
+            if call_vol else None}
+
+
+def parse_opt_pc_ratio(text: str) -> float | None:
+    """TXO 所有月份 Put/Call 未平倉比（%）；口徑見 PC_RATIO_CALIBER。"""
+    detail = parse_opt_pc_detail(text)
+    return detail["pc_ratio"] if detail else None
+
+
+def parse_pc_ratio_html(text: str) -> list[dict]:
+    """TAIFEX「臺指選擇權 Put/Call 比」表 → 由舊到新的每日明細。
+
+    比率一律以賣權/買權原始口數重算，並與表上比率交叉驗證
+    （容差 0.02 個百分點），欄位/量級異常拋 ValueError 不硬湊。
+    每列：{date(ISO), put_volume, call_volume, pc_volume_ratio,
+           put_oi, call_oi, pc_ratio}（口、%）。
+    """
+    if "賣權未平倉量" not in text or "買權未平倉量" not in text:
+        raise ValueError("pcRatio table header unexpected")
+    rows = []
+    for cells in re.findall(r"<tr[^>]*>(.*?)</tr>", text, flags=re.S | re.I):
+        vals = [re.sub(r"<[^>]+>", "", c).strip()
+                for c in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>",
+                                    cells, flags=re.S | re.I)]
+        if len(vals) != 7 or not re.fullmatch(r"\d{4}/\d{1,2}/\d{1,2}", vals[0]):
+            continue
+        y, m, d = (int(x) for x in vals[0].split("/"))
+        put_vol, call_vol, vol_pct = _num(vals[1]), _num(vals[2]), _num(vals[3])
+        put_oi, call_oi, oi_pct = _num(vals[4]), _num(vals[5]), _num(vals[6])
+        if not (0 < call_oi < 5e6 and 0 <= put_oi < 5e6 and call_vol > 0):
+            raise ValueError(f"pcRatio magnitude unexpected: {vals}")
+        pc_ratio = round(put_oi / call_oi * 100, 2)
+        pc_vol = round(put_vol / call_vol * 100, 2)
+        if abs(pc_ratio - oi_pct) > 0.02 or abs(pc_vol - vol_pct) > 0.02:
+            raise ValueError(f"pcRatio recompute mismatch: {vals}")
+        rows.append({"date": date(y, m, d).isoformat(),
+                     "put_volume": int(put_vol), "call_volume": int(call_vol),
+                     "pc_volume_ratio": pc_vol,
+                     "put_oi": int(put_oi), "call_oi": int(call_oi),
+                     "pc_ratio": pc_ratio})
+    if not rows:
+        raise ValueError("pcRatio table has no data rows")
+    return sorted(rows, key=lambda r: r["date"])
+
+
+def fetch_pc_ratio_history(start: date, end: date, session=None) -> list[dict]:
+    """官方 Put/Call 比歷史（單一來源；options_engine 亦呼叫此函數）。"""
+    text = _get(session, PC_RATIO_URL,
+                {"queryStartDate": start.strftime("%Y/%m/%d"),
+                 "queryEndDate": end.strftime("%Y/%m/%d")}).text
+    return parse_pc_ratio_html(text)
+
+
+def fetch_pc_ratio(day: date, session=None) -> dict | None:
+    """單日 PC 明細；該日非交易日/官方無資料回 None（不拿別日冒充）。"""
+    for row in fetch_pc_ratio_history(day, day, session=session):
+        if row["date"] == day.isoformat():
+            return row
+    return None
+
+
+def parse_tpex_index(payload: dict, expected_date: str) -> dict:
+    """TPEx 櫃買指數月查詢 JSON → 指定日 {close, change, pct, open, high, low}。
+
+    expected_date 為 ISO 日期；找不到該日（假日/未公布）拋 ValueError。
+    pct 以漲跌點數回推昨收計算，與官方漲跌幅一致（290.22/+0.28→+0.10%）。
+    """
+    if payload.get("stat") not in (None, "ok", "OK"):
+        raise ValueError(f"TPEx index stat={payload.get('stat')}")
+    want = expected_date.replace("-", "/")
+    for table in payload.get("tables", []):
+        fields = [str(f).strip() for f in table.get("fields", [])]
+        if "收市" not in fields or "日期" not in fields:
+            continue
+        idx = {n: i for i, n in enumerate(fields)}
+        for row in table.get("data", []):
+            if str(row[idx["日期"]]).strip() != want:
+                continue
+            close = _num(row[idx["收市"]])
+            change = _num(row[idx["漲/跌"]]) if "漲/跌" in idx else 0.0
+            high = _num(row[idx["最高"]]) if "最高" in idx else close
+            low = _num(row[idx["最低"]]) if "最低" in idx else close
+            if not (10 < close < 5000) or not (low - 0.01 <= close <= high + 0.01):
+                raise ValueError(f"TPEx index magnitude unexpected: {row}")
+            prev = close - change
+            return {"close": close, "change": change,
+                    "pct": round(change / prev * 100, 2) if prev else None,
+                    "open": _num(row[idx["開市"]]) if "開市" in idx else None,
+                    "high": high, "low": low}
+    raise ValueError(f"TPEx index has no row for {expected_date}")
+
+
+def parse_large_traders_csv(text: str, expected_date: str) -> dict:
+    """TAIFEX 大額交易人未沖銷部位 → 臺股期貨前五大/前十大淨部位（口）。
+
+    口徑：商品 TX（臺股期貨，TX+MTX/4+TMF/20 換算）、到期月份 999999
+    （所有月份合計）、交易人類別 0（所有交易人）。expected_date 為
+    YYYY/MM/DD。淨部位＝買方－賣方，並驗證前十大涵蓋前五大等量級關係。
+    """
+    for row in csv.DictReader(io.StringIO(text)):
+        if (row.get("日期") or "").strip() != expected_date:
+            continue
+        if (row.get("商品(契約)") or "").strip() != "TX":
+            continue
+        if (row.get("到期月份(週別)") or "").strip() != "999999":
+            continue
+        if (row.get("交易人類別") or "").strip() != "0":
+            continue
+        top5_long = int(_num(row.get("前五大交易人買方")))
+        top5_short = int(_num(row.get("前五大交易人賣方")))
+        top10_long = int(_num(row.get("前十大交易人買方")))
+        top10_short = int(_num(row.get("前十大交易人賣方")))
+        oi = int(_num(row.get("全市場未沖銷部位數")))
+        if not (0 < oi < 2_000_000 and top10_long >= top5_long >= 0
+                and top10_short >= top5_short >= 0
+                and top10_long <= oi and top10_short <= oi):
+            raise ValueError(f"large traders magnitude unexpected: {row}")
+        return {"top5_net": top5_long - top5_short,
+                "top10_net": top10_long - top10_short,
+                "top5_long": top5_long, "top5_short": top5_short,
+                "top10_long": top10_long, "top10_short": top10_short,
+                "open_interest": oi, "contract": "TX",
+                "scope": "所有月份合計；TX+MTX/4+TMF/20 換算口數"}
+    raise ValueError(f"large traders has no TX all-months row for {expected_date}")
+
+
+def parse_vix_daily(text: str, expected_ymd: str) -> dict:
+    """TAIFEX VIX 每日收盤月檔 → 指定日 {close, last_1min_avg, date}。
+
+    close 取 Daily Index 欄（儀表板/推播口徑；2026-12-24 為 37.88，
+    最後 1 分鐘均值 37.89 另列 last_1min_avg）。逾官方保留窗會拿到
+    404 頁面，表頭驗證不過即拋 ValueError，由呼叫端標 missing。
+    """
+    if "Daily Index" not in text:
+        raise ValueError("VIX daily file header unexpected (out of window?)")
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 4 and parts[0] == expected_ymd:
+            close, avg = _num(parts[2]), _num(parts[3])
+            if not (5 < close < 200 and 5 < avg < 200):
+                raise ValueError(f"VIX magnitude unexpected: {line}")
+            return {"close": close, "last_1min_avg": avg,
+                    "date": f"{expected_ymd[:4]}-{expected_ymd[4:6]}-{expected_ymd[6:]}"}
+    raise ValueError(f"VIX daily file has no row for {expected_ymd}")
 
 
 def retail_indicator(total_oi: float, inst_long: float, inst_short: float) -> float | None:
@@ -233,7 +429,9 @@ def fetch_chip_report(day: date, session=None) -> dict:
     """組裝單日盤後籌碼快報；各區塊獨立 try，失敗列 missing 不編造。"""
     report = {"date": day.isoformat(), "indices": {}, "futures": {}, "inst_cash": {},
               "inst_futures": {}, "retail": {}, "sectors": [], "missing": [],
-              "sources": "TWSE/TAIFEX 官方公開資料"}
+              "pc_ratio": None, "pc_detail": {}, "pc_ratio_caliber": PC_RATIO_CALIBER,
+              "large_traders": {}, "vix": None, "vix_detail": {},
+              "sources": "TWSE/TPEx/TAIFEX 官方公開資料"}
     ymd, slash = day.strftime("%Y%m%d"), day.strftime("%Y/%m/%d")
 
     def section(name, fn):
@@ -246,7 +444,7 @@ def fetch_chip_report(day: date, session=None) -> dict:
     def _indices():
         payload = _get(session, "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX",
                        {"date": ymd, "type": "IND", "response": "json"}).json()
-        report["indices"] = parse_mi_index(payload)
+        report["indices"].update(parse_mi_index(payload))
         if "taiex" not in report["indices"]:
             raise ValueError("no taiex")
 
@@ -288,13 +486,28 @@ def fetch_chip_report(day: date, session=None) -> dict:
             report["retail"][key] = retail_indicator(
                 daily.get("open_interest", 0), inst_long, inst_short)
 
+    def _otc():
+        payload = _get(session, TPEX_INDEX_URL,
+                       {"date": slash, "response": "json"}).json()
+        report["indices"]["otc"] = parse_tpex_index(payload, day.isoformat())
+
+    def _large_traders():
+        report["large_traders"] = parse_large_traders_csv(_get(
+            session, LARGE_TRADERS_URL,
+            {"queryStartDate": slash, "queryEndDate": slash}).text, slash)
+
+    def _vix():
+        detail = parse_vix_daily(_get(
+            session, VIX_DAILY_URL.format(yyyymm=day.strftime("%Y%m"))).text, ymd)
+        report["vix"] = detail["close"]
+        report["vix_detail"] = detail
+
     def _pc():
-        report["pc_ratio"] = parse_opt_pc_ratio(_get(
-            session, "https://www.taifex.com.tw/cht/3/optDataDown",
-            {"down_type": "1", "commodity_id": "TXO",
-             "queryStartDate": slash, "queryEndDate": slash}).text)
-        if report["pc_ratio"] is None:
+        detail = fetch_pc_ratio(day, session=session)
+        if detail is None:
             raise ValueError("no pc ratio")
+        report["pc_ratio"] = detail["pc_ratio"]
+        report["pc_detail"] = detail
 
     def _sectors():
         text = _get(session, "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY_ALL",
@@ -318,22 +531,43 @@ def fetch_chip_report(day: date, session=None) -> dict:
         if not report["sectors"]:
             raise ValueError("no sectors")
 
-    for name, fn in (("指數", _indices), ("三大法人現貨", _cash), ("期貨", _futures),
-                     ("散戶指標", _retail), ("PC ratio", _pc), ("類股占比", _sectors)):
-        section(name, fn)
-    # 官方公開下載未提供穩定端點者，誠實標缺項（不以第三方快報數字冒充）
-    report["missing"] += ["櫃買指數", "前五大/前十大交易人", "VIX"]
+    sections = (("指數", _indices), ("櫃買指數", _otc),
+                ("三大法人現貨", _cash), ("期貨", _futures),
+                ("前五大/前十大交易人", _large_traders),
+                ("散戶指標", _retail), ("PC ratio", _pc), ("VIX", _vix),
+                ("類股占比", _sectors))
+    if session is None:
+        # 真實抓取平行跑九區塊（各寫不同 report 鍵），避免逐一等待逾時；
+        # 測試注入 fake session 時維持循序，行為可預測。
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=5) as pool:
+            list(pool.map(lambda nf: section(nf[0], nf[1]), sections))
+    else:
+        for name, fn in sections:
+            section(name, fn)
+    # 期現價差在全部區塊完成後計算（平行抓取時 _futures 可能先於 _indices）
+    taiex = (report["indices"].get("taiex") or {}).get("close")
+    if report["futures"].get("close") and taiex:
+        report["futures"]["basis"] = round(report["futures"]["close"] - taiex, 2)
     return report
 
 
 def latest_chip_report(session=None, lookback: int = 7) -> dict:
-    """往回找最近一個有加權指數資料的交易日快報。"""
+    """往回找最近一個有加權指數資料的交易日快報。
+
+    v2.9.60：先以 MI_INDEX 單一請求探測交易日，確定日期才抓完整快報，
+    避免盤前/假日對每個候選日都跑全部九個區塊（曾逾 30 秒）。"""
     cursor = date.today()
     for _ in range(lookback):
         if cursor.weekday() < 5:
-            report = fetch_chip_report(cursor, session=session)
-            if report["indices"].get("taiex"):
-                return report
+            try:
+                payload = _get(session, "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX",
+                               {"date": cursor.strftime("%Y%m%d"), "type": "IND",
+                                "response": "json"}).json()
+                if "taiex" in parse_mi_index(payload):
+                    return fetch_chip_report(cursor, session=session)
+            except Exception:
+                logger.exception("chip report date probe failed for %s", cursor)
         cursor -= timedelta(days=1)
     return {"date": date.today().isoformat(), "missing": ["全部（近 7 日無官方資料）"],
             "indices": {}, "sectors": []}

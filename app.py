@@ -119,7 +119,7 @@ def _render_wantgoo_links(keys=None, ticker=None):
         st.caption(f"玩股網連結暫無法產生：{_e}")
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.59", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.60", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
@@ -312,7 +312,7 @@ section[data-testid="stSidebar"] .stRadio label{border-radius:10px;padding:6px 1
 
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.59</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.60</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -534,8 +534,8 @@ with st.sidebar:
             "並依連續天數排序做成多張 Top N 排行榜。"
         )
         st.caption(
-            "⚠️ 借券（證券借貸）尚未支援：TWSE 借券頁面確認資料存在，但機器可讀"
-            "查詢端點尚未確認，此排行榜暫時無法產生，不會用假資料填充。"
+            "借券（證券借貸）餘額連續增減已納入（TWSE TWT72U 官方資料）；"
+            "抓不到時標示缺項，不用假資料填充。"
         )
         st.caption(
             "⚠️ Chip Score 是主觀指定、未經回測驗證的複合分數（is_validated=False），"
@@ -643,7 +643,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.59")
+    st.caption("版本：TQAI Pro Enterprise v2.9.60")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # 🎯 Anna 股票操作區（v2.9.52）：Anna 選股台（短線/隔日沖/波段/長線）
@@ -673,7 +673,7 @@ if mode == "🎯 Anna 股票操作區":
         _cand = [r for r in _rows if (r.get("trend_score") or 0) >= 45][:30]
         _d = _intraday_cached(",".join(str(r["代號"]) for r in _cand)) if _cand else {}
         _intra = {q["code"]: q for q in _d.get("stocks", [])}
-        _picks = select_picks(_rows, _intra)
+        _picks, _excluded = select_picks(_rows, _intra, return_excluded=True)
         # 補抓所有入選股的 MIS 盤中價（波段/長線入選者可能不在前 30 候選內）
         _missing = sorted({pk["code"] for _l in _picks.values() for pk in _l} - set(_intra))
         if _missing:
@@ -701,6 +701,12 @@ if mode == "🎯 Anna 股票操作區":
                            "停損": pk["stop"], "目標": pk["target"],
                            "失效條件": pk["invalidation"], "機率": pk["probability"]}
                           for pk in _picks[_hz]], width="stretch", hide_index=True)
+        st.caption("v2.9.60 過濾：流動性（近20日均成交金額≥5,000萬且均量≥300張）、"
+                   "短線/隔日沖量能與近漲停不追、波段乖離季線≤25%、長線不破季線；"
+                   "機率為公式估計未校準。")
+        if _excluded:
+            with st.expander(f"被過濾排除的候選（{len(_excluded)} 檔，含原因）"):
+                st.dataframe(_excluded, width="stretch", hide_index=True)
         st.markdown("#### 風控規則")
         for _r in RISK_RULES:
             st.markdown(f"- {_r}")
@@ -727,14 +733,14 @@ if mode == "📰 盤後籌碼快報":
                 f"<div style='opacity:.7;font-size:.85em'>{label}</div>"
                 f"<div style='font-size:1.35em;font-weight:700'>{value}</div>{sub}</div>")
     _idx = _rep.get("indices") or {}
-    _cols = st.columns(4)
-    for _c, (_k, _lab) in zip(_cols, [("taiex", "加權"), ("electronics", "電子"),
-                                      ("financial", "金融")]):
+    _cols = st.columns(5)
+    for _c, (_k, _lab) in zip(_cols, [("taiex", "加權"), ("otc", "櫃買"),
+                                      ("electronics", "電子"), ("financial", "金融")]):
         _v = _idx.get(_k)
         _c.markdown(_card(_lab, f"{_v['close']:,.2f}" if _v else "缺項",
                           _v["pct"] if _v else None), unsafe_allow_html=True)
     _fut = _rep.get("futures") or {}
-    _cols[3].markdown(_card("台指期 / 期現價差",
+    _cols[4].markdown(_card("台指期 / 期現價差",
                             f"{_fut.get('close','缺項')} / {_fut.get('basis','缺項')}",
                             _fut.get("pct")), unsafe_allow_html=True)
     _cash, _ifut = _rep.get("inst_cash") or {}, _rep.get("inst_futures") or {}
@@ -747,9 +753,26 @@ if mode == "📰 盤後籌碼快報":
     _ret = _rep.get("retail") or {}
     _cols = st.columns(4)
     for _c, _lab, _val in zip(_cols, ["小台散戶指標", "微台散戶指標", "PC ratio", "VIX"],
-                              [_ret.get("mtx"), _ret.get("tmf"), _rep.get("pc_ratio"), None]):
-        _c.markdown(_card(_lab, f"{_val}%" if _val is not None else "缺項"),
+                              [_ret.get("mtx"), _ret.get("tmf"), _rep.get("pc_ratio"),
+                               _rep.get("vix")]):
+        _suffix = "" if _lab == "VIX" else "%"
+        _c.markdown(_card(_lab, f"{_val}{_suffix}" if _val is not None else "缺項"),
                     unsafe_allow_html=True)
+    st.caption(f"PC ratio 口徑：{_rep.get('pc_ratio_caliber', 'TXO 所有月份 Put/Call 未平倉比')}")
+    _lt = _rep.get("large_traders") or {}
+    st.markdown("#### 大額交易人（台指期，所有月份合計）")
+    if _lt:
+        _lc = st.columns(2)
+        _lc[0].markdown(_card("前五大淨部位(口)", f"{_lt.get('top5_net'):,}"
+                              if _lt.get("top5_net") is not None else "缺項"),
+                        unsafe_allow_html=True)
+        _lc[1].markdown(_card("前十大淨部位(口)", f"{_lt.get('top10_net'):,}"
+                              if _lt.get("top10_net") is not None else "缺項"),
+                        unsafe_allow_html=True)
+        if _lt.get("scope"):
+            st.caption(str(_lt["scope"]))
+    else:
+        st.info("大額交易人缺項（官方資料未取得）。")
     st.markdown("#### 類股雷達｜資金占比")
     if _rep.get("sectors"):
         st.dataframe(_rep["sectors"], width="stretch", hide_index=True)
@@ -778,15 +801,16 @@ if mode == "🔁 連買連賣統計":
     import engines.streak_stats as _streak_mod
     _il_streak.reload(_streak_mod)
     ACTORS, filter_streak_rows = _streak_mod.ACTORS, _streak_mod.filter_streak_rows
+    BACKFILL_DAYS = _streak_mod.BACKFILL_DAYS
     streak_summary, sync_streak_history = _streak_mod.streak_summary, _streak_mod.sync_streak_history
     st.markdown("### 🔁 連買連賣統計")
     st.caption("上市 T86＋上櫃官方明細，排除 ETF；連買/連賣天數與累計張數，"
                "狀態描述，非買賣建議。")
     _actor_label = st.radio("法人別", list(ACTORS.values()), horizontal=True, key="streak_actor")
     _actor = [k for k, v in ACTORS.items() if v == _actor_label][0]
-    if st.button("🔄 回補/更新連買連賣歷史（上限 40 交易日）", key="streak_sync"):
+    if st.button(f"🔄 回補/更新連買連賣歷史（上限 {BACKFILL_DAYS} 交易日）", key="streak_sync"):
         with st.spinner("回補官方法人明細…"):
-            _sync = sync_streak_history(days=20)
+            _sync = sync_streak_history(days=BACKFILL_DAYS)
         st.success(f"已存 {_sync['stored_days']} 個交易日，最新 {_sync['latest_date']}"
                    f"；缺口：{_sync['missing'] or '無'}")
     _sum = streak_summary(_actor)
@@ -794,8 +818,8 @@ if mode == "🔁 連買連賣統計":
             and not os.environ.get("PYTEST_CURRENT_TEST")
             and os.environ.get("TQAI_DISABLE_STREAK_AUTO_SYNC") != "1"):
         st.session_state["streak_auto_sync_done"] = True
-        with st.spinner("首次開啟，自動回補連買連賣歷史（上限 20 交易日）…"):
-            _sync = sync_streak_history(days=20)
+        with st.spinner(f"首次開啟，自動回補連買連賣歷史（上限 {BACKFILL_DAYS} 交易日，首次約1-3分鐘）…"):
+            _sync = sync_streak_history(days=BACKFILL_DAYS)
         st.success(f"自動回補完成：已存 {_sync['stored_days']} 個交易日，"
                    f"最新 {_sync['latest_date']}；缺口：{_sync['missing'] or '無'}")
         _sum = streak_summary(_actor)
@@ -810,7 +834,7 @@ if mode == "🔁 連買連賣統計":
         _fc1, _fc2 = st.columns(2)
         _fmode = _fc1.radio("天數篩選", ["全部", "至少", "剛好"], horizontal=True,
                             key="streak_filter_mode")
-        _fdays = _fc2.slider("天數", 1, 20, 5, key="streak_filter_days",
+        _fdays = _fc2.slider("天數", 1, BACKFILL_DAYS, 5, key="streak_filter_days",
                              disabled=(_fmode == "全部"))
         # v2.9.59：以全體名單篩選計數（與總覽一致），清單僅顯示前 20 名
         _buy_all = filter_streak_rows(_sum.get("buy_all") or _sum["buy_top"], _fmode, _fdays)
@@ -875,9 +899,9 @@ if mode == "🏠 操作總覽":
         st.warning("目前無法確認資料狀態。請前往資料修復中心重新診斷，暫勿將未驗證資料用於近期交易決策。")
     st.markdown("### 今日重點")
     _focus = st.columns(3)
-    _focus[0].markdown('<div class="tqai-home-card"><h3>📈 大盤狀態</h3><p>先看市場條與排行榜交集多空檔數，判斷今天是進攻還是防守。</p></div>', unsafe_allow_html=True)
-    _focus[1].markdown('<div class="tqai-home-card"><h3>⭐ 我的追蹤</h3><p>從排行榜多方交集挑候選，再進個股分析看 K-Zone 與法人。</p></div>', unsafe_allow_html=True)
-    _focus[2].markdown('<div class="tqai-home-card"><h3>⚠️ 今日異常</h3><p>籌碼日報看法人買賣超集中在哪；資料異常先修再看訊號。</p></div>', unsafe_allow_html=True)
+    _focus[0].markdown(f'<div class="tqai-home-card"><h3>📈 資料狀態</h3><p>品質 {str(_home_status).upper()}｜快取 {_home_db.get("cached_tickers", 0):,} 檔｜最新行情 {_home_latest}。先確認資料可信再看訊號。</p></div>', unsafe_allow_html=True)
+    _focus[1].markdown(f'<div class="tqai-home-card"><h3>⭐ 候選流程</h3><p>排行榜交集挑候選（快取 {_home_tickers:,} 檔），再進個股分析看 K-Zone 與法人複核。</p></div>', unsafe_allow_html=True)
+    _focus[2].markdown(f'<div class="tqai-home-card"><h3>⚠️ 待處理異常</h3><p>目前 {_home_issue_count:,} 項資料提醒；異常先修再看訊號，詳見資料修復中心。</p></div>', unsafe_allow_html=True)
     _render_intraday()
     _render_wantgoo_links()
     st.markdown("### 選擇工作流程")
@@ -1694,7 +1718,7 @@ if mode == "📊 籌碼戰情室":
             if cf_result.get("margin_status_message"):
                 st.caption(f"⚠️ 融資融券資料：{cf_result['margin_status_message']}")
 
-            cf_tab1, cf_tab2, cf_tab3 = st.tabs(["🏛️ 三大法人連續買賣", "💰 融資融券連續增減", "🏆 綜合 Chip Score"])
+            cf_tab1, cf_tab2, cf_tab4, cf_tab3 = st.tabs(["🏛️ 三大法人連續買賣", "💰 融資融券連續增減", "📦 借券餘額連續增減", "🏆 綜合 Chip Score"])
 
             with cf_tab1:
                 inst_category = st.selectbox("選擇法人類別", ["三大法人合計", "外資", "投信", "自營商"], key="cf_inst_category")
@@ -1724,6 +1748,19 @@ if mode == "📊 籌碼戰情室":
                         st.dataframe(margin_rankings["融券"].get("連增前N名", pd.DataFrame()), width="stretch", hide_index=True)
                         st.markdown("#### 🟢 融券連續減少前 N 名（空方回補）")
                         st.dataframe(margin_rankings["融券"].get("連減前N名", pd.DataFrame()), width="stretch", hide_index=True)
+
+            with cf_tab4:
+                _lending = cf_result.get("lending_rankings") or {}
+                if not _lending:
+                    st.info("借券資料目前無法取得，此頁暫時無排行榜可顯示。")
+                else:
+                    lc1, lc2 = st.columns(2)
+                    with lc1:
+                        st.markdown("#### 🔴 借券餘額連續增加前 N 名（空方布局增加）")
+                        st.dataframe(_lending.get("連增前N名", pd.DataFrame()), width="stretch", hide_index=True)
+                    with lc2:
+                        st.markdown("#### 🟢 借券餘額連續減少前 N 名（借券回補）")
+                        st.dataframe(_lending.get("連減前N名", pd.DataFrame()), width="stretch", hide_index=True)
 
             with cf_tab3:
                 st.warning(
