@@ -62,5 +62,4 @@ def test_zero_liquidity_is_missing_not_zero_yi():
 
 def test_conditions_deduped():
     assert len(CONDITIONS) == 13
-    assert "趨勢狀態分數≥70" not in CONDITIONS
-    assert "trend_score≥70" in CONDITIONS
+    assert list(CONDITIONS).count("趨勢強度指數≥70") == 1

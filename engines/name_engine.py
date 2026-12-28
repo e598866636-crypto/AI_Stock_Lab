@@ -4,7 +4,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-LOGIC_VERSION = 66  # v2.9.66；app 以此偵測熱重載舊模組
+LOGIC_VERSION = 67  # v2.9.67 改名；原 v2.9.66；app 以此偵測熱重載舊模組
 
 import pandas as pd
 
@@ -16,8 +16,8 @@ class NameEngine:
     🏷️ 名稱標籤引擎 (Name & Market Tagging Engine) - TQAI Pro v2.7
 
     背景：
-    此前系統各處（掃描結果表、產業排名、個股戰情室標題...）只顯示股票代碼，
-    使用者得自己記代碼對應公司名稱；跨市場（上市／上櫃／興櫃／ETF）掃描時
+    此前系統各處（篩選結果表、產業排名、個股監測標題...）只顯示股票代碼，
+    使用者得自己記代碼對應公司名稱；跨市場（上市／上櫃／興櫃／ETF）篩選時
     尤其不直覺，也容易在跨引擎顯示時（Scanner／Industry／Dashboard）各自
     土法煉鋼維護一份對照表，彼此漸漸兜不起來。
 
@@ -27,7 +27,7 @@ class NameEngine:
     ⚠️ 限制與設計取捨：
     1. NAME_MAP／MARKET_TYPE_OVERRIDES 是內建的靜態對照表，目前只涵蓋本專案
        觀察名單與常見 ETF 出現過的代碼。若代碼不在表內，get_name() 回傳
-       「未知名稱」而不是拋例外，確保掃描全市場時單一未知代碼不會中斷整條
+       「未知名稱」而不是拋例外，確保篩選全市場時單一未知代碼不會中斷整條
        pipeline（呼應 ScannerEngine.scan() 本來就有的 try/except 容錯設計）。
     2. 興櫃 (Emerging Stock Market) 目前沒有內建代碼清單 —— 主因是
        yfinance 對興櫃股票的資料覆蓋率非常低（見 data_engine.py 的說明），
@@ -167,7 +167,7 @@ class NameEngine:
     def tag_dataframe(df: pd.DataFrame, code_col: str = "代碼", name_col: str = "名稱",
                        tag_col: str = "標的", market_col: str = "市場別") -> pd.DataFrame:
         """
-        為掃描結果 DataFrame 統一補上名稱／標籤／市場別欄位。
+        為篩選結果 DataFrame 統一補上名稱／標籤／市場別欄位。
         不修改／覆蓋原始代碼欄位，確保後續 join、篩選仍可用純代碼比對，
         不會因為欄位被改成 '[2330] 台積電' 這種複合字串而找不到對應列。
         """

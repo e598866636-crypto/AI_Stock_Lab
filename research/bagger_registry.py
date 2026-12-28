@@ -31,9 +31,9 @@ def list_candidates(path: Optional[str] = None) -> List[Dict[str, Any]]:
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        raise ValueError(f"百倍股研究候選檔無法讀取，為避免覆寫損壞資料已停止：{exc}") from exc
+        raise ValueError(f"長期複利研究候選檔無法讀取，為避免覆寫損壞資料已停止：{exc}") from exc
     if not isinstance(data, list):
-        raise ValueError("百倍股研究候選檔格式錯誤，預期為 JSON 陣列。")
+        raise ValueError("長期複利研究候選檔格式錯誤，預期為 JSON 陣列。")
     return data
 
 

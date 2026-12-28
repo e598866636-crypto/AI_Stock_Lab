@@ -13,9 +13,9 @@ class BacktestEngine:
        exit_score_threshold），並允許回測時使用跟顯示邏輯不同的組合，同時把
        這件事在 summary 裡明講出來（'note' 欄位），避免使用者誤以為這是嚴謹的
        樣本外驗證。
-    2. 【風控斷點未被使用】原本完全忽略 StrategyEngine 算出的 ATR 停損/停利，只靠
-       ai_score 掉到 45 以下才出場 —— 跟前端展示的「動態風險預算」是兩套邏輯。
-       現在停損（stop_loss）／停利（target_1）會用當日 High/Low 觸價判斷，
+    2. 【風控斷點未被使用】原本完全忽略 StrategyEngine 算出的 ATR 參考停損/停利，只靠
+       ai_score 掉到 45 以下才出場 —— 跟前端展示的「風險預算試算」是兩套邏輯。
+       現在參考停損（stop_loss）／停利（target_1）會用當日 High/Low 觸價判斷，
        優先於 ai_score 出場，是主要風控機制。
     3. 【同根 K 棒撮合】原本訊號當天用同一根 K 棒的收盤價成交，等於用「已經知道
        當天收盤」的價格去執行「當天才產生」的訊號，不符合實際下單流程。改為
@@ -24,7 +24,7 @@ class BacktestEngine:
        可調的買賣手續費與賣出證交稅（預設近似台股實際稅費）。
     5. 【全倉進出】原本每筆訊號都全倉買賣，沒有部位控管；加入 position_size_pct
        參數，預設保留 1.0（全倉）以維持相容，但讓使用者可以調整。
-    6. 名稱更正：這是「全樣本內回測 (In-Sample Backtest)」，不是 Walk-Forward
+    6. 名稱更正：這是「樣本內回測 (In-Sample Backtest)」，不是 Walk-Forward
        樣本外驗證，兩者意義不同，避免誤導。
 
     ⚠️ 修正說明（v2.9.7 新增，專業投資角度覆核後補上）：
@@ -62,12 +62,12 @@ class BacktestEngine:
         slippage_bps: float = 0.0  # 建議實務評估傳 5；預設 0 維持舊口徑相容,
     ):
         """
-        執行全樣本內回測（非樣本外 Walk-Forward 驗證）。
+        執行樣本內回測（非樣本外 Walk-Forward 驗證）。
 
         參數：
             entry_threshold      進場門檻（ai_score 高於此值觸發買進意圖）
             exit_score_threshold 訊號面出場門檻（ai_score 低於此值觸發賣出意圖，
-                                  次於 ATR 停損停利）
+                                  次於 ATR 參考停損停利）
             use_atr_exit         是否啟用 stop_loss / target_1 觸價出場（建議開啟，
                                   這是修正前版本完全缺漏的風控機制）
             position_size_pct    每次進場動用的資金比例（1.0 = 全倉）
@@ -195,11 +195,11 @@ class BacktestEngine:
                         entry_target = np.nan
                     pending_signal = None
 
-            # ---- 持倉中：優先檢查 ATR 停損停利觸價（用當日高低價判斷，較符合實際）----
+            # ---- 持倉中：優先檢查 ATR 參考停損停利觸價（用當日高低價判斷，較符合實際）----
             exited_intrabar = False
             if holding and use_atr_exit:
                 if pd.notna(entry_stop) and l <= entry_stop:
-                    fill_price = min(entry_stop, o) * (1 - slippage)  # 開盤跳空低於停損則以開盤價出場
+                    fill_price = min(entry_stop, o) * (1 - slippage)  # 開盤跳空低於參考停損則以開盤價出場
                     gross = position * fill_price
                     fee = gross * sell_fee_pct
                     tax = gross * sell_tax_pct
@@ -361,12 +361,12 @@ class BacktestEngine:
             'total_fees_paid': total_fees,
             'liquidity_realism': liquidity_realism,
             'exit_breakdown': {
-                '停損出場': stop_exits,
+                '參考停損出場': stop_exits,
                 '停利出場': target_exits,
-                '趨勢狀態分數轉弱出場': score_exits,
+                '趨勢強度指數轉弱出場': score_exits,
             },
             'note': (
-                "⚠️ 此為全樣本內回測 (In-Sample)，進出場門檻與策略引擎顯示門檻相同，"
+                "⚠️ 此為樣本內回測 (In-Sample)，進出場門檻與策略引擎顯示門檻相同，"
                 "不構成樣本外 (Out-of-Sample) 驗證，僅供邏輯檢視，不應直接作為績效保證。"
                 "既有 avg_win_pct/avg_loss_pct/expectancy_pct 採扣除買進手續費、賣出手續費與證交稅後的交易淨報酬；"
                 "gross_expectancy_pct 保留未扣交易成本的價格報酬作為對照。Profit Factor 以淨損益金額計算。"

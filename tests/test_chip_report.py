@@ -1,4 +1,4 @@
-"""盤後籌碼快報引擎測試（v2.9.56）。"""
+"""盤後籌碼報告引擎測試（v2.9.56）。"""
 from engines.chip_report import (parse_bfi82u, parse_fut_contracts_csv,
                                  parse_fut_daily_csv, parse_mi_index,
                                  parse_opt_pc_ratio, retail_indicator,

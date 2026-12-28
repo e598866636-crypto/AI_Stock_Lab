@@ -4,19 +4,19 @@ import pandas as pd
 
 class DivergenceEngine:
     """
-    🧭 背離與誘盤防禦引擎 (Divergence & Trap Defense Engine) - TQAI Pro v2.7
+    🧭 背離與假突破防禦引擎 (Divergence & Trap Defense Engine) - TQAI Pro v2.7
 
     提供兩組互補的「動能失效」偵測：
       1. MACD 背離 (Divergence)：價格創新高/新低，但 MACD (DIF) 動能未同步
          創新高/新低，暗示目前趨勢動能正在衰竭，是常見的反轉領先訊號。
-      2. 假突破／誘盤 (Fake Breakout / Bull-Bear Trap)：價格一度帶量突破
+      2. 假突破／假突破 (Fake Breakout / Bull-Bear Trap)：價格一度帶量突破
          近期高點（或跌破近期低點），但隨後幾根K棒內又收回原本的區間，
-         代表這次突破/跌破可能只是誘多出貨或誘空洗盤，而非真正的趨勢延續。
+         代表這次突破/跌破可能只是假突破出貨或假跌破洗盤，而非真正的趨勢延續。
 
     ⚠️ 因果安全設計（避免前視偏誤 look-ahead bias）：
     跟 StructureEngine 的 zigzag 完全一樣的道理 —— 「這是不是一個轉折高/低點」
     本質上要等未來走勢反轉超過偏離度之後才能定案。如果把「轉折發生的那一天」
-    直接標記為背離/誘多訊號，等於在回測或即時策略判斷的當下，使用了「要靠
+    直接標記為背離/假突破訊號，等於在回測或即時策略判斷的當下，使用了「要靠
     未來資料才能確認」的資訊，構成嚴重的前視偏誤，這正是 structure_engine.py
     docstring 明確警告、且刻意不讓 zigzag 進入 StrategyEngine 的原因。
 
@@ -128,12 +128,12 @@ class DivergenceEngine:
         return df
 
     # ==========================================
-    # 2. 假突破／誘盤防禦偵測（因果安全版本）
+    # 2. 假突破／假突破防禦偵測（因果安全版本）
     # ==========================================
     @staticmethod
     def detect_fake_breakout(df: pd.DataFrame, lookback: int = 20, confirm_bars: int = 3, min_rvol: float = 1.2):
         """
-        誘多／誘空防禦偵測 (Bull/Bear Trap)。
+        假突破／假跌破防禦偵測 (Bull/Bear Trap)。
 
         邏輯（全程只往回看歷史資料，可安全用於策略/回測特徵）：
           1. 若當天收盤價 > 前 `lookback` 天（不含當天，用 shift(1) 排除）
@@ -141,14 +141,14 @@ class DivergenceEngine:
              breakout_up 候選（帶量突破）。
           2. 在 breakout_up 候選日之後的 `confirm_bars` 天內，若收盤價又
              跌破當初突破所依據的前高水準 → 在『跌破確認的那一天』標記
-             bull_trap_confirmed = True（誘多出貨、突破失敗）。
+             bull_trap_confirmed = True（假突破出貨、突破失敗）。
           3. bear_trap_confirmed 為對稱邏輯：帶量跌破前低後，confirm_bars
-             天內又收回前低水準之上，視為誘空洗盤。
+             天內又收回前低水準之上，視為假跌破洗盤。
 
         欄位輸出：
           breakout_up / breakout_down : 當天是否觸發帶量突破/跌破候選
-          bull_trap_confirmed         : 稍後確認「這次向上突破是誘多」
-          bear_trap_confirmed         : 稍後確認「這次向下跌破是誘空」
+          bull_trap_confirmed         : 稍後確認「這次向上突破是假突破」
+          bear_trap_confirmed         : 稍後確認「這次向下跌破是假跌破」
           trap_note                   : 人類可讀說明（標記在確認日）
         """
         df = df.copy()
@@ -199,7 +199,7 @@ class DivergenceEngine:
                     if c[j] < level:
                         bull_trap[j] = True
                         notes[j] = (
-                            f"⚠️ 誘多警報：{_label(i)} 帶量突破 {level:.2f} 後，"
+                            f"⚠️ 假突破警報：{_label(i)} 帶量突破 {level:.2f} 後，"
                             f"{confirm_bars}天內於 {_label(j)} 又收回至 {c[j]:.2f}，疑似假突破出貨"
                         )
                         break
@@ -209,7 +209,7 @@ class DivergenceEngine:
                     if c[j] > level:
                         bear_trap[j] = True
                         notes[j] = (
-                            f"⚠️ 誘空警報：{_label(i)} 帶量跌破 {level:.2f} 後，"
+                            f"⚠️ 假跌破警報：{_label(i)} 帶量跌破 {level:.2f} 後，"
                             f"{confirm_bars}天內於 {_label(j)} 又收回至 {c[j]:.2f}，疑似假跌破洗盤"
                         )
                         break

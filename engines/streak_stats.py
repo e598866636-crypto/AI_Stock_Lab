@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""連買連賣統計（v2.9.56 新增，原創實作）。
+"""法人連續買賣超（v2.9.56 新增，原創實作）。
 
 上市 TWSE T86 + 上櫃 TPEx 官方法人明細，排除 ETF，計算外資/投信/
 自營商/合計的連續買超、連續賣超天數與累計張數。每日明細累積存入
@@ -66,7 +66,7 @@ def parse_tpex_institutional_payload(payload: dict, day: date) -> pd.DataFrame:
     名稱），群組順序固定為：外資及陸資(不含外資自營商)、外資自營商、
     外資合計、投信、自營商(自行買賣)、自營商(避險)、自營商合計，
     最後一欄三大法人買賣超股數合計。v2.9.60 前以欄名查找法人欄，
-    全部查無而靜默回 0（上櫃連買連賣假零）；改位置解析並驗證
+    全部查無而靜默回 0（上櫃法人連續買賣超假零）；改位置解析並驗證
     買賣超＝買進－賣出、合計群組＝子群組加總、三大合計一致，
     任一不符拋 ValueError，不硬湊。口徑與 T86 一致：外資含外資
     自營商、自營商含自行買賣＋避險。
@@ -165,7 +165,7 @@ def otc_codes() -> set:
 
 def _legacy_zero_dates(conn) -> set:
     """v2.9.60 前 TPEx 解析錯誤使上櫃歷史全為假零；偵測並視為未存，
-    sync 時重抓覆寫，避免假零中斷連買連賣天數。"""
+    sync 時重抓覆寫，避免假零中斷法人連續買賣超天數。"""
     otc = otc_codes()
     if not otc:
         return set()
@@ -245,7 +245,7 @@ def sync_streak_history(days: int = BACKFILL_DAYS, db_path=None, session=None,
 
 def compute_streaks(df: pd.DataFrame, actor: str = "total") -> pd.DataFrame:
     """df: date/code/name/foreign_net/trust_net/dealer_net（股）。
-    回傳每檔連買/連賣天數（正=連買、負=連賣）、累計與當日張數。"""
+    回傳每檔連買/連續賣超天數（正=連買、負=連賣）、累計與當日張數。"""
     if df.empty:
         return pd.DataFrame(columns=["code", "name", "streak", "cum_lots", "today_lots"])
     df = df.copy()
@@ -273,7 +273,7 @@ def compute_streaks(df: pd.DataFrame, actor: str = "total") -> pd.DataFrame:
 
 def streak_summary(actor: str = "total", db_path=None, top: int = 12,
                    window_days: int = BACKFILL_DAYS) -> dict:
-    """連買連賣摘要；計算視窗為最近 window_days 個交易日（預設
+    """法人連續買賣超摘要；計算視窗為最近 window_days 個交易日（預設
     BACKFILL_DAYS，與回補天數一致，DB 累積更久也不拉長視窗）。"""
     conn = _connect(db_path)
     df = pd.read_sql("SELECT * FROM inst_daily_history ORDER BY date", conn)
@@ -303,7 +303,7 @@ def streak_summary(actor: str = "total", db_path=None, top: int = 12,
     df["name"] = df["code"].map(lambda c: names_map.get(c, ""))
     # v2.9.63：分母統一——只計最新資料日仍在追蹤的普通股。舊版 universe
     # 只算最新日檔數、buy/sell 清單卻含視窗內已消失代號（停牌/缺日/下市），
-    # 出現連買+連賣 > 追蹤檔數。限制後買+賣+零=追蹤恆成立。
+    # 出現連買+連續賣超 > 追蹤檔數。限制後買+賣+零=追蹤恆成立。
     latest_codes = set(df[df["date"] == df["date"].max()]["code"])
     df = df[df["code"].isin(latest_codes)]
     streaks = compute_streaks(df, actor)
@@ -316,7 +316,7 @@ def streak_summary(actor: str = "total", db_path=None, top: int = 12,
         ["streak", "cum_lots"], ascending=False)
     sell_all = streaks[streaks["streak"] < 0].sort_values(["streak", "cum_lots"])
     buy, sell = buy_all.head(top), sell_all.head(top)
-    # 外資+投信同向連買 >=3 日
+    # 外資+投信同向連續買超 >=3 日
     f = compute_streaks(df, "foreign").set_index("code")["streak"]
     t = compute_streaks(df, "trust").set_index("code")["streak"]
     same = [c for c in f.index if c in t.index and f[c] >= 3 and t[c] >= 3]
@@ -328,8 +328,8 @@ def streak_summary(actor: str = "total", db_path=None, top: int = 12,
             "buy_top": buy.to_dict("records"), "sell_top": sell.to_dict("records"),
             "buy_all": buy_all.to_dict("records"),
             "sell_all": sell_all.to_dict("records"),
-            # v2.9.65：雙買共識依共識強度排序——先比 min(外資,投信) 天數
-            # （較弱一方決定共識強度），再比合計天數、代號，結果恆定。
+            # v2.9.65：外資投信同向買超依一致性程度排序——先比 min(外資,投信) 天數
+            # （較弱一方決定一致性程度），再比合計天數、代號，結果恆定。
             "same_direction": [{"code": c, "name": names.get(c, ""),
                                 "foreign_streak": int(f[c]), "trust_streak": int(t[c]),
                                 "consensus_min_days": int(min(f[c], t[c])),

@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""盤後籌碼快報（v2.9.56 新增、v2.9.58 驗證防呆，原創實作）。
+"""盤後籌碼報告（v2.9.56 新增、v2.9.58 驗證防呆，原創實作）。
 
 以 TWSE / TPEx / TAIFEX 官方公開資料計算：指數（含櫃買指數）、台指期
 與期現價差、三大法人現貨金額與期貨淨部位、前五大/前十大交易人淨部位、
 散戶指標、PC ratio、VIX（臺指選擇權波動率指數）、類股資金占比。
-抓不到的項目列入 missing 標示缺項，不編造、不抄襲任何期貨商快報。
+抓不到的項目列入 missing 標示缺項，不編造、不抄襲任何期貨商報告。
 歷史累積存入 DB 表 chip_daily_history（date + JSON payload）。
 
 v2.9.60 口徑收斂：
@@ -35,7 +35,7 @@ import requests
 logger = logging.getLogger(__name__)
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 
-# PC ratio 單一口徑（盤後快報、總經頁、儀表板/推播共用此定義）
+# PC ratio 單一口徑（盤後報告、總經頁、儀表板/推播共用此定義）
 PC_RATIO_CALIBER = ("TXO 所有月份（含週契約）Put/Call 未平倉比（%）"
                     "＝賣權未平倉量÷買權未平倉量×100；"
                     "成交量比之成交量含一般＋盤後時段")
@@ -66,7 +66,7 @@ def _get(session, url, params=None, timeout=10, headers=None):
     """GET 官方端點；連線中斷（IncompleteRead 等）重試一次再放棄。
 
     2026-12-28 實抓 TAIFEX futContractsDateDown 曾回傳截斷內容，
-    單次失敗就標 missing 會讓快報無謂缺項，故重試一次（間隔 1 秒）。
+    單次失敗就標 missing 會讓報告無謂缺項，故重試一次（間隔 1 秒）。
     """
     import time
     sess = session or requests
@@ -464,7 +464,7 @@ def load_chip_history(days: int = 60, db_path=None) -> list[dict]:
         return []
 
 
-# ---------- 組裝快報 ----------
+# ---------- 組裝報告 ----------
 def _industry_map() -> dict:
     seed = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                         "data", "seed_stock_directory.csv")
@@ -480,7 +480,7 @@ def _industry_map() -> dict:
 
 
 def fetch_chip_report(day: date, session=None) -> dict:
-    """組裝單日盤後籌碼快報；各區塊獨立 try，失敗列 missing 不編造。"""
+    """組裝單日盤後籌碼報告；各區塊獨立 try，失敗列 missing 不編造。"""
     report = {"date": day.isoformat(), "indices": {}, "futures": {}, "inst_cash": {},
               "inst_cash_otc": {}, "inst_cash_combined": {},
               "inst_cash_caliber": ("上市=TWSE BFI82U 集中市場、上櫃=TPEx 三大法人"
@@ -638,9 +638,9 @@ def fetch_chip_report(day: date, session=None) -> dict:
 
 
 def latest_chip_report(session=None, lookback: int = 7) -> dict:
-    """往回找最近一個有加權指數資料的交易日快報。
+    """往回找最近一個有加權指數資料的交易日報告。
 
-    v2.9.60：先以 MI_INDEX 單一請求探測交易日，確定日期才抓完整快報，
+    v2.9.60：先以 MI_INDEX 單一請求探測交易日，確定日期才抓完整報告，
     避免盤前/假日對每個候選日都跑全部九個區塊（曾逾 30 秒）。"""
     cursor = date.today()
     for _ in range(lookback):

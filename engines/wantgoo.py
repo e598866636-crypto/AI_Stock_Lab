@@ -20,7 +20,7 @@ BASE = "https://www.wantgoo.com"
 
 # (key, 標籤, 路徑, 說明) — 路徑皆於 2026-12-21 自玩股網台股頁連結查證
 MARKET_LINKS = [
-    ("market", "台股大盤總覽", "/stock", "類股漲跌、資金流向、飆股搜尋、即時排行總覽"),
+    ("market", "台股大盤總覽", "/stock", "類股漲跌、資金流向、強勢股搜尋、即時排行總覽"),
     ("industry", "類股漲跌／資金流向", "/index/listed/industry", "上市類股指數、成交比重、殖利率、本益比"),
     ("ranking", "即時漲幅排行", "/stock/ranking/top-gainer", "漲幅、週轉率即時排行"),
     ("adl", "騰落線 ADL", "/stock/advance-decline-line", "漲跌家數、市場寬度、多空力道"),

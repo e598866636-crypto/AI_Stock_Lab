@@ -59,7 +59,7 @@ class DataEngine:
     # 舊版流程每檔股票先用 history(period="1d") 探測 .TW，再 download，再
     # fast_info，共 3 次以上請求；且探測失敗（含速率限制、暫時性網路錯誤）
     # 會被當成「不是上市」而改用 .TWO，最後把任何暫時性錯誤都顯示成
-    # 「查無股票代碼」。掃描數十檔時，第一次被 Yahoo 限流後所有股票連鎖失敗，
+    # 「查無股票代碼」。篩選數十檔時，第一次被 Yahoo 限流後所有股票連鎖失敗，
     # 而畫面只顯示「所有股票皆無法取得資料」，看不到真正原因。
     # 現在：不再探測、直接依序下載 .TW/.TWO；repair=True 失敗自動退回
     # repair=False，再退回 Ticker.history；速率限制時退避重試；失敗時保留
@@ -133,7 +133,7 @@ class DataEngine:
 
     @staticmethod
     def get_stock_data(ticker: str, use_cache: bool = True, max_age_hours: float = 6, repair: bool = False):
-        """repair=False（預設）：掃描／個股分析用，每檔只送必要請求，降低被 Yahoo 限流的機率。
+        """repair=False（預設）：篩選／個股分析用，每檔只送必要請求，降低被 Yahoo 限流的機率。
         repair=True：先嘗試 yfinance 資料修復，失敗自動退回 False（批次資料同步仍固定使用 repair=True）。"""
         from engines.db_engine import DatabaseEngine
         ticker = str(ticker).strip()
@@ -253,7 +253,7 @@ class DataEngine:
     def get_benchmark_data(symbol: str = "^TWII", use_cache: bool = True, max_age_hours: float = 6):
         """
         ⚠️ 修正說明：原本這個方法完全沒有走 DatabaseEngine 快取，每次呼叫
-        （包含 app.py 個股深度分析頁面每次點擊都會呼叫一次）都重新對 yfinance
+        （包含 app.py 個股分析頁面每次點擊都會呼叫一次）都重新對 yfinance
         下載一次完整 2 年份大盤資料 —— 這份資料跟正在分析的個股無關、內容
         每次都相同，明顯是可以共用快取卻沒做的效能浪費，也會不必要地增加
         撞到 yfinance 速率限制的風險。

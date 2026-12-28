@@ -2,8 +2,8 @@
 """三大法人買賣超（TWSE T86 官方公開資料，原創實作）。
 
 v2.9.60 口徑收斂：本模組是全系統唯一的 T86 解析來源。chip_engine
-（個股快照/全市場排行榜）、chip_flow_engine（連買連賣天數）、
-streak_stats（連買連賣統計）一律共用 parse_t86_payload()，確保同日
+（個股快照/市場排行）、chip_flow_engine（法人連續買賣超天數）、
+streak_stats（法人連續買賣超）一律共用 parse_t86_payload()，確保同日
 同檔在各工作區的法人張數一致。統一口徑（T86_CALIBER）：
 
   外資   ＝ 外陸資買賣超股數(不含外資自營商) ＋ 外資自營商買賣超股數

@@ -95,7 +95,7 @@ class NewsEngine:
 
     13. get_watchlist_news_overview()：直接讀你資料庫裡的
         watchlist_status 表（既有的自選股/持股狀態表，沒有另外開新表），
-        逐檔查詢新聞篇數與情緒，做成「自選股新聞中心」總覽。
+        逐檔查詢新聞篇數與情緒，做成「新聞監測（自選股）」總覽。
 
     ⚠️ 目前新聞來源仍只有 Google新聞RSS 這一種，只有標題與摘要，涵蓋
     不到公開資訊觀測站重大訊息、法說會官方公告、營收公告，也沒有接
@@ -821,7 +821,7 @@ class NewsEngine:
     def get_watchlist_news_overview(status_filter=None, use_cache: bool = True,
                                      max_items_per_stock: int = 5) -> list:
         """
-        自選股新聞中心：直接讀既有的 watchlist_status 表（沒有另外開新
+        新聞監測（自選股）：直接讀既有的 watchlist_status 表（沒有另外開新
         表），逐檔查詢新聞篇數與情緒，依新聞篇數由多到少排序回傳。
 
         回傳 [{'code','name','total','overall_bias','stars'}, ...]

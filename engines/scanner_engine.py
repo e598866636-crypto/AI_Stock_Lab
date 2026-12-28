@@ -20,17 +20,17 @@ logger = get_logger(__name__)
 
 class ScannerEngine:
     """
-    📡 全台股掃描引擎 (Market Scanner) - 前沿科技特化版
+    📡 全市場條件篩選引擎 (Market Scanner) - 前沿科技特化版
 
     ⚠️ 修正說明（v2.7）：
-    1. Pipeline 新增 DivergenceEngine（背離/誘多誘空防禦）與 MomentumEngine
-       （飆股七層過濾＋100分評分）兩個階段。DivergenceEngine 必須放在
+    1. Pipeline 新增 DivergenceEngine（背離/假突破假跌破防禦）與 MomentumEngine
+       （強勢股七層條件過濾＋100分評分）兩個階段。DivergenceEngine 必須放在
        StrategyEngine 之前（避免 StrategyEngine/MomentumEngine 用到還沒算
        好的背離欄位），MomentumEngine 則放在 StrategyEngine 之後、
        EvidenceEngine 之前均可（兩者互不相依）。
     2. scan() 回傳結果新增 [代碼][名稱] 全系統標籤化欄位（來自 NameEngine），
-       以及「飆股評分／飆股等級／誘盤警報」三個新欄位，供 Dashboard 的
-       「A級飆股候選」與「誘盤警報雷達」區塊使用。
+       以及「動能強度評分（實驗）／動能等級（實驗）／假突破警報」三個新欄位，供 Dashboard 的
+       「A 級強勢股候選（實驗）」與「假突破警示」區塊使用。
     3. DEFAULT_WATCHLIST 新增兩檔常見 ETF（0050、006208）作為 ETF 擴充功能
        的示範標的；ETF 沒有「產業」可言，IndustryEngine 已將其獨立歸類為
        「ETF」類別，不會污染其他產業的平均分數。
@@ -48,15 +48,15 @@ class ScannerEngine:
     ⚠️ 修正說明（v2.9 新增）：
     6. Pipeline 在 EvidenceEngine 之後新增 StockAcademyEngine（選股學院
        五維度評分：市場面／基本面／技術面／籌碼面／財務面）。全市場批次
-       掃描時**刻意不**替每一檔股票額外呼叫 ChipEngine／FundamentalEngine
+       篩選時**刻意不**替每一檔股票額外呼叫 ChipEngine／FundamentalEngine
        （兩者背後分別是 TWSE 網頁與 yfinance `.info`，都是較慢、易有速率
        限制的外部端點，跟 K 線 `.history()` 不是同一組後端），沿用
-       momentum_engine.py 對 ChipEngine 的同樣考量——避免全市場掃描被拖慢
-       或被限速。因此批次掃描下的「選股評級」，籌碼面會退化成 OBV/量能
+       momentum_engine.py 對 ChipEngine 的同樣考量——避免全市場篩選被拖慢
+       或被限速。因此批次篩選下的「綜合評級（實驗）」，籌碼面會退化成 OBV/量能
        代理評估、基本面與財務面會顯示中性分數＋「資料不足」，只有在
-       app.py 的「個股深度分析」頁面才會傳入完整的 chip_report /
+       app.py 的「個股分析」頁面才會傳入完整的 chip_report /
        fundamental_report 算出真實的五維度評分。scan() 回傳結果新增
-       「選股評級／選股評分／評級標籤／市場面評分／基本面評分／技術面
+       「綜合評級（實驗）／綜合評分（實驗）／評級標籤／市場面評分／基本面評分／技術面
        評分／籌碼面評分／財務面評分」欄位；並新增 get_academy_top_n()、
        get_dimension_weakest()、get_multi_signal_consensus() 三個輔助方法。
 
@@ -66,19 +66,19 @@ class ScannerEngine:
        （頭肩頂/雙底雙頂/缺口分類/旗形），這個模組原本已經寫好但從未被
        任何地方 import，程式碼是「死的」，現在正式接上。介面跟其他引擎
        一致（df進df出），風險低。
-    8. scan() 新增兩階段計算：第一階段掃描迴圈跟 v2.9 一樣，額外用
+    8. scan() 新增兩階段計算：第一階段篩選迴圈跟 v2.9 一樣，額外用
        RSRatingEngine.compute_raw_score() 算出每檔股票的「原始加權動能
-       分數」；第二階段（掃描迴圈跑完後）用 RSRatingEngine.rank_universe()
+       分數」；第二階段（篩選迴圈跑完後）用 RSRatingEngine.rank_universe()
        把這批原始分數轉成 1~99 的 RS Rating——這是跨股票的百分位排名，
        必須等所有股票都掃完才能算，所以拆成兩階段，不能像其他欄位一樣
        在單一股票的迴圈裡就地算完。⚠️ 這個 RS Rating 的排名母體是「這次
-       掃描的股票池」，不是全市場，母體越小統計意義越弱，UI 必須顯示
+       篩選的股票池」，不是全市場，母體越小統計意義越弱，UI 必須顯示
        universe_size。
     9. scan() 新增呼叫 CanslimEngine.analyze()，組合出 CAN SLIM 評分。
        批次模式沿用 v2.9 對 ChipEngine/FundamentalEngine 的既有取捨
        （不對外呼叫，避免拖慢/限速），所以批次模式下 C/A/I 三項會顯示
        「資料不足」而非真實分數，只有 N/S/L/M 四項（技術面+RS Rating+
-       大盤方向）會有實質評分；真正完整的七項評分要到「個股深度分析」
+       大盤方向）會有實質評分；真正完整的七項評分要到「個股分析」
        頁面才會帶入 chip_report/fundamental_report 算出完整版本，這跟
        StockAcademyEngine 批次/個股雙軌的設計哲學一致。
     """
@@ -118,7 +118,7 @@ class ScannerEngine:
     @staticmethod
     def _run_timeframe_report(df: pd.DataFrame) -> dict:
         """包一層 try/except：TimeframeEngine 是報告產生器，任何欄位缺漏
-        都不應該讓整條掃描 pipeline 中斷（沿用本專案一貫的防禦性設計）。"""
+        都不應該讓整條篩選 pipeline 中斷（沿用本專案一貫的防禦性設計）。"""
         try:
             return TimeframeEngine.build_report(df)
         except Exception:
@@ -222,12 +222,12 @@ class ScannerEngine:
                 "市場別": NameEngine.get_market_type(ticker),
                 "收盤價": round(float(close_val), 2),
                 "市場狀態": latest.get("market_regime", "N/A"),
-                "趨勢狀態分數": round(float(latest.get("ai_score", 0)), 1),
-                "飆股評分": round(float(latest.get("momentum_score", 0)), 1),
-                "飆股等級": latest.get("momentum_grade", "D"),
+                "實驗評分（ai_score）": round(float(latest.get("ai_score", 0)), 1),
+                "動能強度評分（實驗）": round(float(latest.get("momentum_score", 0)), 1),
+                "動能等級（實驗）": latest.get("momentum_grade", "D"),
                 "買進訊號": latest.get("entry_signal", "⚪ 無明確買進訊號"),
                 "賣出訊號": latest.get("exit_signal", "⚪ 無明確賣出訊號"),
-                "誘盤警報": "⚠️ 是" if trap_flag else "—",
+                "假突破警報": "⚠️ 是" if trap_flag else "—",
                 "信心度": round(float(latest.get("confidence_pct", 0)), 0),
                 "資料品質": round(float(latest.get("data_quality_pct", 0)), 0),
                 "操作建議": latest.get("action_guide", "N/A"),
@@ -239,8 +239,8 @@ class ScannerEngine:
                     if pd.notna(latest.get("volatility_annualized", float("nan"))) else None,
                 "60日回撤": round(float(latest.get("rolling_mdd_60d", float("nan"))), 1)
                     if pd.notna(latest.get("rolling_mdd_60d", float("nan"))) else None,
-                "選股評級": latest.get("academy_grade", "F"),
-                "選股評分": int(latest.get("academy_total_score", 0)),
+                "綜合評級（實驗）": latest.get("academy_grade", "F"),
+                "綜合評分（實驗）": int(latest.get("academy_total_score", 0)),
                 "評級標籤": latest.get("academy_label", ""),
                 "市場面評分": int(latest.get("academy_market_score", 0)),
                 "基本面評分": int(latest.get("academy_fundamental_score", 0)),
@@ -251,7 +251,7 @@ class ScannerEngine:
                 "RS Rating": rs_rating if rs_rating is not None else None,
                 "RS母體數": rs_info.get("universe_size", 0),
                 "相對成交量排名": round(rvol_percentile, 0) if rvol_percentile is not None else None,
-                "飆股評分完整": bool(latest.get("momentum_score_complete", False)),
+                "動能強度評分（實驗）完整": bool(latest.get("momentum_score_complete", False)),
                 "CANSLIM評分": canslim_report.get("total_score") if canslim_report else None,
                 "CANSLIM等級": canslim_report.get("grade") if canslim_report else "N/A（計算失敗）",
                 "頭肩型態": ("🔴 頭肩頂確認" if bool(latest.get("hs_top_confirmed", False))
@@ -269,7 +269,7 @@ class ScannerEngine:
 
         result_df = pd.DataFrame(results)
         if not result_df.empty:
-            result_df = result_df.sort_values("趨勢狀態分數", ascending=False).reset_index(drop=True)
+            result_df = result_df.sort_values("趨勢強度指數", ascending=False).reset_index(drop=True)
             result_df.insert(0, "排名", range(1, len(result_df) + 1))
 
         error_df = pd.DataFrame(errors)
@@ -284,59 +284,59 @@ class ScannerEngine:
     @staticmethod
     def get_a_grade_candidates(result_df: pd.DataFrame):
         """
-        🚀 A級飆股候選 (Momentum A-Grade Candidates)
+        🚀 A 級強勢股候選（實驗） (Momentum A-Grade Candidates)
 
-        篩選 MomentumEngine 七層過濾＋100分評分系統中，飆股等級為 A
-        （總分 >= 85，且已通過年線濾網硬性關卡）的標的，依飆股評分排序。
+        篩選 MomentumEngine 七層過濾＋100分評分系統中，動能等級（實驗）為 A
+        （總分 >= 85，且已通過年線濾網硬性關卡）的標的，依動能強度評分（實驗）排序。
         """
-        if result_df is None or result_df.empty or "飆股等級" not in result_df.columns:
+        if result_df is None or result_df.empty or "動能等級（實驗）" not in result_df.columns:
             return pd.DataFrame()
-        a_grade = result_df[result_df["飆股等級"] == "A"].copy()
-        a_grade = a_grade.sort_values("飆股評分", ascending=False).reset_index(drop=True)
+        a_grade = result_df[result_df["動能等級（實驗）"] == "A"].copy()
+        a_grade = a_grade.sort_values("動能強度評分（實驗）", ascending=False).reset_index(drop=True)
         return a_grade
 
     @staticmethod
     def get_trap_alerts(result_df: pd.DataFrame):
         """
-        🛡️ 誘盤警報雷達 (Fake-Signal / Trap Radar)
+        🛡️ 假突破警示 (Fake-Signal / Trap Radar)
 
         篩選近期觸發 DivergenceEngine 背離或假突破/假跌破警報的標的，
-        依 趨勢狀態分數 排序（分數越高但同時觸發警報的標的，代表『看起來還不錯
+        依 趨勢強度指數 排序（分數越高但同時觸發警報的標的，代表『看起來還不錯
         但動能可能已經在減弱』，最值得優先留意）。
         """
-        if result_df is None or result_df.empty or "誘盤警報" not in result_df.columns:
+        if result_df is None or result_df.empty or "假突破警報" not in result_df.columns:
             return pd.DataFrame()
-        alerts = result_df[result_df["誘盤警報"] != "—"].copy()
-        alerts = alerts.sort_values("趨勢狀態分數", ascending=False).reset_index(drop=True)
+        alerts = result_df[result_df["假突破警報"] != "—"].copy()
+        alerts = alerts.sort_values("趨勢強度指數", ascending=False).reset_index(drop=True)
         return alerts
 
     @staticmethod
     def get_academy_top_n(result_df: pd.DataFrame, n: int = 10, min_grade: str = "B"):
         """
-        🎓 選股大師 Top-N (依「選股評級」由高到低篩選)
+        🎓 基本面綜合評估（實驗） Top-N (依「綜合評級（實驗）」由高到低篩選)
 
         參數：
             min_grade : 最低評級門檻（例如 "B"：只看 B 等以上），對應
                         StockAcademyEngine.GRADE_SCALE 的等級順序。
 
-        ⚠️ 提醒：批次掃描的「選股評級」是快速模式估算（籌碼面用OBV代理、
+        ⚠️ 提醒：批次篩選的「綜合評級（實驗）」是快速模式估算（籌碼面用OBV代理、
         基本面/財務面為中性分數），僅供初步篩選；決定下單前建議點進
-        「個股深度分析」頁面查看該股完整的五維度評分。
+        「個股分析」頁面查看該股完整的五維度評分。
         """
-        if result_df is None or result_df.empty or "選股評級" not in result_df.columns:
+        if result_df is None or result_df.empty or "綜合評級（實驗）" not in result_df.columns:
             return pd.DataFrame()
 
         grade_order = {g[1]: i for i, g in enumerate(StockAcademyEngine.GRADE_SCALE)}
         min_rank = grade_order.get(min_grade, len(StockAcademyEngine.GRADE_SCALE))
-        filtered = result_df[result_df["選股評級"].map(lambda x: grade_order.get(x, len(StockAcademyEngine.GRADE_SCALE))) <= min_rank]
+        filtered = result_df[result_df["綜合評級（實驗）"].map(lambda x: grade_order.get(x, len(StockAcademyEngine.GRADE_SCALE))) <= min_rank]
 
-        filtered = filtered.sort_values("選股評分", ascending=False).reset_index(drop=True)
+        filtered = filtered.sort_values("綜合評分（實驗）", ascending=False).reset_index(drop=True)
         return filtered.head(n)
 
     @staticmethod
     def get_dimension_weakest(result_df: pd.DataFrame):
         """
-        🎓 找出本次掃描名單中，五維度裡平均分數最低／最高的維度。
+        🎓 找出本次篩選名單中，五維度裡平均分數最低／最高的維度。
 
         用途：了解整體觀察名單在選股學院框架下的共同優勢與弱點（例如：
         「這批股票技術面普遍很強，但財務面普遍偏弱」）。
@@ -363,36 +363,36 @@ class ScannerEngine:
     @staticmethod
     def get_multi_signal_consensus(result_df: pd.DataFrame):
         """
-        🎓 三信號共識：找出「趨勢狀態分數（短期）、飆股評分（動能）、選股評級
+        🎓 三項評分一致性：找出「趨勢強度指數（短期）、動能強度評分（實驗）（動能）、綜合評級（實驗）
         （中長期，快速模式）」三者都看好的標的，三套評分系統各司其職，
         同時共識最強代表短中長期角度一致。
         """
         if result_df is None or result_df.empty:
             return pd.DataFrame()
 
-        required_cols = {"趨勢狀態分數", "飆股等級", "選股評級", "飆股評分", "選股評分"}
+        required_cols = {"趨勢強度指數", "動能等級（實驗）", "綜合評級（實驗）", "動能強度評分（實驗）", "綜合評分（實驗）"}
         if not required_cols.issubset(result_df.columns):
             return pd.DataFrame()
 
         consensus = result_df[
-            (result_df["趨勢狀態分數"] >= 70) &
-            (result_df["飆股等級"].isin(["A", "B"])) &
-            (result_df["選股評級"].isin(["A+", "A", "B+", "B"]))
+            (result_df["趨勢強度指數"] >= 70) &
+            (result_df["動能等級（實驗）"].isin(["A", "B"])) &
+            (result_df["綜合評級（實驗）"].isin(["A+", "A", "B+", "B"]))
         ].copy()
 
         if consensus.empty:
             return consensus
 
-        consensus["共識強度"] = (
-            (consensus["趨勢狀態分數"] / 100) * 0.35 +
-            (consensus["飆股評分"] / 100) * 0.30 +
-            (consensus["選股評分"] / 100) * 0.35
+        consensus["一致性程度"] = (
+            (consensus["趨勢強度指數"] / 100) * 0.35 +
+            (consensus["動能強度評分（實驗）"] / 100) * 0.30 +
+            (consensus["綜合評分（實驗）"] / 100) * 0.35
         ) * 100
 
-        return consensus.sort_values("共識強度", ascending=False).reset_index(drop=True)
+        return consensus.sort_values("一致性程度", ascending=False).reset_index(drop=True)
 
     # ==========================================
-    # 🚦 Hard Gate 篩選漏斗 (v2.9.10 新增)
+    # 🚦 硬性篩選條件 (v2.9.10 新增)
     # ==========================================
     # 動機：使用者（以「機構等級升級建議」文件回饋）提出的「Universe → Market
     # → Liquidity → Fundamental → RS → Pattern → 候選名單」漏斗式流程。
@@ -435,7 +435,7 @@ class ScannerEngine:
 
         df = result_df.copy()
         df["淘汰關卡"] = None
-        funnel = [{"gate": "Universe（掃描全部標的）", "count": len(df)}]
+        funnel = [{"gate": "Universe（篩選全部標的）", "count": len(df)}]
 
         def _apply_gate(mask_pass: pd.Series, gate_name: str):
             nonlocal df
@@ -465,12 +465,12 @@ class ScannerEngine:
             mask = df["RS Rating"].isna() | (df["RS Rating"] >= min_rs_rating)
             _apply_gate(mask, f"Gate 4：相對強度（RS Rating ≥ {min_rs_rating}）")
 
-        # Gate 5：型態動能（飆股等級達標，A/B優於C/D；缺值放行）
+        # Gate 5：型態動能（動能等級（實驗）達標，A/B優於C/D；缺值放行）
         grade_rank = {"A": 4, "B": 3, "C": 2, "D": 1}
         min_rank = grade_rank.get(min_momentum_grade, 3)
-        if "飆股等級" in df.columns:
-            mask = df["飆股等級"].map(lambda g: grade_rank.get(g, min_rank) >= min_rank if pd.notna(g) else True)
-            _apply_gate(mask, f"Gate 5：型態動能（飆股等級 ≥ {min_momentum_grade}）")
+        if "動能等級（實驗）" in df.columns:
+            mask = df["動能等級（實驗）"].map(lambda g: grade_rank.get(g, min_rank) >= min_rank if pd.notna(g) else True)
+            _apply_gate(mask, f"Gate 5：型態動能（動能等級（實驗） ≥ {min_momentum_grade}）")
 
         passed = df[df["淘汰關卡"].isna()].drop(columns=["淘汰關卡"]).reset_index(drop=True)
         rejected = df[df["淘汰關卡"].notna()].reset_index(drop=True)

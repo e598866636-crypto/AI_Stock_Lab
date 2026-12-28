@@ -908,7 +908,7 @@ def _save_summary(summary: dict, output_path: str = None):
 
 def print_summary(summary: dict):
     print("\n" + "=" * 60)
-    print("Breakout Event Inventory — Phase A Summary")
+    print("突破事件盤點 — 第一階段彙總")
     print("=" * 60)
     if summary.get("status") != "ok":
         print(f"狀態: {summary.get('status')}")
