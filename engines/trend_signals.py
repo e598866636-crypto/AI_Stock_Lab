@@ -34,13 +34,39 @@ def compute_trend_markers(df: pd.DataFrame, buy_threshold: float = 70,
     out["marker"] = ""
     if "trend_score" not in out.columns or len(out) < 2:
         return out
-    score = out["trend_score"]
-    prev = score.shift(1)
-    above60 = out["close"] > out["sma_60"] if "sma_60" in out.columns else pd.Series(True, index=out.index)
-    buy = (prev < buy_threshold) & (score >= buy_threshold) & above60
-    sell = ((prev >= sell_threshold) & (score < sell_threshold)) | ((~above60) & (score < sell_threshold) & (prev >= sell_threshold))
-    out.loc[buy, "marker"] = "B"
-    out.loc[sell, "marker"] = "S"
+    # v2.9.65：遲滯狀態機取代單日穿越計數。單日穿越次數對門檻不單調
+    # （分數在 70.5↔71.5 震盪時，門檻 71 的穿越次數可多於門檻 70），
+    # 雲端驗證出現 B 門檻 70→71 標記 6→8 的反直覺結果。改為：
+    # B 只在「自上次 B 後分數曾跌破 S 門檻（重新武裝）」的波段首次
+    # 站上 B 門檻且站上季線時標記；S 對稱（曾站上 B 門檻才重新武裝）。
+    # 每個波段至多一個 B/S，門檻提高 B 數不增、S 門檻降低 S 數不增，
+    # 同一輸入結果恆定（純函數、無快取/狀態污染）。
+    markers = []
+    armed_buy = True
+    armed_sell = True
+    has_sma = "sma_60" in out.columns
+    for i in range(len(out)):
+        score = out["trend_score"].iloc[i]
+        if pd.isna(score):
+            markers.append("")
+            continue
+        score = float(score)
+        above60 = True
+        if has_sma and pd.notna(out["sma_60"].iloc[i]):
+            above60 = float(out["close"].iloc[i]) > float(out["sma_60"].iloc[i])
+        if score < sell_threshold:
+            armed_buy = True
+        if score >= buy_threshold:
+            armed_sell = True
+        if i >= 1 and armed_buy and score >= buy_threshold and above60:
+            markers.append("B")
+            armed_buy = False
+        elif i >= 1 and armed_sell and score < sell_threshold:
+            markers.append("S")
+            armed_sell = False
+        else:
+            markers.append("")
+    out["marker"] = markers
     return out
 
 

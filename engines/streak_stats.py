@@ -328,9 +328,14 @@ def streak_summary(actor: str = "total", db_path=None, top: int = 12,
             "buy_top": buy.to_dict("records"), "sell_top": sell.to_dict("records"),
             "buy_all": buy_all.to_dict("records"),
             "sell_all": sell_all.to_dict("records"),
+            # v2.9.65：雙買共識依共識強度排序——先比 min(外資,投信) 天數
+            # （較弱一方決定共識強度），再比合計天數、代號，結果恆定。
             "same_direction": [{"code": c, "name": names.get(c, ""),
-                                "foreign_streak": int(f[c]), "trust_streak": int(t[c])}
-                               for c in same[:20]]}
+                                "foreign_streak": int(f[c]), "trust_streak": int(t[c]),
+                                "consensus_min_days": int(min(f[c], t[c])),
+                                "consensus_total_days": int(f[c] + t[c])}
+                               for c in sorted(same, key=lambda c: (-min(f[c], t[c]),
+                                                                    -(f[c] + t[c]), c))[:20]]}
 
 
 def filter_streak_rows(rows: list[dict], mode: str = "全部", days: int = 3) -> list[dict]:

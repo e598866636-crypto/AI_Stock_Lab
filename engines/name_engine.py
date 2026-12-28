@@ -1,4 +1,7 @@
+import csv
+import os
 import re
+import sqlite3
 
 import pandas as pd
 
@@ -71,14 +74,56 @@ class NameEngine:
         name = NameEngine.NAME_MAP.get(c)
         return clean_name(c, name) if name else "未知名稱"
 
+    _DIRECTORY_MARKETS = None  # code -> (market, is_etf)，官方名錄快取
+
+    @classmethod
+    def _directory_markets(cls):
+        """官方名錄市場別對照（DB 優先、種子 CSV 備援），只載入一次。
+
+        v2.9.65：市場別改實際判定，不再一律回「上市/上櫃」未判定。
+        """
+        if cls._DIRECTORY_MARKETS is not None:
+            return cls._DIRECTORY_MARKETS
+        markets = {}
+        try:
+            conn = sqlite3.connect("data/tqai.db")
+            try:
+                for code, market, is_etf in conn.execute(
+                        "SELECT code, market, is_etf FROM stock_directory"):
+                    markets[str(code).strip().upper()] = (str(market or ""), is_etf)
+            finally:
+                conn.close()
+        except Exception:
+            markets = {}
+        if not markets:
+            seed = os.path.join("data", "seed_stock_directory.csv")
+            try:
+                with open(seed, encoding="utf-8-sig", newline="") as fh:
+                    for row in csv.DictReader(fh):
+                        markets[str(row.get("code", "")).strip().upper()] = (
+                            str(row.get("market") or ""), row.get("is_etf"))
+            except Exception:
+                markets = {}
+        cls._DIRECTORY_MARKETS = markets
+        return markets
+
     @staticmethod
     def get_market_type(code) -> str:
-        c = NameEngine._clean(code)
+        c = NameEngine._clean(code).upper()
         if c in NameEngine.MARKET_TYPE_OVERRIDES:
             return NameEngine.MARKET_TYPE_OVERRIDES[c]
         if c in NameEngine.EMERGING_TICKERS:
             return "興櫃"
-        return "上市/上櫃"
+        market, is_etf = NameEngine._directory_markets().get(c, ("", None))
+        if str(is_etf).strip() in ("1", "1.0", "True", "true"):
+            return "ETF"
+        label = {"listed": "上市", "otc": "上櫃", "emerging": "興櫃"}.get(
+            str(market).strip().lower())
+        if label:
+            return label
+        if NameEngine.is_likely_etf_code(c):
+            return "ETF"
+        return "未判定（名錄無此代號）"
 
     @staticmethod
     def is_etf(code) -> bool:
