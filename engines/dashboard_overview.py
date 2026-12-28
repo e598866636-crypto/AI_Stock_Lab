@@ -23,7 +23,7 @@ import requests
 
 from engines.name_fixes import clean_name
 
-LOGIC_VERSION = 82
+LOGIC_VERSION = 83  # v2.9.83 部分缺項呈現（僅上市先呈現、法人最近可得日）
 logger = logging.getLogger(__name__)
 HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.tpex.org.tw/"}
 TWSE_MI_INDEX_URL = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"
@@ -266,7 +266,7 @@ def sector_moves(rows: list) -> list:
     return sorted(out, key=lambda x: x["加權漲跌%"], reverse=True)
 
 
-def institutional_top10(day: date, session=None, directory: dict | None = None) -> dict:
+def _institutional_top10_one_day(day: date, session=None, directory: dict | None = None) -> dict:
     """法人合計買賣超 Top10（上市 T86＋上櫃明細，普通股排 ETF）。
 
     任一市場明細為空標 partial 明示僅另一市場；兩邊皆空回 missing，
@@ -313,6 +313,37 @@ def institutional_top10(day: date, session=None, directory: dict | None = None) 
             "sources": got, "missing_reasons": missing, "universe": int(len(df))}
 
 
+
+def institutional_top10(day: date, session=None, directory: dict | None = None,
+                        lookback: int = 7) -> dict:
+    """法人 Top10：當日明細缺項時往回找最近可得交易日並標日期（v2.9.83）。
+
+    回傳 requested_date（請求日）與 date（實際明細日）、is_fallback；
+    備援日與請求日不同時 missing_reasons 明示，不冒充當日。"""
+    from engines.market_calendar import is_trading_day
+    cursor, tried = day, []
+    for _ in range(max(lookback, 1)):
+        if is_trading_day(cursor):
+            tried.append(cursor)
+            out = _institutional_top10_one_day(cursor, session=session, directory=directory)
+            if out.get("buy_top") or out.get("sell_top"):
+                out["requested_date"] = day.isoformat()
+                out["is_fallback"] = cursor != day
+                if cursor != day:
+                    out["missing_reasons"] = list(out.get("missing_reasons") or []) + [
+                        f"法人明細 {day.isoformat()} 缺項，改呈現最近可得日 {cursor.isoformat()}（非當日）"]
+                return out
+            last = out
+        cursor -= timedelta(days=1)
+    last = locals().get("last") or {"date": day.isoformat(), "buy_top": [], "sell_top": [],
+                                    "sources": [], "universe": 0, "missing_reasons": []}
+    last["requested_date"] = day.isoformat()
+    last["is_fallback"] = False
+    last["missing_reasons"] = list(last.get("missing_reasons") or []) + [
+        f"法人明細近 {lookback} 日皆缺項（已查 {', '.join(d.isoformat() for d in tried) or '無交易日'}）"]
+    return last
+
+
 def fetch_dashboard_overview(day: date, session=None) -> dict:
     """單日儀表板式總覽：漲跌家數/成交排行/類股漲跌/法人 Top10。
 
@@ -340,6 +371,19 @@ def fetch_dashboard_overview(day: date, session=None) -> dict:
     dates = {m: metas[m]["date"] for m in metas}
     same_date = len(set(dates.values())) == 1 and len(dates) == 2
     combined_rows = [r for rows in per_market.values() for r in rows] if same_date else []
+    # v2.9.83 部分缺項呈現：單一市場可得（或日期不一致）時先呈現可得
+    # 市場並標範圍，上櫃/上市缺項分列 missing_reasons，不整卡消失。
+    if same_date:
+        display_rows, display_scope = combined_rows, "上市+上櫃"
+        display_date = next(iter(dates.values()))
+    elif per_market:
+        pick = "上市" if "上市" in per_market else "上櫃"
+        display_rows = per_market[pick]
+        other = "上櫃" if pick == "上市" else "上市"
+        display_scope = f"僅{pick}（{other}缺項）" if other not in per_market else f"僅{pick}（{other}日期不一致分列）"
+        display_date = dates.get(pick)
+    else:
+        display_rows, display_scope, display_date = [], "缺項", None
     inst = institutional_top10(day, session=session, directory=directory)
     return {
         "requested_date": day.isoformat(),
@@ -355,10 +399,13 @@ def fetch_dashboard_overview(day: date, session=None) -> dict:
         "inst_caliber": INST_CALIBER,
         "breadth": {m: breadth_of(rows) for m, rows in per_market.items()},
         "breadth_combined": breadth_of(combined_rows) if same_date else None,
-        "turnover_top": turnover_top(combined_rows) if same_date else [],
-        "turnover_total_yi": (round(sum(r["value_yi"] or 0 for r in combined_rows), 2)
-                              if same_date else None),
-        "sectors": sector_moves(combined_rows) if same_date else [],
+        "breadth_display": breadth_of(display_rows) if display_rows else None,
+        "display_scope": display_scope,
+        "display_date": display_date,
+        "turnover_top": turnover_top(display_rows) if display_rows else [],
+        "turnover_total_yi": (round(sum(r["value_yi"] or 0 for r in display_rows), 2)
+                              if display_rows else None),
+        "sectors": sector_moves(display_rows) if display_rows else [],
         "institutional": inst,
     }
 
