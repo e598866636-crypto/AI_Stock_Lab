@@ -15,6 +15,7 @@ from engines.pattern_engine import PatternEngine
 from engines.rs_rating_engine import RSRatingEngine
 from engines.canslim_engine import CanslimEngine
 from engines.stage_engine import StageEngine
+from engines.trend_score import add_trend_score
 from engines.logging_config import get_logger
 logger = get_logger(__name__)
 
@@ -108,6 +109,7 @@ class ScannerEngine:
         df = RiskEngine.add_liquidity_metrics(df)  # v2.9.7 新增：流動性風險，僅用既有 close/volume，不增加外部請求
         df = DivergenceEngine.add_defense_signals(df)
         df = StrategyEngine.generate_signals(df)
+        df = add_trend_score(df)  # v2.9.69：條件篩選預設排序鍵
         df = MomentumEngine.add_momentum_score(df)
         df = EvidenceEngine.add_evidence(df)
         # 快速模式：不傳 chip_report / fundamental_report，籌碼面退化為
@@ -126,7 +128,7 @@ class ScannerEngine:
 
     @staticmethod
     def scan(tickers=None, use_cache: bool = True, max_age_hours: float = 6, progress_callback=None,
-             abort_after_network_failures: int = 3):
+             abort_after_network_failures: int = 3, sort_by: str = "trend"):
         tickers = tickers or ScannerEngine.DEFAULT_WATCHLIST
         results = []
         errors = []
@@ -222,6 +224,7 @@ class ScannerEngine:
                 "市場別": NameEngine.get_market_type(ticker),
                 "收盤價": round(float(close_val), 2),
                 "市場狀態": latest.get("market_regime", "N/A"),
+                "趨勢強度指數": round(float(latest.get("trend_score", 0)), 1),
                 "實驗評分（ai_score）": round(float(latest.get("ai_score", 0)), 1),
                 "動能強度評分（實驗）": round(float(latest.get("momentum_score", 0)), 1),
                 "動能等級（實驗）": latest.get("momentum_grade", "D"),
@@ -269,17 +272,34 @@ class ScannerEngine:
 
         result_df = pd.DataFrame(results)
         if not result_df.empty:
-            result_df = result_df.sort_values("趨勢強度指數", ascending=False).reset_index(drop=True)
-            result_df.insert(0, "排名", range(1, len(result_df) + 1))
+            result_df = ScannerEngine.sort_results(result_df, sort_by)
 
         error_df = pd.DataFrame(errors)
         return result_df, error_df
 
+    SORT_COLUMNS = {"trend": "趨勢強度指數", "ai_score": "實驗評分（ai_score）"}
+
     @staticmethod
-    def get_top_n(result_df: pd.DataFrame, n: int = 10):
+    def sort_results(result_df: pd.DataFrame, sort_by: str = "trend") -> pd.DataFrame:
+        """v2.9.69：預設依趨勢強度指數排序；ai_score 為實驗評分（未驗證），
+        僅供使用者主動切換對照。未知 sort_by 退回趨勢強度指數。"""
         if result_df is None or result_df.empty:
             return result_df
-        return result_df.head(n)
+        col = ScannerEngine.SORT_COLUMNS.get(sort_by, "趨勢強度指數")
+        if col not in result_df.columns:
+            col = "實驗評分（ai_score）" if "實驗評分（ai_score）" in result_df.columns else None
+        out = result_df.drop(columns=["排名"], errors="ignore").copy()
+        if col:
+            out = out.sort_values(col, ascending=False, na_position="last")
+        out = out.reset_index(drop=True)
+        out.insert(0, "排名", range(1, len(out) + 1))
+        return out
+
+    @staticmethod
+    def get_top_n(result_df: pd.DataFrame, n: int = 10, sort_by: str = "trend"):
+        if result_df is None or result_df.empty:
+            return result_df
+        return ScannerEngine.sort_results(result_df, sort_by).head(n)
 
     @staticmethod
     def get_a_grade_candidates(result_df: pd.DataFrame):

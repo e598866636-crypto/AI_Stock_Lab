@@ -260,17 +260,10 @@ def compute_streaks(df: pd.DataFrame, actor: str = "total") -> pd.DataFrame:
     out = []
     for code, g in df.sort_values("date").groupby("code"):
         nets = list(g["net"])
-        if not nets or nets[-1] == 0:
-            streak, cum = 0, 0.0
-        else:
-            sign = 1 if nets[-1] > 0 else -1
-            streak, cum = 0, 0.0
-            for v in reversed(nets):
-                if (v > 0) == (sign > 0) and v != 0:
-                    streak += sign
-                    cum += v
-                else:
-                    break
+        # v2.9.69：共用核心（與 chip_flow 僅上市口徑同一定義；
+        # 本頁上市＋上櫃，範圍差異見 streak_core 分工說明）
+        from engines.streak_core import signed_streak
+        streak, cum = signed_streak(nets)
         cum5 = nets[-5:]
         out.append({"code": code, "name": g["name"].iloc[-1] if "name" in g else "",
                     "streak": streak, "cum_lots": round(cum / 1000, 1),

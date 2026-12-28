@@ -28,7 +28,7 @@ from engines.name_engine import NameEngine
 # 以 LOGIC_VERSION 守衛強制 reload 一次。
 try:
     import engines.name_engine as _name_mod
-    if getattr(_name_mod, "LOGIC_VERSION", 0) < 68:
+    if getattr(_name_mod, "LOGIC_VERSION", 0) < 69:
         import importlib as _il_name
         _il_name.reload(_name_mod)
         NameEngine = _name_mod.NameEngine
@@ -163,7 +163,7 @@ def _notice_disposal_caption(_nd):
     return _txt + "。燈號為公告狀態描述，非買賣建議。"
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.68"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.69"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -388,7 +388,7 @@ section[data-testid="stSidebar"] .stRadio label{border-radius:10px;padding:6px 1
 
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.68</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.69</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -1152,7 +1152,7 @@ if mode == "📈 長期複利研究":
 _data_mgmt_tab = None
 if mode == "🗂️ 資料管理":
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA MANAGEMENT · v2.9.68</div><h1>資料管理</h1>
+      <div class="tqai-eyebrow">DATA MANAGEMENT · v2.9.69</div><h1>資料管理</h1>
       <p>資料同步與資料品質中心合併為單一入口：先看總覽，再切換頁籤執行同步、診斷與修復。全部原功能保留可達。</p>
       <div class="tqai-hero-steps"><span>1 看總覽</span><span>2 同步官方來源</span><span>3 診斷品質</span><span>4 修復驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -1169,7 +1169,7 @@ if mode == "🗂️ 資料管理":
 if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🧰 資料品質中心":
     current_report = _data_health or {"status": "unknown", "issues": []}
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.68</div><h1>資料診斷與品質中心</h1>
+      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.69</div><h1>資料診斷與品質中心</h1>
       <p>依照「診斷 → 同步 → 修復 → 驗收」完成資料維護。所有修復都保留來源證據；不確定的價格、ETF 身分與持股變化不會被猜測補值。</p>
       <div class="tqai-hero-steps"><span>1 診斷問題</span><span>2 同步官方來源</span><span>3 修復或隔離</span><span>4 重新驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -1488,8 +1488,13 @@ if mode == "📡 條件篩選（自訂清單）":
         else:
             st.success(f"✅ 篩選完成，成功 {len(result_df)} 檔，失敗 {len(error_df)} 檔。")
 
-            st.markdown(f"### 🏆 Top {top_n} 排行（依 實驗評分（ai_score） 排序）")
-            top_df = ScannerEngine.get_top_n(result_df, top_n)
+            _scan_sort_label = st.selectbox(
+                "排行排序鍵", ["趨勢強度指數（預設）", "實驗評分（ai_score，未驗證）"],
+                key="scan_sort_by",
+                help="預設依趨勢強度指數；ai_score 短線 IC 接近零，僅供研究對照。")
+            _scan_sort_by = "ai_score" if _scan_sort_label.startswith("實驗") else "trend"
+            st.markdown(f"### 🏆 Top {top_n} 排行（依 {_scan_sort_label} 排序）")
+            top_df = ScannerEngine.get_top_n(result_df, top_n, sort_by=_scan_sort_by)
             st.dataframe(top_df, width="stretch", hide_index=True)
 
             st.markdown("---")
@@ -1524,7 +1529,7 @@ if mode == "📡 條件篩選（自訂清單）":
                 with fcol2:
                     st.metric("最終通過候選數", f"{len(gate_result['passed'])} / {len(result_df)}")
             if not gate_result["passed"].empty:
-                gate_show_cols = [c for c in ["排名", "代碼", "標的", "產業", "實驗評分（ai_score）", "市場狀態",
+                gate_show_cols = [c for c in ["排名", "代碼", "標的", "產業", "趨勢強度指數", "實驗評分（ai_score）", "市場狀態",
                                                "流動性", "CANSLIM評分", "RS Rating", "動能等級（實驗）"]
                                    if c in gate_result["passed"].columns]
                 st.dataframe(gate_result["passed"][gate_show_cols], width="stretch", hide_index=True)
@@ -1545,7 +1550,7 @@ if mode == "📡 條件篩選（自訂清單）":
                 # 版本相容性保護：只顯示目前 result_df 實際存在的欄位，避免
                 # scanner_engine.py 版本沒對齊（例如缺少新版才有的短線/波段/
                 # 長線/未來走向欄位）時整頁直接 KeyError 崩潰。
-                preferred_cols = ["排名", "標的", "市場別", "收盤價", "動能強度評分（實驗）", "動能等級（實驗）", "實驗評分（ai_score）",
+                preferred_cols = ["排名", "標的", "市場別", "收盤價", "趨勢強度指數", "動能強度評分（實驗）", "動能等級（實驗）", "實驗評分（ai_score）",
                                   "買進訊號", "假突破警報", "操作建議", "短線建議", "波段建議", "長線建議", "未來走向"]
                 show_cols = [c for c in preferred_cols if c in a_grade_df.columns]
                 missing_cols = [c for c in preferred_cols if c not in a_grade_df.columns]
@@ -1556,12 +1561,12 @@ if mode == "📡 條件篩選（自訂清單）":
 
             st.markdown("---")
             st.markdown("### 🛡️ 假突破警示 (Fake-Signal / Trap Radar)")
-            st.caption("彙整近期觸發 MACD 背離或假突破/假跌破（假突破/假跌破）警報的標的，依 實驗評分（ai_score） 排序。")
+            st.caption("彙整近期觸發 MACD 背離或假突破/假跌破警報的標的，依趨勢強度指數排序。")
             trap_df = ScannerEngine.get_trap_alerts(result_df)
             if trap_df.empty:
                 st.caption("✅ 篩選名單中目前無標的觸發背離或假突破/假跌破警報。")
             else:
-                preferred_cols_trap = ["排名", "標的", "市場別", "收盤價", "實驗評分（ai_score）", "動能強度評分（實驗）",
+                preferred_cols_trap = ["排名", "標的", "市場別", "收盤價", "趨勢強度指數", "實驗評分（ai_score）", "動能強度評分（實驗）",
                                        "假突破警報", "賣出訊號", "操作建議", "短線建議", "波段建議", "未來走向"]
                 show_cols_trap = [c for c in preferred_cols_trap if c in trap_df.columns]
                 missing_cols_trap = [c for c in preferred_cols_trap if c not in trap_df.columns]
@@ -1629,13 +1634,13 @@ if mode == "📡 條件篩選（自訂清單）":
                 st.caption(f"📊 本次篩選名單維度分析：最弱維度為「{dim_weakest['最弱維度']}」(平均 {dim_weakest['最弱維度平均分']} 分)，最強維度為「{dim_weakest['最強維度']}」(平均 {dim_weakest['最強維度平均分']} 分)。")
 
             st.markdown("---")
-            st.markdown("### ⚡ 三項評分一致性 (實驗評分（ai_score） + 動能強度評分（實驗） + 綜合評級（實驗） 三者皆看好)")
+            st.markdown("### ⚡ 三項評分一致性 (趨勢強度指數 + 動能強度評分（實驗） + 綜合評級（實驗） 三者皆看好)")
             st.caption("三套評分系統分別回答短期/動能/中長期三個不同時間尺度的問題，三者同時共識代表短中長期角度一致，非保證獲利。")
             consensus_df = ScannerEngine.get_multi_signal_consensus(result_df)
             if consensus_df.empty:
                 st.caption("目前篩選名單中沒有三個信號同時共識看好的標的。")
             else:
-                preferred_cols_cs = ["排名", "標的", "市場別", "收盤價", "實驗評分（ai_score）", "動能強度評分（實驗）", "綜合評分（實驗）", "一致性程度", "綜合評級（實驗）", "動能等級（實驗）"]
+                preferred_cols_cs = ["排名", "標的", "市場別", "收盤價", "趨勢強度指數", "實驗評分（ai_score）", "動能強度評分（實驗）", "綜合評分（實驗）", "一致性程度", "綜合評級（實驗）", "動能等級（實驗）"]
                 show_cols_cs = [c for c in preferred_cols_cs if c in consensus_df.columns]
                 st.dataframe(consensus_df[show_cols_cs], width="stretch", hide_index=True)
 
@@ -2211,50 +2216,9 @@ if mode == "🌍 總經監測":
 # build_daily_market_summary() 做成當日重點主題彙總。範圍限定在使用者
 # 自己的自選股，不是大盤或美股/Fed等國際總經新聞（見 NewsEngine 說明）。
 if mode == "📰 新聞監測（自選股）":
-    if news_center_btn:
-        with st.spinner("查詢自選股清單並逐檔抓取新聞中（股數多時較久，已使用快取加速）..."):
-            try:
-                overview = NewsEngine.get_watchlist_news_overview()
-                codes = [row["code"] for row in overview]
-                daily_summary = NewsEngine.build_daily_market_summary(codes) if codes else None
-                st.session_state["watchlist_news_overview"] = overview
-                st.session_state["watchlist_daily_summary"] = daily_summary
-            except Exception as e:
-                st.session_state["watchlist_news_overview"] = None
-                st.session_state["watchlist_daily_summary"] = None
-                st.error(f"⚠️ 自選股新聞查詢時發生錯誤：{e}")
-
-    overview = st.session_state.get("watchlist_news_overview")
-    daily_summary = st.session_state.get("watchlist_daily_summary")
-
-    if overview is None:
-        st.info("👈 請在左側點擊「📰 更新自選股新聞總覽」。")
-    elif not overview:
-        st.info("目前資料庫裡沒有任何自選股狀態紀錄（在「🔍 個股分析」的交易日誌功能標記過的股票才會出現在這裡）。")
-    else:
-        st.markdown("## 📰 新聞監測（自選股）")
-
-        if daily_summary:
-            d_col1, d_col2 = st.columns(2)
-            d_col1.metric("今日市場情緒（彙總自選股）", daily_summary["market_bias"],
-                          f"加權分數 {daily_summary['market_weighted_bias_score']} · {'★' * daily_summary['market_stars']}")
-            d_col2.metric("涵蓋股票數", len(daily_summary["per_stock"]))
-
-            st.markdown("**市場重點主題**")
-            for b in daily_summary["bullets"]:
-                st.markdown(f"- {b}")
-            st.caption("⚠️ 這是彙總你自選股清單新聞的統計結果，不是大盤或國際總經新聞摘要，範圍請見上方說明。")
-            st.markdown("---")
-
-        st.markdown("**各股新聞篇數與情緒**")
-        overview_df = pd.DataFrame(overview)
-        if not overview_df.empty:
-            overview_df["stars"] = overview_df["stars"].apply(lambda s: "★" * s + "☆" * (5 - s))
-            overview_df = overview_df.rename(columns={
-                "code": "代碼", "name": "名稱", "total": "新聞篇數",
-                "overall_bias": "整體偏向", "stars": "星等",
-            })
-            st.dataframe(overview_df, width="stretch", hide_index=True)
+    # v2.9.69 app.py 拆分第二步：渲染抽至 engines/ui_news_workspace.py
+    from engines.ui_news_workspace import render_news_workspace
+    render_news_workspace(st, NewsEngine, news_center_btn)
 
 
 
@@ -2615,7 +2579,7 @@ if mode == "🔍 個股分析" and analysis_ticker:
             logger.exception('suppressed exception in %s', __name__)
 
         try:
-            breakout_report = BreakoutEngine.analyze(df, theme_score=0, fundamental_score=0, chip_report=chip_report)
+            breakout_report = BreakoutEngine.analyze(df, chip_report=chip_report)  # 題材/基本面未評（None），實際滿分65
         except Exception as e:
             breakout_report = {'error': f'⚠️ 動能強度評分（實驗）引擎執行失敗：{e}'}
 
@@ -3310,7 +3274,11 @@ if mode == "🔍 個股分析" and analysis_ticker:
                 st.markdown("**🚀 強勢股七層條件評分 (BreakoutEngine — 概念對應 VCP/Darvas Box)**")
                 if breakout_report and 'error' not in breakout_report:
                     bo1, bo2 = st.columns(2)
-                    bo1.metric("總分", f"{breakout_report['total_score']:.1f} / {breakout_report['max_possible_score']}")
+                    _bo_eff = breakout_report.get('effective_max_score', breakout_report['max_possible_score'])
+                    bo1.metric("總分（實際滿分）", f"{breakout_report['total_score']:.1f} / {_bo_eff}",
+                               help=f"設計滿分 {breakout_report['max_possible_score']}；未評層 "
+                                    f"{'、'.join(breakout_report.get('unscored_layers') or []) or '無'}"
+                                    f"（{breakout_report.get('unscored_max_score', 0)} 分）不計入實際滿分。")
                     bo2.metric("等級", breakout_report['grade'])
                     if breakout_report.get('baiting_alert'):
                         st.warning(breakout_report['baiting_alert'])
@@ -3320,8 +3288,9 @@ if mode == "🔍 個股分析" and analysis_ticker:
                         for name, item in breakout_report.get('score_breakdown', {}).items():
                             st.markdown(f"- **{name}**：{item['score']} / {item['max']}"
                                         + (f"　_{item.get('source', '')}_" if item.get('source') else ""))
-                    st.caption("⚠️ 「產業題材」與「基本面3新2益」兩項需要人工/新聞判定，本頁面預設輸入0分，"
-                               "代表這兩項『資料不足』而非『真的沒題材』，總分會因此系統性偏低，解讀時請把這點納入考量。")
+                    st.caption(f"⚠️ 「產業題材」（20分）與「基本面3新2益」（15分）需要人工/新聞判定，本頁未評，"
+                               f"實際滿分為 {_bo_eff} 分（設計滿分 {breakout_report['max_possible_score']} 分），"
+                               f"占實際滿分 {breakout_report.get('score_pct_of_effective')}%。未評不代表真的沒題材。")
                 else:
                     st.caption(breakout_report.get('error', '⚠️ 動能強度評分（實驗）資料不足（建議至少30個交易日）。') if breakout_report else "⚠️ 資料不足")
 
@@ -3982,7 +3951,7 @@ if mode == "🔍 個股分析" and analysis_ticker:
 
 if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
     st.markdown("""<section class='tqai-page-hero'>
-      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.68</div>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.69</div>
       <h1>資料同步</h1>
       <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
       <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>
