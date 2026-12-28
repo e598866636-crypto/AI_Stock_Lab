@@ -9,7 +9,7 @@ Streamlit Cloud 檔案系統不持久：重啟/重新部署後自選與筆記可
 import json
 from datetime import date
 
-LOGIC_VERSION = 85
+LOGIC_VERSION = 86
 CLOUD_WARNING = ("⚠️ 自選與筆記保存在本機資料庫（data/tqai.db）；Streamlit Cloud "
                  "檔案系統不持久，雲端重啟/重新部署後可能遺失。請定期下載下方"
                  "JSON 備份，重要筆記另存一份。")
