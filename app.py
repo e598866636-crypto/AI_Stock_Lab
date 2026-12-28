@@ -258,7 +258,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.83"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.84"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -960,7 +960,7 @@ if mode == "🏠 市場總覽":
     # v2.9.73：熱重載守衛（顯示文字改新名，防舊模組沿用舊名）
     _ov_mod = _ensure_fresh_module(
         "engines.ui_overview_workspace", ("render_overview_workspace",),
-        min_logic_version=82)
+        min_logic_version=84)
     _ov_mod.render_overview_workspace(
         st, auto_update_snapshot=_auto_update_snapshot,
         expected_close_date_str=_expected_close_date_str,
