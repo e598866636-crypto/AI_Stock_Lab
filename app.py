@@ -124,7 +124,21 @@ def _render_wantgoo_links(keys=None, ticker=None):
         st.caption(f"玩股網連結暫無法產生：{_e}")
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.64"  # v2.9.64：全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.65"  # 全站版本單一來源，子模組不再各自標舊版號
+
+def _stale_guard(key, signature, label):
+    """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
+    新條件。切換當下先顯示更新中提示，計算完成後改標目前顯示條件。"""
+    _ph = st.empty()
+    _prev = st.session_state.get(key)
+    if _prev is not None and _prev != signature:
+        _ph.warning(f"⏳ 條件已變更（{label}），下方數字重新計算中，"
+                    "更新完成前請勿以舊數字判讀。")
+    st.session_state[key] = signature
+    return _ph
+
+def _stale_done(ph, label):
+    ph.caption(f"✅ 目前顯示條件：{label}")
 st.set_page_config(layout="wide", page_title=f"TQAI Pro Enterprise {APP_VERSION}", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
@@ -335,7 +349,7 @@ section[data-testid="stSidebar"] .stRadio label{border-radius:10px;padding:6px 1
 
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.64</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.65</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -481,15 +495,21 @@ with st.sidebar:
         _recent = st.session_state.get("recent_stocks") or []
         if _recent:
             st.caption("🕘 最近查詢（快速切換）")
-            _rcols = st.columns(min(len(_recent), 4))
+            # v2.9.65：側欄寬度有限，4 欄 chips 標籤被截斷無法辨識；
+            # 改 2 欄、代號與名稱分行顯示。
             for _i, _r in enumerate(_recent[:4]):
-                if _rcols[_i].button(f"{_r['code']} {_r.get('name','')}".strip(),
-                                     key=f"recent_{_r['code']}"):
+                if _i % 2 == 0:
+                    _rcols = st.columns(2)
+                if _rcols[_i % 2].button(
+                        f"{_r['code']}\n{_r.get('name','')}".strip(),
+                        key=f"recent_{_r['code']}", width="stretch"):
                     st.session_state["stock_search_input"] = _r["code"]
-        _quick = st.columns(4)
         for _i, (_code, _nm) in enumerate([("2330", "台積電"), ("2317", "鴻海"),
                                            ("2454", "聯發科"), ("0050", "台灣50")]):
-            if _quick[_i].button(_nm, key=f"quick_{_code}"):
+            if _i % 2 == 0:
+                _quick = st.columns(2)
+            if _quick[_i % 2].button(f"{_code}\n{_nm}", key=f"quick_{_code}",
+                                     width="stretch"):
                 st.session_state["stock_search_input"] = _code
         search_input = st.text_input(
             "輸入股票代碼或中文名稱 (例: 2330 或 台積電)", value="2330",
@@ -652,8 +672,14 @@ with st.sidebar:
         run_btn = scan_btn = rank_btn = chip_flow_btn = macro_btn = news_center_btn = research_btn = False
         force_refresh = False
 
-    elif mode in ("📰 盤後籌碼快報", "🔁 連買連賣統計"):
-        st.caption("官方盤後資料統計；缺項標示不編造，狀態描述非買賣建議。")
+    elif mode == "📰 盤後籌碼快報":
+        st.caption("官方盤後籌碼：指數/櫃買、法人期現貨上市上櫃分列、"
+                   "大額交易人、散戶指標、PC ratio、VIX；缺項標示不編造。")
+        run_btn = scan_btn = rank_btn = chip_flow_btn = macro_btn = news_center_btn = research_btn = False
+        force_refresh = False
+    elif mode == "🔁 連買連賣統計":
+        st.caption("官方法人明細連買/連賣天數（上市+上櫃、排除 ETF），"
+                   "含外資投信雙買共識；狀態描述非買賣建議。")
         run_btn = scan_btn = rank_btn = chip_flow_btn = macro_btn = news_center_btn = research_btn = False
         force_refresh = False
     elif mode == "🚀 百倍股研究室":
@@ -672,8 +698,9 @@ with st.sidebar:
         st.caption(f"📦 快取股票數: {db_stats['cached_tickers']} 檔 ／ {db_stats['total_rows']} 筆K線")
         _au = st.session_state.get("auto_update_decision") or {}
         if _au:
-            st.caption(f"🔄 自動更新：資料日期 {_au.get('latest_data_date') or '未知'}"
-                       f"（應有 {_au.get('expected_date')}）｜下次預期 "
+            st.caption(f"🔄 自動更新：最新日K {_au.get('latest_data_date') or '未知'}"
+                       f"（應有收盤日 {_au.get('expected_date')}；盤中當日為估計K、"
+                       "收盤後才算應有）｜下次預期 "
                        f"{str(_au.get('next_expected_update') or '')[:16].replace('T', ' ')} 後開啟時")
     except Exception:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
@@ -810,7 +837,9 @@ if mode == "📰 盤後籌碼快報":
         return f"{v:+,.2f} 億" if v is not None else "缺項"
     st.caption(f"合計現貨：上市 {_yi_txt(_cash.get('total'))}｜上櫃 {_yi_txt(_cash_otc.get('total'))}"
                f"｜上市+上櫃 {_yi_txt(_cash_all.get('total'))}｜成交金額："
-               f"{_yi_txt(_rep.get('turnover_yi'))}（{_rep.get('turnover_note', '上市')}）")
+               f"{_rep.get('turnover_yi'):,.2f} 億（{_rep.get('turnover_note', '上市')}）"
+               if _rep.get('turnover_yi') is not None else
+               f"｜上市+上櫃 {_yi_txt(_cash_all.get('total'))}｜成交金額：缺項")
     st.caption("期貨淨部位口徑：TAIFEX 三大法人臺股期貨（TXF）未平倉多空淨額（口）；"
                "投信淨多單與外資淨空單量級接近屬官方統計原值，非欄位誤植。")
     st.caption("口徑：" + str(_rep.get("inst_cash_caliber") or
@@ -924,6 +953,8 @@ if mode == "🔁 連買連賣統計":
         _fdays = _fc2.slider("天數", 1, BACKFILL_DAYS, 5, key="streak_filter_days",
                              disabled=(_fmode == "全部"))
         # v2.9.59：以全體名單篩選計數（與總覽一致），清單僅顯示前 20 名
+        _streak_ph = _stale_guard("streak_signature", (_actor, _fmode, _fdays),
+                                  f"法人別 {_actor_label}、天數篩選 {_fmode} {_fdays} 日")
         _buy_all = filter_streak_rows(_sum.get("buy_all") or _sum["buy_top"], _fmode, _fdays)
         _sell_all = filter_streak_rows(_sum.get("sell_all") or _sum["sell_top"], _fmode, _fdays)
         _buy_rows, _sell_rows = _buy_all[:20], _sell_all[:20]
@@ -939,9 +970,11 @@ if mode == "🔁 連買連賣統計":
             st.markdown("#### 連賣 Top")
             st.dataframe(_sell_rows or [{"說明": "無符合天數名單"}],
                          width="stretch", hide_index=True)
-        st.markdown("#### 外資＋投信同向連買 ≥3 日")
+        st.markdown("#### 外資＋投信同向連買 ≥3 日（雙買共識）")
+        st.caption("排序：共識強度＝min(外資天數, 投信天數) 由大到小，其次合計天數。")
         st.dataframe(_sum["same_direction"] or [{"說明": "目前無符合名單"}],
                      width="stretch", hide_index=True)
+        _stale_done(_streak_ph, f"法人別 {_actor_label}、天數篩選 {_fmode} {_fdays} 日")
 
 # ==========================================
 # 🏠 操作總覽：首次進入即提供清楚的工作流程與捷徑
@@ -1030,7 +1063,7 @@ if mode == "🚀 百倍股研究室":
 if mode == "🧰 資料修復中心":
     current_report = _data_health or {"status": "unknown", "issues": []}
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.64</div><h1>資料診斷與修復中心</h1>
+      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.65</div><h1>資料診斷與修復中心</h1>
       <p>依照「診斷 → 同步 → 修復 → 驗收」完成資料維護。所有修復都保留來源證據；不確定的價格、ETF 身分與持股變化不會被猜測補值。</p>
       <div class="tqai-hero-steps"><span>1 診斷問題</span><span>2 同步官方來源</span><span>3 修復或隔離</span><span>4 重新驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -1675,6 +1708,8 @@ if mode == "🏆 全市場排行榜":
                     for k, v in _saved.items()))
             _strong_all = _scan[(_scan["狀態"] == "強勢") & (_scan["60日漲幅%"] > 0)]
             _weak_all = _scan[(_scan["狀態"] == "弱勢") & (_scan["60日漲幅%"] < 0)]
+            _rank_ph = _stale_guard("rank_signature", (_sort_by, _min_score, _show_n),
+                                    f"排序 {_sort_by}、門檻≥{_min_score}、顯示 {_show_n} 檔")
             _strong = _sort_rank(_strong_all, _sort_by, False, _min_score, _show_n)
             _weak = _sort_rank(_weak_all, _sort_by, True, None, _show_n)
             _c1, _c2 = st.columns(2)
@@ -1684,6 +1719,7 @@ if mode == "🏆 全市場排行榜":
             with _c2:
                 st.markdown(f"**空方交集（符合 {len(_weak_all)} 檔，顯示 {len(_weak)}）**")
                 st.dataframe(_weak, width="stretch", hide_index=True)
+            _stale_done(_rank_ph, f"排序 {_sort_by}、門檻≥{_min_score}、顯示 {_show_n} 檔")
     except Exception as _e:
         st.caption(f"趨勢交集榜暫無法產生：{_e}")
     with st.expander("🗺️ 產業地圖（快取成分股趨勢強弱）"):
@@ -3424,6 +3460,11 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
         _sell_th = _bc[1].slider("S 門檻（trend_score 下穿）", 5, 49, 45, key="bs_sell_th")
         if (_buy_th, _sell_th) != (70, 45):
             st.caption("自訂 B/S 門檻未經因子驗證，僅供狀態觀察。")
+        _kz_label = (f"預設 {_preset_name}、區間近{_range_days}日、"
+                     f"B門檻 {_buy_th}、S門檻 {_sell_th}")
+        _kz_ph = _stale_guard("kzone_signature",
+                              (_preset_name, tuple(_panels), _range_days, _buy_th, _sell_th),
+                              _kz_label)
         recent_df = _add_trend(df).tail(_range_days)
         if any(_p in _panels for _p in ("外資", "投信", "自營商")):
             try:
@@ -3443,7 +3484,8 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
             _strength = classify_strength(recent_df)
             _nb = int((recent_df["marker"] == "B").sum())
             _ns = int((recent_df["marker"] == "S").sum())
-            st.caption(f"趨勢狀態：{_strength}｜區間內 B 標記 {_nb} 個、S 標記 {_ns} 個。"
+            st.caption(f"趨勢狀態：{_strength}｜區間內 B 標記 {_nb} 個（門檻 {_buy_th}）、"
+                       f"S 標記 {_ns} 個（門檻 {_sell_th}；遲滯狀態機，每波段至多一個）。"
                        "連續同向標記代表趨勢延續，單一標記可能是雜訊；"
                        "震盪盤容易反覆觸發，適合波段觀察、不適合當沖短線。標記為狀態描述，非買賣建議。")
         except Exception:
@@ -3464,6 +3506,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
                         marker=dict(size=11, symbol=symbol, color=color,
                                     line=dict(width=1, color='white'))), row=1, col=1)
         st.plotly_chart(fig, width="stretch")
+        _stale_done(_kz_ph, _kz_label)
         st.caption("分數子圖：ai_score 為趨勢狀態描述、trend_score 驗證中，皆非買賣訊號（見因子 IC 報告）。")
         st.markdown("#### ✅ 技術條件清單（勾選條件，AND 邏輯）")
         from engines.signal_conditions import CONDITIONS as _CONDS, evaluate_conditions as _eval_conds, latest_status as _latest_conds
@@ -3725,7 +3768,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
 
 if mode == "🤖 自動資料更新":
     st.markdown("""<section class='tqai-page-hero'>
-      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.64</div>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.65</div>
       <h1>自動資料更新</h1>
       <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
       <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>
@@ -3745,8 +3788,8 @@ if mode == "🤖 自動資料更新":
         _au_cols = st.columns(4)
         _au_cols[0].metric("快取股票數", f"{int(_au_stats.get('cached_tickers') or 0):,} 檔")
         _au_cols[1].metric("K 線筆數", f"{int(_au_stats.get('total_rows') or 0):,}")
-        _au_cols[2].metric("最新資料日期", str(_au_latest_date or "未知"))
-        _au_cols[3].metric("應有資料日期", str(_au_now.get("expected_date") or "—"))
+        _au_cols[2].metric("最新日K日期", str(_au_latest_date or "未知"), help="盤中當日K為估計值，收盤後定版")
+        _au_cols[3].metric("應有收盤日", str(_au_now.get("expected_date") or "—"), help="最近一個已收盤交易日（13:30後含當日）")
         st.caption(f"上次自動嘗試：{_au_last_attempt or '尚無'}｜下次預期更新："
                    f"{str(_au_now.get('next_expected_update') or '').replace('T', ' ')} 後開啟程式時"
                    + (f"｜目前判斷：{'；'.join(_au_now['reasons'])}" if _au_now.get("reasons") else "｜目前判斷：資料已達門檻與新鮮度"))

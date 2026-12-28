@@ -405,8 +405,18 @@ class FundamentalEngine:
                 f"可能有產品滯銷或應收帳款難以回收的流動性風險，建議進一步檢視財報附註"
             )
 
+        # v2.9.65：缺值與警示口徑一致——關鍵欄位缺值時明示哪些缺、
+        # 警示只涵蓋有值欄位，不再以「中性」掩蓋資料不足。
+        _key_fields = [("本益比", pe), ("ROE", roe), ("毛利率", gm),
+                       ("營業利益率", om), ("營收年增率", rev_growth)]
+        _missing = [name for name, val in _key_fields if pd.isna(val)]
+        if pd.isna(debt_ratio) and pd.isna(dte):
+            _missing.append("負債比例")
+        if _missing:
+            flags.append("⚪ 資料不足欄位：" + "、".join(_missing)
+                         + "（來源未提供，不填補；上方警示僅涵蓋有值欄位）")
         if not flags:
-            flags.append("ℹ️ 各項基本面/財務面指標未觸發特別警示或亮點，屬中性狀態，或相關欄位資料不足無法判斷")
+            flags.append("ℹ️ 各項基本面/財務面指標未觸發特別警示或亮點，屬中性狀態")
 
         return {
             "status": "ok",
