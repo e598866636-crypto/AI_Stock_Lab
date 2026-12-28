@@ -1,6 +1,8 @@
 import numpy as np
 import pandas as pd
 
+from engines.signal_conditions import canonical_frame, judge_at
+
 
 class StockAcademyEngine:
     """
@@ -103,12 +105,20 @@ class StockAcademyEngine:
         if df.empty:
             return 0, ["⚠️ 無K線資料，無法評分"]
 
-        latest = df.iloc[-1]
-        close = latest.get("close", np.nan)
-        high_252 = df["high"].rolling(252, min_periods=1).max().iloc[-1]
-        rvol = latest.get("rvol", 1.0)
-        atr_ratio = (latest.get("atr_14", 0) / (close + 1e-9)) * 100
-        rsi = latest.get("rsi_14", 50)
+        cdf = canonical_frame(df)
+        latest = cdf.iloc[-1]
+
+        def _num(col):
+            if col not in latest.index:
+                return np.nan
+            return pd.to_numeric(pd.Series([latest[col]]), errors="coerce").iloc[0]
+
+        close = _num("close")
+        high_252 = (pd.to_numeric(cdf["high"], errors="coerce").rolling(252, min_periods=1).max().iloc[-1]
+                    if "high" in cdf.columns else np.nan)
+        rvol = _num("rvol")  # 缺值標資料不足，不以 1.0/50/0 預設假裝有值
+        atr_ratio = (_num("atr_14") / (close + 1e-9)) * 100 if pd.notna(close) else np.nan
+        rsi = _num("rsi_14")
 
         score = 0
         details = []
@@ -120,8 +130,8 @@ class StockAcademyEngine:
             pct_from_high = (close / high_252 - 1) * 100 if high_252 > 0 else np.nan
             details.append(f"📉 股價距高點 {pct_from_high:.1f}%" if pd.notna(pct_from_high) else "⚠️ 高點資料不足")
 
-        if len(df) >= 5:
-            pct_5d = (close - df.iloc[-5]["close"]) / df.iloc[-5]["close"] * 100
+        if len(cdf) >= 5 and pd.notna(close) and pd.notna(cdf.iloc[-5].get("close")):
+            pct_5d = (close - float(cdf.iloc[-5]["close"])) / float(cdf.iloc[-5]["close"]) * 100
             if 1 <= pct_5d <= 8:
                 score += 4
                 details.append(f"✅ 近5日漲幅 {pct_5d:.1f}%（適度上漲）")
@@ -130,7 +140,9 @@ class StockAcademyEngine:
         else:
             details.append("⚠️ 資料不足，無法評估漲幅")
 
-        if rvol > 1.3:
+        if pd.isna(rvol):
+            details.append("⚠️ 成交量資料不足（RVOL 缺項）")
+        elif rvol > 1.3:
             score += 4
             details.append(f"✅ 成交量放大（RVOL={rvol:.2f}）")
         elif rvol > 1.0:
@@ -139,7 +151,9 @@ class StockAcademyEngine:
         else:
             details.append(f"⚠️ 成交量萎縮（RVOL={rvol:.2f}）")
 
-        if 0.8 <= atr_ratio <= 3.5:
+        if pd.isna(atr_ratio):
+            details.append("⚠️ 波動率資料不足（ATR 缺項）")
+        elif 0.8 <= atr_ratio <= 3.5:
             score += 4
             details.append(f"✅ 波動率適中（{atr_ratio:.1f}%）")
         elif atr_ratio < 0.5:
@@ -148,7 +162,9 @@ class StockAcademyEngine:
         else:
             details.append(f"⚠️ 波動率過高（{atr_ratio:.1f}%）")
 
-        if 45 <= rsi <= 75:
+        if pd.isna(rsi):
+            details.append("⚠️ RSI 資料不足")
+        elif 45 <= rsi <= 75:
             score += 4
             details.append(f"✅ RSI {rsi:.1f}（強勢但未過熱）")
         elif rsi < 45:
@@ -267,22 +283,28 @@ class StockAcademyEngine:
         技術面評分原則（滿20分）：
           - 均線多頭排列 (close>20MA>60MA>200MA)  +5分
           - MACD 動能轉強（DIF>DEA 且柱狀體>0） +5分
-          - KD 黃金交叉或在強勢區           +5分
+          - KD 多頭排列（K>D，含今日黃金交叉）且在強勢區 +5分
+          （交叉判定與 13 條件/證據同源：signal_conditions.judge_at；
+            K>D 只是狀態，非今日交叉不得標黃金交叉）
           - 無頂背離或假突破假突破警報       +5分
         """
         if df.empty:
             return 0, ["⚠️ 無K線資料，無法評分"]
 
-        latest = df.iloc[-1]
-        close = latest.get("close", np.nan)
-        sma20 = latest.get("sma_20", np.nan)
-        sma60 = latest.get("sma_60", np.nan)
-        sma200 = latest.get("sma_200", np.nan)
-        macd_hist = latest.get("macd_hist", 0)
-        dif = latest.get("macd_dif", np.nan)
-        dea = latest.get("macd_dea", np.nan)
-        k9 = latest.get("k_9", 50)
-        d9 = latest.get("d_9", 50)
+        # v2.9.70：與證據/13 條件同一列序與判定來源；缺欄位回 NaN 標
+        # 資料不足，不再以 k_9=50/macd_hist=0 預設值假裝有值。
+        cdf = canonical_frame(df)
+        latest = cdf.iloc[-1]
+        judged = judge_at(cdf, -1)
+
+        def _num(col):
+            if col not in latest.index:
+                return np.nan
+            return pd.to_numeric(pd.Series([latest[col]]), errors="coerce").iloc[0]
+
+        close, sma20, sma60, sma200 = _num("close"), _num("sma_20"), _num("sma_60"), _num("sma_200")
+        macd_hist, dif, dea = _num("macd_hist"), _num("macd_dif"), _num("macd_dea")
+        k9, d9 = _num("k_9"), _num("d_9")
 
         score = 0
         details = []
@@ -305,19 +327,20 @@ class StockAcademyEngine:
                 details.append(f"✅ MACD 動能強勢（柱狀體={macd_hist:.3f}）")
             elif macd_hist > 0:
                 score += 2
-                details.append(f"👌 MACD 柱狀體翻正（{macd_hist:.3f}）")
+                details.append(f"👌 MACD 柱狀體為正（{macd_hist:.3f}，狀態非今日翻紅）")
             else:
                 details.append(f"⚠️ MACD 動能轉弱（{macd_hist:.3f}）")
         else:
             details.append("⚠️ MACD 數據不足")
 
-        if pd.notna(k9) and pd.notna(d9):
-            if k9 > d9 and k9 > 50:
+        if judged.get("KD多頭排列") is not None:
+            _kd_label = "KD 黃金交叉（今日）" if judged.get("KD黃金交叉") else "KD 多頭排列（K>D，非今日交叉）"
+            if judged["KD多頭排列"] and k9 > 50:
                 score += 5
-                details.append(f"✅ KD 黃金交叉且在強勢區（K={k9:.1f}）")
-            elif k9 > d9:
+                details.append(f"✅ {_kd_label}且在強勢區（K={k9:.1f}）")
+            elif judged["KD多頭排列"]:
                 score += 2
-                details.append(f"👌 KD 黃金交叉（K={k9:.1f}）")
+                details.append(f"👌 {_kd_label}（K={k9:.1f}）")
             elif k9 < 30:
                 score += 1
                 details.append(f"⚠️ KD 超賣區（反彈機會，K={k9:.1f}）")
@@ -326,8 +349,11 @@ class StockAcademyEngine:
         else:
             details.append("⚠️ KD 數據不足")
 
-        bearish_div = bool(latest.get("bearish_divergence", False))
-        bull_trap = bool(latest.get("bull_trap_confirmed", False))
+        def _flag(col):
+            raw = latest[col] if col in latest.index else False
+            return raw is True or raw == 1 or str(raw).strip().lower() == "true"
+        bearish_div = _flag("bearish_divergence")
+        bull_trap = _flag("bull_trap_confirmed")
 
         if bearish_div or bull_trap:
             details.append("⚠️ 近期確認頂背離或假突破假突破（動能可能減弱）")
@@ -356,7 +382,10 @@ class StockAcademyEngine:
             margin = chip_report.get("margin")
 
             if inst:
-                f_net, t_net = inst.get("foreign_net", 0), inst.get("trust_net", 0)
+                f_net = pd.to_numeric(pd.Series([inst.get("foreign_net")]), errors="coerce").iloc[0]
+                t_net = pd.to_numeric(pd.Series([inst.get("trust_net")]), errors="coerce").iloc[0]
+                f_net = 0 if pd.isna(f_net) else f_net
+                t_net = 0 if pd.isna(t_net) else t_net
                 if f_net > 0 and t_net > 0:
                     score += 5
                     details.append(f"✅ 外資+投信同步買超（外資={f_net}, 投信={t_net}）")
@@ -367,8 +396,10 @@ class StockAcademyEngine:
                     details.append(f"⚠️ 法人賣超（外資={f_net}, 投信={t_net}）")
 
             if margin:
-                m_chg = margin.get("margin_change", 0)
-                s_chg = margin.get("short_change", 0)
+                m_chg = pd.to_numeric(pd.Series([margin.get("margin_change")]), errors="coerce").iloc[0]
+                s_chg = pd.to_numeric(pd.Series([margin.get("short_change")]), errors="coerce").iloc[0]
+                m_chg = 0 if pd.isna(m_chg) else m_chg
+                s_chg = 0 if pd.isna(s_chg) else s_chg
                 if m_chg < 0 and s_chg > 0:
                     score += 4
                     details.append("✅ 融資減融券增（散戶轉保守/看空）")
@@ -379,17 +410,24 @@ class StockAcademyEngine:
             details.append("📡 籌碼資料來源未連接（批次篩選快速模式，或該股籌碼資料暫不可用）；以下改用OBV/量能代理評估")
 
         if "obv" in df.columns and "obv_sma" in df.columns and not df.empty:
-            obv_latest = df.iloc[-1].get("obv", 0)
-            obv_sma = df.iloc[-1].get("obv_sma", 0)
-            if obv_latest > obv_sma:
+            _cdf = canonical_frame(df)
+            obv_latest = pd.to_numeric(pd.Series([_cdf.iloc[-1].get("obv")]), errors="coerce").iloc[0]
+            obv_sma = pd.to_numeric(pd.Series([_cdf.iloc[-1].get("obv_sma")]), errors="coerce").iloc[0]
+            if pd.isna(obv_latest) or pd.isna(obv_sma):
+                details.append("⚠️ OBV 資料不足")
+            elif obv_latest > obv_sma:
                 score += 5
                 details.append("✅ OBV > 均線（資金持續流入）")
-            else:
+            elif obv_latest < obv_sma:
                 details.append("⚠️ OBV < 均線（資金流出跡象）")
+            else:
+                details.append("📌 OBV 貼近均線（方向未明）")
 
         if "rvol" in df.columns and not df.empty:
-            rvol = df.iloc[-1].get("rvol", 1.0)
-            if rvol > 1.5:
+            rvol = pd.to_numeric(pd.Series([canonical_frame(df).iloc[-1].get("rvol")]), errors="coerce").iloc[0]
+            if pd.isna(rvol):
+                details.append("⚠️ 成交量資料不足（RVOL 缺項）")
+            elif rvol > 1.5:
                 score += 3
                 details.append(f"✅ 成交量明顯放大（RVOL={rvol:.2f}）")
             elif rvol > 1.0:
@@ -543,6 +581,59 @@ class StockAcademyEngine:
             return dict(StockAcademyEngine._DEFAULT_WEIGHTS)
         return {k: v / weight_sum for k, v in base.items()}
 
+
+    @staticmethod
+    def _dimension_effective_max(df, chip_report=None, fundamental_report=None):
+        """v2.9.70-D：各維度實際可達滿分與未評標示。
+
+        設計滿分五維各 20、合計 100，但公式實際上限不同：
+        - 籌碼面：法人 5＋融資融券 4＋OBV 5＋量能 3＝17（非 20）；
+          無籌碼報告時僅 OBV/量能代理，上限 8（欄位再缺更低）。
+        - 基本面／財務面：每項檢查 4 分，缺欄該項拿不到分；
+          報告缺失或全欄缺值時給固定中性 10 分，屬未評，
+          實際滿分以 10 計（分子含中性分，須明示）。
+        回傳 (dict 維度->實際滿分, list 未評/部分未評說明)。
+        """
+        eff = {"market": 20, "technical": 20}
+        unscored = []
+        fund_ok = bool(fundamental_report
+                       and fundamental_report.get("status") == "ok")
+        snap = (fundamental_report or {}).get("snapshot", {}) or {}
+        inv_ok = ((fundamental_report or {}).get(
+            "inventory_receivables_check", {}) or {}).get("status") == "ok"
+        fund_checks = sum(pd.notna(snap.get(k, np.nan)) for k in
+                          ("eps_ttm", "pe_ttm", "revenue_growth_yoy",
+                           "price_to_book")) + (1 if inv_ok else 0)
+        fin_checks = sum(pd.notna(snap.get(k, np.nan)) for k in
+                         ("gross_margin", "operating_margin", "roa", "roe")) + (
+            1 if (pd.notna(snap.get("debt_ratio_pct", np.nan))
+                  or pd.notna(snap.get("debt_to_equity", np.nan))) else 0)
+        for key, label, checks in (("fundamental", "基本面", fund_checks),
+                                   ("financial", "財務面", fin_checks)):
+            if not fund_ok or checks == 0:
+                eff[key] = 10
+                unscored.append(f"{label}（未評，固定中性 10 分）")
+            else:
+                eff[key] = int(checks) * 4
+                if checks < 5:
+                    unscored.append(f"{label}（{5 - int(checks)} 項檢查缺欄，"
+                                    f"實際滿分 {eff[key]}/20）")
+        chip_ok = bool(chip_report and chip_report.get("status") == "ok")
+        obv_max = 5 if ("obv" in df.columns and "obv_sma" in df.columns
+                        and not df.empty) else 0
+        rvol_max = 3 if ("rvol" in df.columns and not df.empty) else 0
+        if chip_ok:
+            inst_max = 5 if chip_report.get("institutional") else 0
+            margin_max = 4 if chip_report.get("margin") else 0
+            eff["chip"] = inst_max + margin_max + obv_max + rvol_max
+            if inst_max == 0 or margin_max == 0:
+                unscored.append(f"籌碼面（法人/融資融券缺一邊，實際滿分 {eff['chip']}/20）")
+        else:
+            eff["chip"] = obv_max + rvol_max
+            unscored.append(f"籌碼面法人/融資融券（未評，僅 OBV/量能代理，"
+                            f"實際滿分 {eff['chip']}/20）")
+        return eff, unscored
+
     @staticmethod
     def add_academy_score(df: pd.DataFrame,
                            chip_report: dict = None,
@@ -574,7 +665,7 @@ class StockAcademyEngine:
         """
         weights = StockAcademyEngine._normalize_weights(weights)
 
-        df = df.copy()
+        df = canonical_frame(df)  # 與證據/13 條件同一列序（日期排序、同日留最後）
 
         market_score, market_details = StockAcademyEngine._score_market_dimension(df)
         technical_score, technical_details = StockAcademyEngine._score_technical_dimension(df)
@@ -609,6 +700,19 @@ class StockAcademyEngine:
         df['academy_grade'] = grade
         df['academy_label'] = label
 
+        # v2.9.70-D：實際滿分（依本次缺項與公式上限，含權重換算；
+        # 預設均權時＝各維度實際滿分合計，全評 97、快速模式 68）。
+        # 顯示總分必須以此為分母，不得一律 /100。
+        _eff_dims, _unscored_dims = StockAcademyEngine._dimension_effective_max(
+            df, chip_report=chip_report, fundamental_report=fundamental_report)
+        _eff_max = sum(_eff_dims[k] * weights[k] for k in _eff_dims) * 5
+        df['academy_effective_max_score'] = round(float(_eff_max), 1)
+        df['academy_design_max_score'] = 100
+        df['academy_unscored_dimensions'] = "、".join(_unscored_dims)
+        df['academy_score_complete'] = not _unscored_dims
+        StockAcademyEngine._store_object_column(
+            df, 'academy_dimension_effective_max', _eff_dims)
+
         return df
 
     # ============================================================
@@ -628,28 +732,37 @@ class StockAcademyEngine:
         report = {
             "綜合評級": {
                 "總分": int(latest.get('academy_total_score', 0)),
+                "實際滿分": float(latest.get('academy_effective_max_score', 100)),
+                "設計滿分": 100,
+                "未評維度": latest.get('academy_unscored_dimensions', ''),
+                "完整評分": bool(latest.get('academy_score_complete', False)),
                 "學級": latest.get('academy_grade', 'F'),
                 "評語": latest.get('academy_label', ''),
             },
             "五維度明細": {
                 "市場面": {
                     "分數": int(latest.get('academy_market_score', 0)),
+                    "實際滿分": (latest.get('academy_dimension_effective_max') or {}).get("market", 20),
                     "分析": latest.get('academy_market_details', []),
                 },
                 "基本面": {
                     "分數": int(latest.get('academy_fundamental_score', 0)),
+                    "實際滿分": (latest.get('academy_dimension_effective_max') or {}).get("fundamental", 20),
                     "分析": latest.get('academy_fundamental_details', []),
                 },
                 "技術面": {
                     "分數": int(latest.get('academy_technical_score', 0)),
+                    "實際滿分": (latest.get('academy_dimension_effective_max') or {}).get("technical", 20),
                     "分析": latest.get('academy_technical_details', []),
                 },
                 "籌碼面": {
                     "分數": int(latest.get('academy_chip_score', 0)),
+                    "實際滿分": (latest.get('academy_dimension_effective_max') or {}).get("chip", 20),
                     "分析": latest.get('academy_chip_details', []),
                 },
                 "財務面": {
                     "分數": int(latest.get('academy_financial_score', 0)),
+                    "實際滿分": (latest.get('academy_dimension_effective_max') or {}).get("financial", 20),
                     "分析": latest.get('academy_financial_details', []),
                 },
             },
@@ -667,15 +780,19 @@ class StockAcademyEngine:
         fund_ok = bool(fundamental_report and fundamental_report.get("status") == "ok")
 
         if chip_ok and fund_ok:
-            return "✅ 本次評分已納入真實籌碼與基本面/財務面資料，五維度皆為完整評分。"
+            return ("✅ 本次評分已納入真實籌碼與基本面/財務面資料，五維度皆有評分；"
+                    "籌碼面公式上限 17/20，全評實際滿分 97 分（設計滿分 100），"
+                    "總分以實際滿分為分母。")
         missing = []
         if not chip_ok:
             missing.append("籌碼面（改用OBV/量能代理）")
         if not fund_ok:
             missing.append("基本面／財務面（暫給中性10分）")
         return (
-            f"⚠️ 本次評分缺少外部資料：{'、'.join(missing)}，總分可能被中性分數拉低或拉高，"
-            "不完全反映真實體質。如需完整五維度評分，請在單檔深度分析頁面查看（會自動帶入"
+            f"⚠️ 本次評分缺少外部資料：{'、'.join(missing)}，屬未評／代理維度，"
+            "總分含中性分、可能被拉低或拉高，不完全反映真實體質；"
+            "總分以標示的實際滿分為分母（非設計滿分 100）。"
+            "如需完整五維度評分，請在單檔深度分析頁面查看（會自動帶入"
             "ChipEngine／FundamentalEngine 的真實資料）。"
         )
 

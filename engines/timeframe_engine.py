@@ -162,7 +162,9 @@ class TimeframeEngine:
     @staticmethod
     def _assess_swing(history: pd.DataFrame, row: pd.Series) -> dict:
         ai_score = TimeframeEngine._get(row, 'ai_score', 50.0)
-        regime = row['market_regime'] if 'market_regime' in row.index else 'N/A'
+        regime = row['market_regime'] if 'market_regime' in row.index else '資料不足'
+        if regime is None or str(regime).strip().lower() in {'', 'nan', 'none', 'n/a'}:
+            regime = '資料不足'
         action_guide = row['action_guide'] if 'action_guide' in row.index else ''
 
         defense_bear = (
@@ -224,16 +226,16 @@ class TimeframeEngine:
 
         if above_year_line and year_line_rising:
             view = "偏多"
-            reason = "股價站上年線且年線向上，長期趨勢結構健康"
+            reason = "股價站上年線（SMA200）且年線向上，長期趨勢結構健康"
         elif above_year_line and not year_line_rising:
             view = "中性偏多(轉弱觀察)"
-            reason = "股價仍在年線之上，但年線走平或斜率轉弱，留意長期動能是否減弱"
-        elif (not above_year_line) and (year_line_falling or pd.isna(sma200_slope)):
+            reason = "股價仍在年線（SMA200）之上，但年線走平或斜率轉弱，留意長期動能是否減弱"
+        elif pd.notna(close) and close < sma200 and (year_line_falling or pd.isna(sma200_slope)):
             view = "偏空"
-            reason = "股價跌破年線，且年線走平或向下，長期趨勢結構偏弱"
+            reason = "股價跌破年線（SMA200），且年線走平或向下，長期趨勢結構偏弱"
         else:
             view = "中性/觀望"
-            reason = "股價與年線關係尚不明確，長期結構仍在轉換中"
+            reason = "股價貼近年線（SMA200）或關係尚不明確，長期結構仍在轉換中"
 
         action_map = {
             "偏多": "長線結構偏多，可列入長期存股/波段布局觀察名單，仍建議分批進場以平滑成本",

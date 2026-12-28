@@ -402,7 +402,7 @@ class DataQualityEngine:
                     for field in comparison_fields:
                         if saved_summary.get(field) != actual.get(field):
                             consistent = False
-                            mismatch.append(f"{field}: 摘要={saved_summary.get(field)!r} / CSV={actual.get(field)!r}")
+                            mismatch.append(f"{field}: 摘要={saved_summary.get(field) if saved_summary.get(field) is not None else '缺項'} / CSV={actual.get(field) if actual.get(field) is not None else '缺項'}")
                     event_info["summary_consistent"] = consistent
                     if not consistent:
                         issue("event_summary_mismatch", "warning", "事件摘要與 CSV 不一致：" + "；".join(mismatch))

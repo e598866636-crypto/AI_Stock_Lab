@@ -263,7 +263,8 @@ def attach_intraday_prices(picks: dict, intraday: dict | None) -> dict:
                 pk["price"] = pk.get("cached_close")
                 pk["change_pct"] = None
                 pk["quote_time"] = None
-                pk["price_source"] = f"快取收盤 {pk.get('cached_date') or '日期未知'}（非即時）"
+                _cd = pk.get('cached_date')
+                pk["price_source"] = f"快取收盤 {_cd if _cd and str(_cd).lower() not in {'nan','none','nat'} else '日期未知'}（非即時）"
             _anchor_levels(pk)
     return picks
 

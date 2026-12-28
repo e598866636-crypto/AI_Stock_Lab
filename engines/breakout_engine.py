@@ -58,17 +58,18 @@ class BreakoutEngine:
 
         if pd.isna(sma240):
             return {'pass': None, 'year_line_rising': None, 'close': close,
-                    'sma_240': None, 'reason': '資料不足 240 個交易日，無法計算年線，暫不淘汰'}
+                    'sma_240': None, 'reason': '資料不足，無法計算年線（SMA240），暫不淘汰'}
 
         above = close > sma240
         rising = pd.notna(sma240_prev) and sma240 > sma240_prev
 
         if above and rising:
-            reason = '✅ 站上年線且年線翻揚，符合絕對濾網'
+            reason = '✅ 站上年線（SMA240）且年線翻揚，符合絕對濾網'
         elif above:
-            reason = '⚠️ 站上年線但年線走平/向下，濾網邊緣通過'
+            reason = '⚠️ 站上年線（SMA240）但年線走平/向下，濾網邊緣通過'
         else:
-            reason = '🚫 跌破年線，依規則直接淘汰（S級）'
+            reason = ('🚫 跌破年線（SMA240），依規則直接淘汰（S級）' if close < sma240
+                      else '🚫 貼近年線（SMA240，未站上），依規則直接淘汰（S級）')
 
         return {
             'pass': bool(above),
@@ -412,11 +413,13 @@ class BreakoutEngine:
         chip_report: ChipEngine.build_chip_report() 的回傳結果。
         法人籌碼(10分)：外資今日買超為正即給分。
         主力籌碼(10分)：融資減、融券增（軋空吃貨型態）給分。
-        沒有籌碼資料時，此項以 0 分計，並在 detail 中明確說明原因，
-        避免使用者誤以為「該股籌碼真的很差」。
+        沒有籌碼資料時標記未評（scored=False／unscored_max=20），
+        不計入實際滿分（v2.9.70-D；舊版以 0 分計入 100 分母會誤讀
+        為籌碼真的很差）。法人／融資融券只缺一邊時未評 10 分。
         """
         if not chip_report or chip_report.get('status') != 'ok':
-            return {'score': 0, 'max_score': 20, 'detail': ['籌碼資料不可用（可能為上櫃/興櫃或TWSE服務異常），此項以0分計']}
+            return {'score': 0, 'max_score': 20, 'scored': False, 'unscored_max': 20,
+                    'detail': ['籌碼資料不可用（可能為上櫃/興櫃或TWSE服務異常），本層未評、不計入實際滿分']}
 
         score, detail = 0, []
         inst = chip_report.get('institutional')
@@ -437,7 +440,12 @@ class BreakoutEngine:
             else:
                 detail.append("未觀察到融資減券增的軋空型態")
 
-        return {'score': min(score, 20), 'max_score': 20, 'detail': detail}
+        unscored_max = (0 if inst else 10) + (0 if margin else 10)
+        if unscored_max:
+            detail.append(f"法人／融資融券資料缺一邊，未評 {unscored_max} 分不計入實際滿分")
+        return {'score': min(score, 20), 'max_score': 20,
+                'scored': unscored_max == 0, 'unscored_max': unscored_max,
+                'detail': detail}
 
     # ==========================================
     # 主要進入點：完整七層評分（100分制）
@@ -487,7 +495,9 @@ class BreakoutEngine:
                             'max': 15, 'scored': fundamental_score is not None,
                             'source': '外部輸入(需人工/財報判定)' if fundamental_score is not None else '未評（無人工/財報判定輸入）'},
             '法人主力籌碼': {'score': chip_score_info['score'], 'max': 20,
-                          'source': 'ChipEngine' if (chip_report and chip_report.get('status') == 'ok') else '無資料,以0分計'},
+                          'scored': chip_score_info.get('scored', True),
+                          'unscored_max': chip_score_info.get('unscored_max', 0),
+                          'source': 'ChipEngine' if (chip_report and chip_report.get('status') == 'ok') else '未評（無籌碼資料，不計入實際滿分）'},
             '均線動能(EMA20>SMA20)': {
                 'score': 10 if (band_info['ema20_gt_sma20'] and band_info.get('gap_widening'))
                 else (5 if band_info['ema20_gt_sma20'] else 0), 'max': 10},
@@ -500,10 +510,11 @@ class BreakoutEngine:
 
         total_score = sum(item['score'] for item in scores.values())
         max_possible = sum(item['max'] for item in scores.values())
-        # v2.9.69：未評層（題材20＋基本面15）不計入實際滿分，
+        # v2.9.69：未評層（題材20＋基本面15＋法人籌碼缺資料部分）不計入實際滿分，
         # 避免「總分/100」誤讀為已評滿分下的低分。
         unscored_layers = [k for k, v in scores.items() if v.get('scored') is False]
-        unscored_max = sum(scores[k]['max'] for k in unscored_layers)
+        unscored_max = sum(scores[k].get('unscored_max', scores[k]['max'])
+                           for k in unscored_layers)
         effective_max = max_possible - unscored_max
 
         baiting_alert = None

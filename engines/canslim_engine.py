@@ -38,7 +38,7 @@ class CanslimEngine:
     def _score_c(snapshot: dict) -> dict:
         rev_growth = snapshot.get('revenue_growth_yoy') if snapshot else None
         if snapshot is None or snapshot.get('status') not in (None, 'ok') or pd.isna(rev_growth):
-            return {'score': 0, 'max': 15, 'note': '⚠️ 資料不足（無季度EPS成長率資料，且營收年增率代理值也缺失）'}
+            return {'scored': False, 'score': 0, 'max': 15, 'note': '⚠️ 資料不足（無季度EPS成長率資料，且營收年增率代理值也缺失）'}
         pct = rev_growth * 100
         if pct >= 25:
             score = 15
@@ -50,14 +50,14 @@ class CanslimEngine:
             score = 3
         else:
             score = 0
-        return {'score': score, 'max': 15,
+        return {'scored': True, 'score': score, 'max': 15,
                 'note': f"⚠️ 代理指標（非原版季度EPS年增率）：營收年增率 {pct:.1f}%"}
 
     @staticmethod
     def _score_a(snapshot: dict) -> dict:
         roe = snapshot.get('roe') if snapshot else None
         if snapshot is None or pd.isna(roe):
-            return {'score': 0, 'max': 15, 'note': '⚠️ 資料不足（無3年EPS複合成長率資料，ROE代理值也缺失）'}
+            return {'scored': False, 'score': 0, 'max': 15, 'note': '⚠️ 資料不足（無3年EPS複合成長率資料，ROE代理值也缺失）'}
         pct = roe * 100
         if pct >= 20:
             score = 15
@@ -69,36 +69,36 @@ class CanslimEngine:
             score = 3
         else:
             score = 0
-        return {'score': score, 'max': 15,
+        return {'scored': True, 'score': score, 'max': 15,
                 'note': f"⚠️ 代理指標（非原版3年EPS複合成長率）：ROE {pct:.1f}%"}
 
     @staticmethod
     def _score_n(df: pd.DataFrame) -> dict:
         """新高（技術面代理「新產品/新管理階層/新高價」的 N）。"""
         if df is None or 'close' not in df.columns or len(df) < 20:
-            return {'score': 0, 'max': 15, 'note': '⚠️ 資料不足'}
+            return {'scored': False, 'score': 0, 'max': 15, 'note': '⚠️ 資料不足'}
         window = min(252, len(df))
         recent_high = df['close'].tail(window).max()
         current = float(df['close'].iloc[-1])
         pct_from_high = (current - recent_high) / recent_high * 100 if recent_high > 0 else np.nan
         if pd.isna(pct_from_high):
-            return {'score': 0, 'max': 15, 'note': '⚠️ 資料不足'}
+            return {'scored': False, 'score': 0, 'max': 15, 'note': '⚠️ 資料不足'}
         if pct_from_high >= -2:
             score, note = 15, f"股價距離{window}日高點僅 {pct_from_high:.1f}%，符合『創新高附近』條件"
         elif pct_from_high >= -10:
             score, note = 8, f"股價距離{window}日高點 {pct_from_high:.1f}%，尚未站上新高"
         else:
             score, note = 0, f"股價距離{window}日高點 {pct_from_high:.1f}%，離新高有相當距離"
-        return {'score': score, 'max': 15, 'note': note}
+        return {'scored': True, 'score': score, 'max': 15, 'note': note}
 
     @staticmethod
     def _score_s(df: pd.DataFrame) -> dict:
         """供需：用近期量能相對均量（RVOL）代理『籌碼供需吃緊』。"""
         if df is None or 'rvol' not in df.columns or df.empty:
-            return {'score': 0, 'max': 15, 'note': '⚠️ 資料不足（無 rvol 欄位，請確認已跑過 IndicatorEngine）'}
+            return {'scored': False, 'score': 0, 'max': 15, 'note': '⚠️ 資料不足（無 rvol 欄位，請確認已跑過 IndicatorEngine）'}
         rvol = df['rvol'].iloc[-1]
         if pd.isna(rvol):
-            return {'score': 0, 'max': 15, 'note': '⚠️ 資料不足'}
+            return {'scored': False, 'score': 0, 'max': 15, 'note': '⚠️ 資料不足'}
         rvol = float(rvol)
         if rvol >= 1.5:
             score, note = 15, f"近期量能為均量 {rvol:.2f} 倍，買盤積極"
@@ -106,13 +106,13 @@ class CanslimEngine:
             score, note = 8, f"近期量能為均量 {rvol:.2f} 倍，溫和放大"
         else:
             score, note = 0, f"近期量能為均量 {rvol:.2f} 倍，量能未見擴張"
-        return {'score': score, 'max': 15, 'note': note}
+        return {'scored': True, 'score': score, 'max': 15, 'note': note}
 
     @staticmethod
     def _score_l(rs_rating) -> dict:
         """領導股：直接採用 RSRatingEngine 算出的 RS Rating。"""
         if rs_rating is None or pd.isna(rs_rating):
-            return {'score': 0, 'max': 20, 'note': '⚠️ RS Rating 尚未計算（需搭配全市場條件篩選才有排名母體）'}
+            return {'scored': False, 'score': 0, 'max': 20, 'note': '⚠️ RS Rating 尚未計算（需搭配全市場條件篩選才有排名母體）'}
         rs_rating = float(rs_rating)
         if rs_rating >= 90:
             score = 20
@@ -124,16 +124,16 @@ class CanslimEngine:
             score = 4
         else:
             score = 0
-        return {'score': score, 'max': 20, 'note': f"RS Rating = {rs_rating:.0f}"}
+        return {'scored': True, 'score': score, 'max': 20, 'note': f"RS Rating = {rs_rating:.0f}"}
 
     @staticmethod
     def _score_i(chip_report: dict) -> dict:
         """法人認養：外資/投信同步買超給分。"""
         if not chip_report or chip_report.get('status') != 'ok':
-            return {'score': 0, 'max': 15, 'note': '⚠️ 籌碼資料不可用，以0分計（非真的認養度差）'}
+            return {'scored': False, 'score': 0, 'max': 15, 'note': '⚠️ 籌碼資料不可用，以0分計（非真的認養度差）'}
         inst = chip_report.get('institutional')
         if not inst:
-            return {'score': 0, 'max': 15, 'note': '⚠️ 無三大法人資料'}
+            return {'scored': False, 'score': 0, 'max': 15, 'note': '⚠️ 無三大法人資料'}
         f_net = inst.get('foreign_net', 0)
         t_net = inst.get('trust_net', 0)
         if f_net > 0 and t_net > 0:
@@ -142,20 +142,20 @@ class CanslimEngine:
             score, note = 8, "外資或投信其中一方買超"
         else:
             score, note = 0, "外資與投信皆未買超"
-        return {'score': score, 'max': 15, 'note': note}
+        return {'scored': True, 'score': score, 'max': 15, 'note': note}
 
     @staticmethod
     def _score_m(market_regime: str) -> dict:
         """大盤方向：沿用 strategy_engine.py 既有的 market_regime 分類。"""
         if not market_regime:
-            return {'score': 0, 'max': 5, 'note': '⚠️ 無市場狀態資料'}
+            return {'scored': False, 'score': 0, 'max': 5, 'note': '⚠️ 無市場狀態資料'}
         if '多頭' in market_regime:
             score, note = 5, f"大盤狀態：{market_regime}，順勢操作條件成立"
         elif '空頭' in market_regime:
             score, note = 0, f"大盤狀態：{market_regime}，逆勢操作風險較高"
         else:
             score, note = 2, f"大盤狀態：{market_regime}，方向不明確"
-        return {'score': score, 'max': 5, 'note': note}
+        return {'scored': True, 'score': score, 'max': 5, 'note': note}
 
     @staticmethod
     def analyze(df: pd.DataFrame, fundamental_report: dict = None, chip_report: dict = None,
@@ -229,9 +229,18 @@ class CanslimEngine:
                 "不是完整7項CAN SLIM評分，僅供技術面/籌碼面參考。"
             )
 
+        # v2.9.70-D：設計滿分 100；ETF 排除 C/A 後實際滿分 70。
+        # 一般股缺資料項維持既有設計以 0 分計（不排除），但必須逐項
+        # 揭露 missing_letters，不得讓 /100 看起來像全項已評。
+        missing_letters = [k for k, v in letters.items()
+                           if v.get('scored') is False]
         return {
             'total_score': round(total, 1),
             'max_score': max_total,
+            'design_max_score': 100,
+            'effective_max_score': max_total,
+            'missing_letters': missing_letters,
+            'unscored_letters': ['C', 'A'] if etf_mode else [],
             'pct': round(pct, 1),
             'grade': grade,
             'letters': letters,

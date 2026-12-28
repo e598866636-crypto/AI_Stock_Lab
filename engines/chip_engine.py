@@ -701,7 +701,7 @@ class ChipEngine:
 
         persisted = ChipEngine._persist_shareholding_snapshot_history(df, db_path=db_path)
         if persisted.get("rows_saved", 0) <= 0:
-            message = f"TDCC 原始資料已下載，但沒有有效代碼快照可寫入：{persisted.get('reason')}"
+            message = f"TDCC 原始資料已下載，但沒有有效代碼快照可寫入：{persisted.get('reason') or '未知原因'}"
             ChipEngine._record_fetch_error("shareholding", message)
             try:
                 DatabaseEngine.record_data_source_sync("tdcc_shareholding", "error", message=message, db_path=db_path)
@@ -760,7 +760,11 @@ class ChipEngine:
         detail_tiers["級距"] = detail_tiers["持股分級"].map(ChipEngine.SHAREHOLDING_TIER_LABELS)
 
         large_holder_row = match[match["持股分級"] == ChipEngine.LARGE_HOLDER_TIER]
-        large_holder_pct = float(large_holder_row["占集保庫存數比例%"].iloc[0]) if not large_holder_row.empty else 0.0
+        # v2.9.70-D：千張大戶級距缺列／佔比缺值＝缺項（None），
+        # 不得預設 0.0% 冒充「籌碼相對分散」。
+        _lhp = (pd.to_numeric(large_holder_row["占集保庫存數比例%"], errors="coerce").iloc[0]
+                if not large_holder_row.empty else None)
+        large_holder_pct = float(_lhp) if _lhp is not None and pd.notna(_lhp) else None
         large_holder_count = ChipEngine._safe_int(large_holder_row["人數"].iloc[0]) if not large_holder_row.empty else 0
 
         total_holders = ChipEngine._safe_int(total_row["人數"].iloc[0]) if not total_row.empty else ChipEngine._safe_int(detail_tiers["人數"].sum())
@@ -770,7 +774,9 @@ class ChipEngine:
         date_fmt = f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:]}" if len(raw_date) == 8 else raw_date
 
         flags = []
-        if large_holder_pct >= 60:
+        if large_holder_pct is None:
+            flags.append("⚠️ 千張大戶持股佔比缺項（集保級距缺列或佔比缺值），不以 0% 冒充分散")
+        elif large_holder_pct >= 60:
             flags.append(f"🔴 千張大戶(≥1,000張)持股佔比高達 {large_holder_pct:.1f}%，籌碼高度集中在大戶手上")
         elif large_holder_pct >= 40:
             flags.append(f"🟡 千張大戶持股佔比 {large_holder_pct:.1f}%，籌碼集中度中等偏高")
@@ -780,10 +786,11 @@ class ChipEngine:
 
         # 累積這一週的摘要進本地歷史記錄（見上方 class docstring 的趨勢限制說明）
         try:
-            from engines.db_engine import DatabaseEngine
-            DatabaseEngine.save_shareholding_snapshot(
-                date_fmt, stock_code_clean, large_holder_pct, total_holders, total_shares
-            )
+            if large_holder_pct is not None:  # 缺項不寫入歷史，避免 0% 污染趨勢
+                from engines.db_engine import DatabaseEngine
+                DatabaseEngine.save_shareholding_snapshot(
+                    date_fmt, stock_code_clean, large_holder_pct, total_holders, total_shares
+                )
         except Exception:
             logger.exception('suppressed exception in %s', __name__)
 
@@ -793,7 +800,8 @@ class ChipEngine:
             "total_holders": total_holders,
             "total_shares": total_shares,
             "tiers": detail_tiers[["級距", "人數", "股數", "占集保庫存數比例%"]].reset_index(drop=True),
-            "large_holder_pct": round(large_holder_pct, 2),
+            "large_holder_pct": (round(large_holder_pct, 2)
+                                 if large_holder_pct is not None else None),
             "large_holder_count": large_holder_count,
             "flags": flags,
         }

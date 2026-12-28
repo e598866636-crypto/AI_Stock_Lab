@@ -48,7 +48,7 @@ def test_streak_from_series_latest_flat_returns_flat():
 
 def test_streak_from_series_empty():
     result = ChipFlowEngine._streak_from_series([])
-    assert result == {"direction": "flat", "days": 0, "cumulative_shares": 0}
+    assert result == {"direction": "flat", "direction_zh": "零方向", "days": 0, "cumulative_shares": 0}
     print("PASS: 空序列回傳安全預設值")
 
 
@@ -109,7 +109,7 @@ def test_compute_chip_score_partial_streak_linear_interpolation():
             "1101": {
                 "foreign": {"direction": "buy", "days": 5, "cumulative_shares": 100},
                 "trust": {"direction": "sell", "days": 3, "cumulative_shares": -50},  # 方向不符，不給分
-                "dealer": {"direction": "flat", "days": 0, "cumulative_shares": 0},
+                "dealer": {"direction": "flat", "direction_zh": "零方向", "days": 0, "cumulative_shares": 0},
                 "total": {"direction": "buy", "days": 5, "cumulative_shares": 50},
             }
         }

@@ -18,10 +18,15 @@ def _df():
 def test_compute_streaks():
     out = compute_streaks(_df(), "foreign").set_index("code")
     assert out.loc["2330", "streak"] == 1  # 前一日賣超中斷
-    assert out.loc["2409", "streak"] == -4
+    assert out.loc["2330", "direction"] == "買超"
+    # v2.9.70：賣超天數改正數＋direction，signed_streak 保留有號值
+    assert out.loc["2409", "streak"] == 4
+    assert out.loc["2409", "direction"] == "賣超"
+    assert out.loc["2409", "signed_streak"] == -4
     assert out.loc["2409", "cum_lots"] == -4000
     trust = compute_streaks(_df(), "trust").set_index("code")
-    assert trust.loc["2330", "streak"] == -1
+    assert trust.loc["2330", "streak"] == 1
+    assert trust.loc["2330", "direction"] == "賣超"
 
 
 def test_streak_summary_from_db(tmp_path):
@@ -35,12 +40,17 @@ def test_streak_summary_from_db(tmp_path):
     assert s["latest_date"] == "2026-12-23" and s["stored_days"] == 4
     assert s["counts"]["sell>=3"] == 1
     assert s["sell_top"][0]["code"] == "2409"
+    assert s["sell_top"][0]["streak"] == 4  # 賣超天數正數
+    assert s["sell_top"][0]["direction"] == "賣超"
 
 
 def test_filter_streak_rows_by_days():
     from engines.streak_stats import filter_streak_rows
-    rows = [{"code": "a", "streak": 3}, {"code": "b", "streak": 5},
-            {"code": "c", "streak": -10}, {"code": "d", "streak": -5}]
+    # 新格式（正天數＋direction）與舊格式（負天數）篩選結果一致
+    rows = [{"code": "a", "streak": 3, "direction": "買超"},
+            {"code": "b", "streak": 5, "direction": "買超"},
+            {"code": "c", "streak": 10, "direction": "賣超"},
+            {"code": "d", "streak": -5}]
     assert len(filter_streak_rows(rows, "全部", 5)) == 4
     assert [r["code"] for r in filter_streak_rows(rows, "至少", 5)] == ["b", "c", "d"]
     assert [r["code"] for r in filter_streak_rows(rows, "剛好", 5)] == ["b", "d"]
