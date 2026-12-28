@@ -5,7 +5,7 @@ WantGoo 連結與功能導覽。st 與依賴由呼叫端注入。
 """
 from engines.ui_format_helpers import display_count, display_value, latest_date_display
 
-LOGIC_VERSION = 92  # v2.9.84 儀表板卡直接呈現上市數字＋法人日期誠實標示
+LOGIC_VERSION = 93  # v2.9.84 儀表板卡直接呈現上市數字＋法人日期誠實標示
 
 # v2.9.78 公佈欄概念（參考 MoneyDJ 台股頁分類：注意股/警示股/增資
 # 上市/除權除息、全球股市收盤報導；僅吸收分類概念與原創版面，

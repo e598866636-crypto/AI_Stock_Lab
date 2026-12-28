@@ -6,7 +6,7 @@ render_bagger_lab。st 與相依物件由呼叫端注入（deps dict），避免
 import 新名稱在 Streamlit Cloud 熱重載舊模組時 ImportError。
 """
 
-LOGIC_VERSION = 92
+LOGIC_VERSION = 93
 
 
 def render_compound_workspace(st, *, deps) -> None:

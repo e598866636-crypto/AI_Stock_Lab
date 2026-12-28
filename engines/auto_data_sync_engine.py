@@ -611,7 +611,7 @@ class AutoDataSyncEngine:
             age_days = ((as_of or cls._now().date()) - date.fromisoformat(str(latest)[:10])).days
         except (TypeError, ValueError):
             return True
-        # v2.9.92: stale = latest bar before expected session (12/24 on 12/28
+        # v2.9.93: stale = latest bar before expected session (12/24 on 12/28
         # is 4 calendar days but one session behind; old >4d rule missed 502).
         try:
             from engines.auto_update import expected_latest_trading_day
@@ -622,7 +622,7 @@ class AutoDataSyncEngine:
 
     @classmethod
     def _queue_sort_key(cls, item, latest_dates):
-        """v2.9.92 輪替佇列：既有落後檔依最新日K升序（最舊優先），
+        """v2.9.93 輪替佇列：既有落後檔依最新日K升序（最舊優先），
         其次缺資料新檔，最後新鮮檔。舊版缺資料與落後同列 stale 且依
         目錄游標序，300 名額被缺資料新檔吃掉，落後 504 檔打不中。"""
         latest = latest_dates.get(str(item.get("ticker", "")))

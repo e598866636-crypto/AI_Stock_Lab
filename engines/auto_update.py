@@ -26,7 +26,7 @@ try:
 except Exception:  # pragma: no cover
     TAIPEI_TZ = None
 
-LOGIC_VERSION = 92
+LOGIC_VERSION = 93
 MARKET_CLOSE = time(13, 30)          # 台股收盤（Asia/Taipei）
 CACHE_TARGET_TICKERS = 850           # 全市場榜可用門檻
 ROUND_TICKERS = 300                  # 每輪同步上限（既有引擎預設）
@@ -93,7 +93,7 @@ def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
                          already_attempted: bool = False,
                          last_attempt_at: Any = None,
                          lagging_count: Any = 0) -> Dict[str, Any]:
-    # v2.9.92：lagging_count 改關鍵字參數。v2.9.90 把它插在 now 之前，
+    # v2.9.93：lagging_count 改關鍵字參數。v2.9.90 把它插在 now 之前，
     # 雲端熱重載沿用舊模組時 app 傳的落後檔數（int）被舊簽名當 now，
     # taipei_now 存取 int.tzinfo 崩潰、自動更新未執行、榜單停在舊日。
     """判斷開啟程式時是否自動同步、跑幾輪。
@@ -125,7 +125,7 @@ def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
     # 跨 session 節流：快取已達門檻、只是資料落後（可能假日或來源未更新）時，
     # 6 小時內已自動嘗試過就不再重跑；快取不足（重啟歸零）不受節流限制。
     throttled = False
-    if cache_gap == 0 and stale and last_attempt_at is not None:
+    if cache_gap == 0 and stale and lagging == 0 and last_attempt_at is not None:  # v2.9.93 落後檔>0不節流
         try:
             last_dt = (last_attempt_at if isinstance(last_attempt_at, datetime)
                        else datetime.fromisoformat(str(last_attempt_at)))
@@ -135,7 +135,7 @@ def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
                 reasons.append(f"{STALE_RETRY_HOURS} 小時內已自動嘗試同步，來源可能尚未更新或為假日，暫不重跑")
         except (TypeError, ValueError):
             pass
-    need = bool(reasons) and not throttled
+    need = (bool(reasons) or lagging > 0) and not throttled
     if cache_gap > 0:
         # v2.9.62：快取不足一律規劃滿 3 輪（每輪實際新增常 <300 檔，
         # 以 gap/300 估輪數會停在 298 檔之類未達標狀態）；app 達標即

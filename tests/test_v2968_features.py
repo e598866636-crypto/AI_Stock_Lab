@@ -159,4 +159,4 @@ def test_data_management_entry_integrated():
     assert '"🤖 資料同步", "🧰 資料品質中心"]' in SRC  # 頁籤選項
     assert 'mode == "🗂️ 資料管理" and _data_mgmt_tab == "🧰 資料品質中心"' in SRC
     assert 'mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步"' in SRC
-    assert 'APP_VERSION = "v2.9.92"' in SRC
+    assert 'APP_VERSION = "v2.9.93"' in SRC
