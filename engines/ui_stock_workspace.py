@@ -8,7 +8,7 @@ ImportError。v2.9.75 另加載入效能快取：RS/相對量宇宙、基準、�
 基本面報告 cache_data 10 分鐘，鍵含 DB 簽章，同步後自動失效。
 """
 
-LOGIC_VERSION = 87
+LOGIC_VERSION = 88
 
 
 def close_date_notice(close_date, expected_date, is_intraday_estimate=False):
@@ -57,7 +57,7 @@ def compute_rs_universe(data_engine, indicator_engine, rs_engine, watchlist):
             _udf_ind = indicator_engine.add_indicators(_udf)
             if 'rvol' in _udf_ind.columns and _pd.notna(_udf_ind['rvol'].iloc[-1]):
                 rvol_raw[_t] = float(_udf_ind['rvol'].iloc[-1])
-        except Exception:
+        except (KeyError, IndexError, TypeError, ValueError, AttributeError, RuntimeError, OSError):
             continue
     return rs_raw, rvol_raw
 
@@ -117,7 +117,7 @@ def render_stock_workspace(st, *, analysis_ticker, use_cache,
     try:
         from engines.notice_disposal import badge_for as _badge_stock
         _stock_badge = _badge_stock(ticker, _nd_stock)
-    except Exception:
+    except (ImportError, KeyError, TypeError, ValueError):
         _stock_badge = "缺項"
     if _stock_badge.startswith("🔴"):
         st.error(f"注意/處置燈號：{_stock_badge}（{ticker} 目前在官方處置期間）")
@@ -1592,35 +1592,13 @@ def render_stock_workspace(st, *, analysis_ticker, use_cache,
                                        f"基準 {_sh['change_4snap_date']}")
                         st.line_chart(trend.set_index("date")["large_holder_pct"])
 
-        with st.expander("🏛️ 董監事／大股東持股與設質分析 — 資料源：證交所董監持股開放資料，僅支援上市股票"):
-            st.caption(
-                "⚠️ 只支援上市股票（上櫃另有不同資料檔案，尚未驗證，暫不支援），每月更新一次，"
-                "反映申報當下持股，不是即時資料；設質比例高不代表一定有問題，需搭配其他資訊綜合判斷，不構成投資建議。"
-            )
-            if st.button("🏛️ 查詢董監事持股與設質狀況（抓取證交所開放資料）", key="insider_btn"):
-                with st.spinner("下載並解析董監事持股資料中（全市場單一檔案，第一次查詢較慢）..."):
-                    try:
-                        _set_ticker_scoped_state("insider_report", ticker, ChipEngine.get_insider_holdings(ticker))
-                    except Exception as e:
-                        _set_ticker_scoped_state("insider_report", ticker, {"status": "unavailable", "message": f"⚠️ 董監事持股資料查詢時發生錯誤：{e}"})
-
-            insider_report = _get_ticker_scoped_state("insider_report", ticker)
-            if insider_report:
-                if insider_report.get("status") != "ok":
-                    st.warning(insider_report.get("message", "⚠️ 董監事持股資料暫時無法使用。"))
-                else:
-                    in_col1, in_col2 = st.columns(2)
-                    in_col1.metric("資料年月", insider_report["data_month"])
-                    pledge_display = format_metric_value(insider_report.get('max_pledge_pct'), suffix="%", decimals=1)
-                    in_col2.metric("設質比例（個人/關係人較高者）", pledge_display)
-
-                    st.dataframe(_df_display(insider_report["detail"]), width="stretch", hide_index=True)
-                    for f in insider_report["flags"]:
-                        st.markdown(f"- {f}")
-
-                    if not insider_report["high_pledge_table"].empty:
-                        st.markdown("**⚠️ 個人設質比例超過50%的內部人**")
-                        st.dataframe(_df_display(insider_report["high_pledge_table"]), width="stretch", hide_index=True)
+        # v2.9.88 拆分第一步：董監區塊抽至 ui_stock_insider
+        from engines.ui_stock_insider import render_insider_section as _render_insider
+        _render_insider(st, ticker=ticker, chip_engine=ChipEngine,
+                        get_state=_get_ticker_scoped_state,
+                        set_state=_set_ticker_scoped_state,
+                        df_display=_df_display,
+                        format_metric_value=format_metric_value)
 
         with st.expander("📊 籌碼連續動能（選用）— 需要全市場逐日累積資料，點擊展開後執行"):
             st.caption(

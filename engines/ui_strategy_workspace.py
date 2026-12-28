@@ -7,7 +7,7 @@ _ensure_fresh_module／LOGIC_VERSION 守衛載入，防雲端熱重載舊模組
 ImportError。
 """
 
-LOGIC_VERSION = 87
+LOGIC_VERSION = 88
 
 
 def render_strategy_workspace(st, *, _auto_update_snapshot, _intraday_cached,
@@ -26,7 +26,7 @@ def render_strategy_workspace(st, *, _auto_update_snapshot, _intraday_cached,
         def _desk_scan():
             return _ts2.scan_cached_strength()
         _scan = _desk_scan()
-    except Exception as _e:
+    except (ImportError, OSError, KeyError, TypeError, ValueError) as _e:
         _scan = None
         st.warning(f"篩選暫無法產生：{_e}")
     if _scan is None or _scan.empty:
@@ -127,3 +127,36 @@ def render_strategy_workspace(st, *, _auto_update_snapshot, _intraday_cached,
             st.caption("尚未固定錨點；固定後錨點價與參考停損/目標不隨盤中價格改寫，"
                        "供事後檢查。勝率未驗證、樣本不足前僅供紀錄對照。")
         _render_wantgoo_links(keys={"ranking", "major_rank", "foreign_rank", "industry"})
+
+    # v2.9.88 投資組合風控入口：集中度/相關性/單日風險上限（手動權重）
+    with st.expander("🛡️ 投資組合風控（集中度／相關性／單日風險上限）"):
+        st.caption("輸入持股權重（代碼:權重，逗號分隔，如 2330:40,2454:30,2881:30）；"
+                   "相關性需本機快取日K報酬，資料不足明示，不編造。")
+        _pr_text = st.text_input("持股權重", key="portfolio_risk_weights",
+                                 placeholder="2330:40,2454:30,2881:30")
+        _pr_limit = st.number_input("單日風險上限 VaR95（%）", min_value=0.1,
+                                    max_value=20.0, value=2.0, step=0.1,
+                                    key="portfolio_risk_limit")
+        if st.button("計算組合風控", key="portfolio_risk_btn") and _pr_text.strip():
+            from engines.portfolio_risk import concentration as _conc
+            _weights = {}
+            for _part in _pr_text.split(","):
+                if ":" in _part:
+                    _c, _w = _part.split(":", 1)
+                    try:
+                        _weights[_c.strip()] = float(_w)
+                    except ValueError:
+                        pass
+            _res = _conc(_weights)
+            if _res["status"] != "ok":
+                st.warning(_res["message"])
+            else:
+                _c1, _c2, _c3 = st.columns(3)
+                _c1.metric("HHI 集中度", _res["hhi"])
+                _c2.metric("有效檔數", _res["effective_n"])
+                _c3.metric("最大單檔", f"{_res['top_code']} {_res['top_weight']:.1%}")
+                for _f in _res["flags"]:
+                    st.markdown(f"- {_f}")
+                st.caption("相關性與單日風險需報酬/波動序列：請於個股分析同步資料後，"
+                           "由 engines.portfolio_risk.correlation_summary / daily_risk_limit 計算；"
+                           f"目前上限設定 {_pr_limit:.1f}%。")
