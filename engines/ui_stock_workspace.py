@@ -8,7 +8,36 @@ ImportError。v2.9.75 另加載入效能快取：RS/相對量宇宙、基準、�
 基本面報告 cache_data 10 分鐘，鍵含 DB 簽章，同步後自動失效。
 """
 
-LOGIC_VERSION = 75
+LOGIC_VERSION = 78
+
+
+def close_date_notice(close_date, expected_date, is_intraday_estimate=False):
+    """個股最新收盤日期核對（v2.9.78，純函數）。
+
+    回傳 (kind, message)：盤中估計K／落後應有收盤日／日期不一致／
+    已收盤達標／無法核對。收盤價旁必須明示日期與口徑，不讓估計值
+    或舊收盤冒充最新已收盤價。
+    """
+    close = str(close_date)[:10] if close_date else None
+    if not close or close in ("日期未知", "nan", "None", "NaT"):
+        return "unknown", "⚠️ 最新日K日期未知，收盤價日期無法核對，請先同步資料。"
+    expected = str(expected_date)[:10] if expected_date else None
+    if is_intraday_estimate:
+        return ("intraday_estimate",
+                f"⚠️ 最新日K {close} 為盤中估計K（尚未收盤）：上方「最新收盤價」"
+                f"是盤中估計值、非已收盤定版；應有收盤日 {expected or '未知'}。")
+    if not expected:
+        return ("unknown",
+                f"ℹ️ 最新收盤日 {close}；應有收盤日無法取得，未能核對是否落後。")
+    if close == expected:
+        return "closed", f"✅ 最新收盤日 {close}＝應有收盤日（已收盤定版）。"
+    if close < expected:
+        return ("lagging",
+                f"⚠️ 最新收盤日 {close} 落後應有收盤日 {expected}：上方收盤價"
+                "不是最近一個已收盤交易日的價格，請先同步資料再判讀。")
+    return ("mismatch",
+            f"⚠️ 最新日K日期 {close} 晚於應有收盤日 {expected} 且未標盤中估計："
+            "可能是盤中估計K或未來日期異常，上方價格不得當已收盤價。")
 
 
 def compute_rs_universe(data_engine, indicator_engine, rs_engine, watchlist):
@@ -475,6 +504,20 @@ def render_stock_workspace(st, *, analysis_ticker, use_cache,
         r3.metric("📈 趨勢強度指數", f"{_trend_latest:.1f} / 100" if pd.notna(_trend_latest) else "資料不足",
                   help="中期趨勢狀態描述（季線位置、60日動能、季線乖離）；權重先驗、樣本外驗證中，非買賣訊號。")
         r4.metric("🛡️ 決策信心 (Confidence)", f"{latest['confidence']}")
+        # v2.9.78：收盤日期與應有收盤日/最新日K不一致時明示
+        try:
+            from engines.auto_update import expected_latest_trading_day as _exp_day
+            _expected_close = _exp_day().isoformat()
+        except Exception:
+            _expected_close = None
+        _is_est = bool(latest.get('is_intraday_estimate', False)) \
+            if 'is_intraday_estimate' in df.columns else False
+        _notice_kind, _notice_msg = close_date_notice(
+            _close_date, _expected_close, _is_est)
+        if _notice_kind in ("intraday_estimate", "lagging", "mismatch", "unknown"):
+            st.warning(_notice_msg)
+        else:
+            st.caption(_notice_msg)
         from engines.ui_presets import health_light as _health
         _hl, _hl_desc = _health(_trend_latest)
         st.caption(f"持股狀態檢視：{_hl}（{_hl_desc}；狀態描述非買賣建議）")
@@ -707,11 +750,38 @@ def render_stock_workspace(st, *, analysis_ticker, use_cache,
             def _fmt(val, suffix="", multiplier=1, decimals=1):
                 return format_metric_value(val, suffix=suffix, multiplier=multiplier, decimals=decimals)
 
-            fd1, fd2, fd3, fd4 = st.columns(4)
-            fd1.metric("💰 EPS (近四季, TTM)", _fmt(snap["eps_ttm"], decimals=2))
-            fd2.metric("📊 本益比 (TTM)", _fmt(snap["pe_ttm"], decimals=1))
-            fd3.metric("📈 本益比 (預估, Forward)", _fmt(snap["pe_forward"], decimals=1))
-            fd4.metric("📘 股價淨值比 (P/B)", _fmt(snap["price_to_book"], decimals=2))
+            # v2.9.78：EPS 分 TTM 與官方累計 YTD 兩欄，口徑不混；
+            # 本益比標示分母口徑（近四季 EPS，非累計 EPS）。
+            fd1, fd2, fd3, fd4, fd4b = st.columns(5)
+            fd1.metric("💰 EPS (近四季, TTM)", _fmt(snap.get("eps_ttm"), decimals=2),
+                       help="近四季合計 EPS；DCF 基期與本益比分母皆此口徑。")
+            fd2.metric(f"🧾 EPS (累計, YTD・{snap.get('eps_ytd_period') or '累計'})",
+                       _fmt(snap.get("eps_ytd"), decimals=2),
+                       help="官方財報年初至今累計基本 EPS，非近四季 TTM，"
+                            "不得與本益比互相推算。")
+            fd3.metric("📊 本益比 (TTM)", _fmt(snap["pe_ttm"], decimals=1),
+                       help=snap.get("pe_denominator")
+                       or "股價 ÷ 近四季 EPS（TTM），分母非累計 EPS。")
+            fd4.metric("📈 本益比 (預估, Forward)", _fmt(snap["pe_forward"], decimals=1))
+            fd4b.metric("📘 股價淨值比 (P/B)", _fmt(snap["price_to_book"], decimals=2))
+            if snap.get("pe_denominator"):
+                st.caption(f"ℹ️ 本益比分母口徑：{snap['pe_denominator']}。")
+            # v2.9.78 MOPS 官方公開資訊：重大訊息（當日快照）/除權息預告
+            _off = snap.get("official_fundamentals") or {}
+            for _mi in (_off.get("material_info_today") or []):
+                st.warning(f"📣 重大訊息（公開資訊觀測站，公司輸入；發言 "
+                           f"{_mi.get('date') or '日期未知'}）：{_mi.get('subject') or '主旨缺項'}"
+                           f"（{_mi.get('clause') or '條款未知'}）")
+            for _ex in (_off.get("exdividend_forecast") or []):
+                st.caption(f"🎁 除權除息預告（TWSE TWT48U）：{_ex.get('ex_date') or '日期未知'} "
+                           f"{_ex.get('kind') or ''}"
+                           + (f"，現金股利 {_ex['cash_dividend']:.2f} 元"
+                              if _ex.get("cash_dividend") is not None else ""))
+            st.caption("🔗 公開資訊觀測站（月營收/財報/重大訊息/法說/股東會/XBRL，"
+                       "資料由各公司輸入）：https://mopsov.twse.com.tw/mops/web/index"
+                       "（本程式僅用官方 OpenAPI 快照：t187ap04 重大訊息當日、"
+                       "t187ap05 月營收、t187ap06 財報、TWT48U 除權息預告；"
+                       "歷史重大訊息/法說/股東會無 OpenAPI 快照，請至 MOPS 查閱，不爬取網站。）")
 
             fd5, fd6, fd7, fd8 = st.columns(4)
             mc = snap["market_cap"]
@@ -753,9 +823,10 @@ def render_stock_workspace(st, *, analysis_ticker, use_cache,
                 "對配息穩定、資本支出溫和的成熟公司較適用；成長率/折現率完全由你輸入，系統不會替你判斷合理性。"
             )
 
-            base_eps_for_dcf = snap["eps_ttm"]
-            if pd.isna(base_eps_for_dcf) or base_eps_for_dcf <= 0:
-                st.caption("⚠️ 近四季 EPS 缺值或為負，DCF/DDM 估值需要正的 EPS 當基期，暫時無法計算。")
+            base_eps_for_dcf = snap.get("eps_ttm")
+            if base_eps_for_dcf is None or pd.isna(base_eps_for_dcf) or base_eps_for_dcf <= 0:
+                st.caption("⚠️ 近四季 EPS（TTM）缺值或為負，DCF/DDM 需要正的 TTM EPS 當基期，"
+                           "暫時無法計算；官方累計 EPS（YTD）不作 DCF 基期。")
             else:
                 dcf_col1, dcf_col2, dcf_col3 = st.columns(3)
                 g1_5 = dcf_col1.number_input("1-5年成長率 (%)", value=15.0, step=1.0, key=f"dcf_g15_{ticker}") / 100

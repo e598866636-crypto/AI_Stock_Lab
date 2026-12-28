@@ -17,6 +17,10 @@ def render_event_workspace(st, *, research_btn, ei_universe_label, ei_limit,
     _df_display = deps["_df_display"]
     logger = deps["logger"]
     st.warning("🧪 實驗功能：事件研究僅盤點歷史事件分布（Phase A），不計算報酬、未做樣本外驗證，結果不得作為買賣依據。")
+    st.caption("ℹ️ 公開資訊觀測站（MOPS）重大訊息：官方 OpenAPI t187ap04 僅當日快照，"
+               "已整合至個股分析・基本面（標來源，公司輸入）；歷史重大訊息/法說/股東會"
+               "無 OpenAPI 歷史端點，不爬取 MOPS 網站，請至 "
+               "https://mopsov.twse.com.tw/mops/web/index 查閱。")
     if research_btn:
         universe_scope = "full" if ei_universe_label.startswith("全市場") else "watchlist"
 
