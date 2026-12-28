@@ -54,7 +54,7 @@ def test_decision_empty_cache_runs_bounded_rounds():
 def test_decision_partial_cache_rounds():
     d = auto_update_decision(594, "2026-12-18", now=datetime(2026, 12, 21, 16, 2))
     assert d["should_run"] is True
-    assert d["rounds"] == 1  # gap 256 -> 1 輪
+    assert d["rounds"] == 3  # v2.9.62 快取不足規劃滿 3 輪，達標提前停
     assert d["stale"] is True
 
 

@@ -80,7 +80,11 @@ def _render_intraday():
         st.warning(f"盤中資料暫無法取得：{_e}")
         return
     if not _d.get("indices"):
-        st.info("目前抓不到 MIS 盤中資料（非交易時段或來源暫時不可用），不顯示推估數字。")
+        _mis_stats, _mis_latest, _ = _auto_update_snapshot()
+        st.info("目前抓不到 MIS 盤中資料（非交易時段、休市或來源暫時不可用），"
+                "不顯示推估數字；以下分析改用本機快取收盤"
+                f"（快取 {int(_mis_stats.get('cached_tickers') or 0)} 檔、"
+                f"資料日期 {_mis_latest or '未知'}，非即時）。")
         return
     st.caption(f"資料時間：{_d.get('as_of') or '未知'}｜來源：{_d['source']}｜快取 60 秒")
     _cols = st.columns(len(_d["indices"]))
@@ -120,7 +124,7 @@ def _render_wantgoo_links(keys=None, ticker=None):
         st.caption(f"玩股網連結暫無法產生：{_e}")
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.60", page_icon="📈")
+st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.62", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
@@ -170,11 +174,13 @@ def _run_program_auto_update():
         if not _decision["should_run"]:
             st.session_state["auto_update_attempted"] = True
             return
-        st.session_state["auto_update_attempted"] = True
         _rounds = int(_decision["rounds"])
         _results = []
+        _prev_cached = int(_stats.get("cached_tickers") or 0)
+        _reached = False
         with st.status(f"🔄 程式自動更新中（{'；'.join(_decision['reasons'])}），"
-                       f"共 {_rounds} 輪、每輪最多 300 檔…", expanded=True) as _status:
+                       f"最多 {_rounds} 輪、每輪最多 300 檔，達 850 檔即停…",
+                       expanded=True) as _status:
             for _i in range(_rounds):
                 st.write(f"第 {_i + 1}/{_rounds} 輪同步中…")
                 _res = AutoDataSyncEngine.run(
@@ -187,10 +193,25 @@ def _run_program_auto_update():
                 _stats2, _latest2, _ = _auto_update_snapshot()
                 st.write(f"第 {_i + 1} 輪完成：快取 {_stats2.get('cached_tickers')} 檔，"
                          f"資料日期 {_latest2 or '未知'}（狀態 {_res.get('status')}）")
-                if (_stats2.get("cached_tickers") or 0) >= 850 and \
+                _now_cached = int(_stats2.get("cached_tickers") or 0)
+                if _now_cached >= 850 and \
                         str(_latest2 or "") >= _decision["expected_date"]:
+                    _reached = True
                     break
-            _status.update(label="🔄 程式自動更新完成", state="complete")
+                if _now_cached <= _prev_cached and _i >= 1:
+                    st.write("本輪快取無成長，停止自動輪替（來源可能節流）；"
+                             "可稍後重新開啟或到自動資料更新手動同步。")
+                    _reached = True  # 無成長才鎖定 session，避免每次互動重跑
+                    break
+                _prev_cached = max(_prev_cached, _now_cached)
+            _status.update(label="🔄 程式自動更新完成" if _reached else
+                           "🔄 自動更新本輪完成，快取尚未達 850 檔，下次互動將繼續補齊",
+                           state="complete")
+        # v2.9.62：達標或無成長才鎖定 session；未達標但有成長時不鎖，
+        # 下次互動/切換工作區自動續跑（舊版同步前就鎖定，中斷後停在
+        # 298 檔不再補，操作區只剩資料不足死路訊息）。
+        st.session_state["auto_update_attempted"] = _reached
+        st.session_state["auto_update_reached"] = _reached
         try:
             AutoDataSyncEngine._set_config("auto_update_last_attempt",
                                            _decision["checked_at"])
@@ -313,7 +334,7 @@ section[data-testid="stSidebar"] .stRadio label{border-radius:10px;padding:6px 1
 
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.60</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.62</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -644,7 +665,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.60")
+    st.caption("版本：TQAI Pro Enterprise v2.9.62")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # 🎯 Anna 股票操作區（v2.9.52）：Anna 選股台（短線/隔日沖/波段/長線）
@@ -665,7 +686,18 @@ if mode == "🎯 Anna 股票操作區":
         _scan = None
         st.warning(f"掃描暫無法產生：{_e}")
     if _scan is None or _scan.empty:
-        st.info("本機快取資料不足，先到自動資料更新同步行情後再看選股。")
+        _desk_stats, _desk_latest, _ = _auto_update_snapshot()
+        _desk_cached = int(_desk_stats.get("cached_tickers") or 0)
+        st.warning(f"目前快取 {_desk_cached} 檔（全市場門檻 850 檔）、資料日期 "
+                   f"{_desk_latest or '未知'}，可掃描檔數不足（需 ≥80 根日 K）。"
+                   "程式開啟時會自動輪替補齊至 850 檔或 3 輪上限；"
+                   "若尚未達標，按下方按鈕立即續跑同步。")
+        _dc1, _dc2 = st.columns(2)
+        if _dc1.button("🔄 立即補齊同步", key="desk_sync_now", type="primary"):
+            st.session_state["auto_update_attempted"] = False
+            st.rerun()
+        _dc2.button("前往自動資料更新 →", key="desk_goto_sync",
+                    on_click=_set_navigation_mode, args=("🤖 自動資料更新",))
     else:
         st.caption(f"掃描範圍：本機快取 {len(_scan)} 檔（已排除 ETF）；快取越多選股越完整，"
                    "非全市場即時排名。短線/隔日沖另用 TWSE MIS 盤中資料。")
@@ -745,12 +777,20 @@ if mode == "📰 盤後籌碼快報":
                             f"{_fut.get('close','缺項')} / {_fut.get('basis','缺項')}",
                             _fut.get("pct")), unsafe_allow_html=True)
     _cash, _ifut = _rep.get("inst_cash") or {}, _rep.get("inst_futures") or {}
-    st.markdown("#### 三大法人期現貨")
-    st.dataframe([{"法人": n, "現貨買賣超(億)": _cash.get(k), "期貨淨部位(口)": _ifut.get(k)}
+    _cash_otc = _rep.get("inst_cash_otc") or {}
+    _cash_all = _rep.get("inst_cash_combined") or {}
+    st.markdown("#### 三大法人期現貨（現貨上市/上櫃分列）")
+    st.dataframe([{"法人": n, "上市現貨(億)": _cash.get(k),
+                   "上櫃現貨(億)": _cash_otc.get(k),
+                   "上市+上櫃(億)": _cash_all.get(k),
+                   "期貨淨部位(口)": _ifut.get(k)}
                   for k, n in [("foreign", "外資"), ("trust", "投信"), ("dealer", "自營商")]],
                  width="stretch", hide_index=True)
-    st.caption(f"合計現貨：{_cash.get('total')} 億｜成交金額：{_rep.get('turnover_yi')} 億"
+    st.caption(f"合計現貨：上市 {_cash.get('total')} 億｜上櫃 {_cash_otc.get('total')} 億"
+               f"｜上市+上櫃 {_cash_all.get('total')} 億｜成交金額：{_rep.get('turnover_yi')} 億"
                f"（{_rep.get('turnover_note', '上市')}）")
+    st.caption("口徑：" + str(_rep.get("inst_cash_caliber") or
+               "上市=TWSE BFI82U、上櫃=TPEx 彙總、合計=上市+上櫃；官方可能事後修正。"))
     _ret = _rep.get("retail") or {}
     _cols = st.columns(4)
     for _c, _lab, _val in zip(_cols, ["小台散戶指標", "微台散戶指標", "PC ratio", "VIX"],
@@ -809,26 +849,42 @@ if mode == "🔁 連買連賣統計":
                "狀態描述，非買賣建議。")
     _actor_label = st.radio("法人別", list(ACTORS.values()), horizontal=True, key="streak_actor")
     _actor = [k for k, v in ACTORS.items() if v == _actor_label][0]
-    if st.button(f"🔄 回補/更新連買連賣歷史（上限 {BACKFILL_DAYS} 交易日）", key="streak_sync"):
-        with st.spinner("回補官方法人明細…"):
-            _sync = sync_streak_history(days=BACKFILL_DAYS)
+    def _streak_sync_with_progress(_label):
+        _bar = st.progress(0.0, text=_label)
+        def _prog(_done, _total, _cursor):
+            _bar.progress(min(1.0, _done / max(1, _total)),
+                          text=f"{_label}：已確認 {_done}/{_total} 個交易日（回溯至 {_cursor}）")
+        _res = sync_streak_history(days=BACKFILL_DAYS, progress=_prog)
+        _bar.progress(1.0, text="回補完成")
+        return _res
+    if st.button(f"🔄 回補/更新連買連賣歷史（上限 {BACKFILL_DAYS} 交易日，首次約 5 分鐘）",
+                 key="streak_sync"):
+        _sync = _streak_sync_with_progress("回補官方法人明細")
         st.success(f"已存 {_sync['stored_days']} 個交易日，最新 {_sync['latest_date']}"
                    f"；缺口：{_sync['missing'] or '無'}")
     _sum = streak_summary(_actor)
-    if (not _sum.get("latest_date") and not st.session_state.get("streak_auto_sync_done")
+    # v2.9.62：累積未滿 BACKFILL_DAYS 也自動補齊（舊版只有完全無資料才
+    # 自動回補，雲端停在 15 日永遠不補滿 40 日，長連買被截斷）。
+    if ((_sum.get("stored_days") or 0) < BACKFILL_DAYS
+            and not st.session_state.get("streak_auto_sync_done")
             and not os.environ.get("PYTEST_CURRENT_TEST")
             and os.environ.get("TQAI_DISABLE_STREAK_AUTO_SYNC") != "1"):
         st.session_state["streak_auto_sync_done"] = True
-        with st.spinner(f"首次開啟，自動回補連買連賣歷史（上限 {BACKFILL_DAYS} 交易日，首次約1-3分鐘）…"):
-            _sync = sync_streak_history(days=BACKFILL_DAYS)
+        st.info(f"目前累積 {_sum.get('stored_days') or 0}/{BACKFILL_DAYS} 個交易日，"
+                "自動回補中（首次約 5 分鐘，已存日期不重抓）…")
+        _sync = _streak_sync_with_progress("自動回補連買連賣歷史")
         st.success(f"自動回補完成：已存 {_sync['stored_days']} 個交易日，"
                    f"最新 {_sync['latest_date']}；缺口：{_sync['missing'] or '無'}")
         _sum = streak_summary(_actor)
     if not _sum.get("latest_date"):
         st.info("尚無歷史資料，按上方按鈕回補官方法人明細後顯示。")
     else:
-        st.caption(f"資料日期：{_sum['latest_date']}｜累積 {_sum['stored_days']} 個交易日"
+        st.caption(f"資料日期：{_sum['latest_date']}｜累積 {_sum['stored_days']}/{BACKFILL_DAYS} 個交易日"
                    f"｜追蹤普通股 {_sum.get('universe')} 檔（上市/上櫃，排除 ETF/權證）")
+        if (_sum.get("stored_days") or 0) < BACKFILL_DAYS:
+            st.warning(f"歷史尚未補滿 {BACKFILL_DAYS} 日（目前 {_sum['stored_days']} 日），"
+                       "連買/連賣天數以現有視窗計算、長天數可能被截斷；"
+                       "按上方回補按鈕或重新開啟本頁自動補齊（約 5 分鐘）。")
         _c = _sum["counts"]
         st.markdown(f"連買 ≥3/≥5/≥10 日：{_c['buy>=3']} / {_c['buy>=5']} / {_c['buy>=10']} 檔｜"
                     f"連賣 ≥3/≥5/≥10 日：{_c['sell>=3']} / {_c['sell>=5']} / {_c['sell>=10']} 檔")
@@ -866,18 +922,19 @@ if mode == "🏠 操作總覽":
       <p>用一致的工作流程完成個股研究、全市場篩選、籌碼觀察與長期成長企業研究。每個分數都需要資料支持，每個交易想法都需要風險與反證。</p>
       <div class="tqai-hero-steps"><span>1 先檢查資料</span><span>2 研究候選標的</span><span>3 查看反證與風險</span><span>4 保存研究證據</span></div>
     </section>""", unsafe_allow_html=True)
-    try:
-        _home_db = DatabaseEngine.get_db_stats()
-    except Exception:
-        _home_db = {"cached_tickers": 0, "total_rows": 0}
+    # v2.9.62：快取計數單一來源 get_db_stats（與側欄/自動更新一致）；
+    # 健康檢查只提供狀態與提醒，不再各自計數（曾出現 BLOCKED 0 筆與
+    # 快取 298 檔並存的矛盾數字）。
+    _home_db, _home_latest, _ = _auto_update_snapshot()
+    _home_latest = _home_latest or "未知"
     try:
         _home_status = _data_health.get("status", "unknown")
-        _home_prices = _data_health.get("prices", {}) or {}
-        _home_rows = int(_home_prices.get("rows", 0) or 0)
-        _home_tickers = int(_home_prices.get("tickers", 0) or 0)
-        _home_latest = _home_prices.get("latest_date") or "未知"
     except Exception:
-        _home_status, _home_rows, _home_tickers, _home_latest = "unknown", 0, 0, "未知"
+        _home_status = "unknown"
+    _home_rows = int(_home_db.get("total_rows", 0) or 0)
+    _home_tickers = int(_home_db.get("cached_tickers", 0) or 0)
+    if _home_tickers > 0 and str(_home_status).lower() == "blocked":
+        _home_status = "degraded"  # 有快取資料時不顯示 BLOCKED 0 筆式矛盾
     _home_issue_count = len(_data_health.get("issues", []) or [])
     hm1, hm2, hm3, hm4, hm5 = st.columns(5)
     hm1.metric("資料品質", str(_home_status).upper())
