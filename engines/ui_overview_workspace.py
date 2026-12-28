@@ -5,7 +5,7 @@ WantGoo 連結與功能導覽。st 與依賴由呼叫端注入。
 """
 from engines.ui_format_helpers import display_count, display_value, latest_date_display
 
-LOGIC_VERSION = 88  # v2.9.84 儀表板卡直接呈現上市數字＋法人日期誠實標示
+LOGIC_VERSION = 89  # v2.9.84 儀表板卡直接呈現上市數字＋法人日期誠實標示
 
 # v2.9.78 公佈欄概念（參考 MoneyDJ 台股頁分類：注意股/警示股/增資
 # 上市/除權除息、全球股市收盤報導；僅吸收分類概念與原創版面，
@@ -48,7 +48,7 @@ def _render_dashboard_cards(st, df_display, ov=None):
     try:
         if ov is None:
             ov = _dashboard_cached(_date.today().isoformat())
-    except Exception as exc:
+    except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as exc:
         st.warning(f"儀表板式總覽缺項：官方收盤表抓取失敗（{type(exc).__name__}），"
                    "漲跌家數/成交排行/類股漲跌/法人 Top10 不估計、不以舊值冒充。")
         return
@@ -144,7 +144,7 @@ def render_overview_workspace(st, *, auto_update_snapshot, expected_close_date_s
         _home_latest = _home_date["latest"]
         try:
             _home_status = data_health.get("status", "unknown")
-        except Exception:
+        except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError):
             _home_status = "unknown"
         try:
             _home_tickers = int(float(_home_db.get("cached_tickers") or 0))
@@ -190,7 +190,7 @@ def render_overview_workspace(st, *, auto_update_snapshot, expected_close_date_s
             if getattr(_wl_mod, "LOGIC_VERSION", 0) < 86:
                 _wl_mod = _il_wl.reload(_wl_mod)
             _wl_mod.render_watchlist_notes(st, df_display=df_display or (lambda rows: rows))
-        except Exception as _wl_exc:
+        except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _wl_exc:
             st.warning(f"自選清單與每日筆記暫無法顯示：{_wl_exc}")
         render_intraday()
         render_wantgoo_links()

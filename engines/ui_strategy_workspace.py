@@ -7,7 +7,7 @@ _ensure_fresh_module／LOGIC_VERSION 守衛載入，防雲端熱重載舊模組
 ImportError。
 """
 
-LOGIC_VERSION = 88
+LOGIC_VERSION = 89
 
 
 def render_strategy_workspace(st, *, _auto_update_snapshot, _intraday_cached,
@@ -22,10 +22,17 @@ def render_strategy_workspace(st, *, _auto_update_snapshot, _intraday_cached,
         import importlib as _il2
         import engines.trend_signals as _ts2
         _il2.reload(_ts2)
+        import os as _os2
+        from engines.config import DEFAULT_DB_PATH as _DBP2
+        _db_mtime2 = _os2.path.getmtime(_DBP2) if _os2.path.exists(_DBP2) else 0
         @st.cache_data(ttl=600, show_spinner=False)
-        def _desk_scan():
+        def _desk_scan(_mtime):
             return _ts2.scan_cached_strength()
-        _scan = _desk_scan()
+        _scan = _desk_scan(_db_mtime2)
+        if _scan is not None and not _scan.empty:
+            _fresh2 = _ts2.scan_freshness(_scan)
+            if _fresh2["status"] == "stale":
+                st.warning(_fresh2["message"])
     except (ImportError, OSError, KeyError, TypeError, ValueError) as _e:
         _scan = None
         st.warning(f"篩選暫無法產生：{_e}")
@@ -132,6 +139,20 @@ def render_strategy_workspace(st, *, _auto_update_snapshot, _intraday_cached,
     with st.expander("🛡️ 投資組合風控（集中度／相關性／單日風險上限）"):
         st.caption("輸入持股權重（代碼:權重，逗號分隔，如 2330:40,2454:30,2881:30）；"
                    "相關性需本機快取日K報酬，資料不足明示，不編造。")
+        if st.button("⭐ 載入自選清單部位權重", key="portfolio_risk_from_watchlist"):
+            try:
+                from engines.db_engine import DatabaseEngine as _DBE
+                from engines.portfolio_risk import weights_from_watchlist as _wfw
+                _wl = _DBE.list_watchlist()
+                _res_w = _wfw(_wl.to_dict("records") if not _wl.empty else [])
+                if _res_w["status"] == "ok":
+                    st.session_state["portfolio_risk_weights"] = ",".join(
+                        f"{c}:{w:.0f}" for c, w in _res_w["weights"].items())
+                    st.success(_res_w["message"])
+                else:
+                    st.warning(_res_w["message"])
+            except (ImportError, OSError, KeyError, TypeError, ValueError, RuntimeError) as _we:
+                st.warning(f"自選權重載入失敗：{_we}")
         _pr_text = st.text_input("持股權重", key="portfolio_risk_weights",
                                  placeholder="2330:40,2454:30,2881:30")
         _pr_limit = st.number_input("單日風險上限 VaR95（%）", min_value=0.1,
@@ -160,3 +181,12 @@ def render_strategy_workspace(st, *, _auto_update_snapshot, _intraday_cached,
                 st.caption("相關性與單日風險需報酬/波動序列：請於個股分析同步資料後，"
                            "由 engines.portfolio_risk.correlation_summary / daily_risk_limit 計算；"
                            f"目前上限設定 {_pr_limit:.1f}%。")
+
+
+    # v2.9.89 訊號追蹤帳本呈現
+    with st.expander("📒 訊號追蹤帳本（凍結／5・20日對帳）"):
+        try:
+            from engines.ui_signal_ledger import render_signal_ledger as _rsl
+            _rsl(st, df_display=_df_display)
+        except (ImportError, OSError, KeyError, TypeError, ValueError, RuntimeError) as _le:
+            st.warning(f"訊號帳本暫無法呈現：{_le}")

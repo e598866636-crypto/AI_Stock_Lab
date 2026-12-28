@@ -191,3 +191,36 @@ def scan_cached_strength(db_path: str = None, min_bars: int = 80, exclude_etf: b
     if not rows:
         return pd.DataFrame()
     return pd.DataFrame(rows).sort_values("trend_score", ascending=False).reset_index(drop=True)
+
+
+def scan_freshness(scan, expected_date=None) -> dict:
+    """趨勢榜日期新鮮度（v2.9.89）：榜列日期分布 vs 應有收盤日。
+
+    根因（2026-12-28 榜列 12/24）：scan 快取 ttl 600 且鍵不含 DB 簽章，
+    同步後仍沿用舊掃描；且各檔最新日不一、畫面未警示。現以眾數日為
+    榜單代表日，落後應有收盤日時明示警示，不把舊榜當今日榜。
+    """
+    if scan is None or getattr(scan, "empty", True) or "日期" not in scan.columns:
+        return {"status": "insufficient_data", "message": "無榜單日期可判讀"}
+    dates = scan["日期"].astype(str).str[:10]
+    counts = dates.value_counts()
+    modal = str(counts.index[0]); modal_n = int(counts.iloc[0])
+    latest, earliest = str(dates.max()), str(dates.min())
+    if expected_date is None:
+        try:
+            from engines.auto_update import expected_latest_trading_day
+            expected_date = expected_latest_trading_day().isoformat()
+        except (ImportError, OSError, TypeError, ValueError):
+            expected_date = latest
+    expected_date = str(expected_date)[:10]
+    lagging = int((dates < expected_date).sum())
+    stale = modal < expected_date
+    msg = (f"榜單代表日（眾數）{modal}（{modal_n}/{len(scan)} 檔），"
+           f"最新 {latest}、最舊 {earliest}，應有收盤日 {expected_date}，"
+           f"落後檔數 {lagging}。")
+    if stale:
+        msg += "⚠️ 榜單日期落後應有收盤日，不可當今日榜判讀；請先同步行情再重算。"
+    return {"status": "stale" if stale else "ok", "modal_date": modal,
+            "modal_count": modal_n, "latest_date": latest, "earliest_date": earliest,
+            "expected_date": expected_date, "lagging_count": lagging,
+            "total": len(scan), "message": msg}

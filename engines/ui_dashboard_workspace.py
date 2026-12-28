@@ -8,7 +8,7 @@
 每日筆記、系統快照。st 與依賴由呼叫端注入。
 """
 
-LOGIC_VERSION = 88  # v2.9.86 TQAI 儀表板專屬工作區
+LOGIC_VERSION = 89  # v2.9.86 TQAI 儀表板專屬工作區
 
 
 def _fetch_overview(st):
@@ -30,7 +30,7 @@ def _fetch_overview(st):
         _cached.clear()
     try:
         return _cached(_date.today().isoformat())
-    except Exception as exc:
+    except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as exc:
         st.warning(f"儀表板總覽缺項：官方收盤表抓取失敗（{type(exc).__name__}），"
                    "不估計、不以舊值冒充。")
         return None
@@ -94,7 +94,7 @@ def render_dashboard_workspace(st, *, app_version, auto_update_snapshot,
         else:
             st.info("指數趨勢缺項（本機快取無 ^TWII 足夠日數），不估計；"
                     "指數收盤見下方盤後籌碼報告。")
-    except Exception as exc:
+    except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as exc:
         st.info(f"指數趨勢缺項（{type(exc).__name__}），不估計。")
 
     # ---- 法人金額/Top10、類股、漲跌家數、成交排行（總覽卡）----
@@ -104,7 +104,7 @@ def render_dashboard_workspace(st, *, app_version, auto_update_snapshot,
         if getattr(_ov_mod, "LOGIC_VERSION", 0) < 86:
             _ov_mod = _il.reload(_ov_mod)
         _ov_mod._render_dashboard_cards(st, df_display, ov=ov)
-    except Exception as exc:
+    except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as exc:
         st.warning(f"儀表板總覽卡暫無法顯示：{exc}")
 
     # ---- 盤後籌碼報告 + 歷史、法人連續買賣超 ----
@@ -115,7 +115,7 @@ def render_dashboard_workspace(st, *, app_version, auto_update_snapshot,
             _chip_mod = _il2.reload(_chip_mod)
         _chip_mod.render_chip_workspace(st, mode="📰 盤後籌碼報告", deps=chip_deps)
         _chip_mod.render_chip_workspace(st, mode="🔁 法人連續買賣超", deps=chip_deps)
-    except Exception as exc:
+    except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as exc:
         st.warning(f"盤後籌碼／法人連續買賣超暫無法顯示：{exc}")
 
     # ---- 自選清單與每日筆記 ----
@@ -125,7 +125,7 @@ def render_dashboard_workspace(st, *, app_version, auto_update_snapshot,
         if getattr(_wl_mod, "LOGIC_VERSION", 0) < 86:
             _wl_mod = _il3.reload(_wl_mod)
         _wl_mod.render_watchlist_notes(st, df_display=df_display)
-    except Exception as exc:
+    except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as exc:
         st.warning(f"自選清單與每日筆記暫無法顯示：{exc}")
 
     # ---- 系統快照 ----

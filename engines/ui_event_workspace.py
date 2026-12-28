@@ -6,7 +6,7 @@ st 與相依物件由呼叫端注入（deps dict），避免頂層 import 新名
 """
 import pandas as pd
 
-LOGIC_VERSION = 88
+LOGIC_VERSION = 89
 
 
 def render_event_workspace(st, *, research_btn, ei_universe_label, ei_limit,
@@ -36,7 +36,7 @@ def render_event_workspace(st, *, research_btn, ei_universe_label, ei_limit,
                         "已自動退回使用「觀察名單」。若要真正篩選全市場，"
                         "請先執行 StockDirectoryEngine.refresh_all() 建立代碼清單。"
                     )
-            except Exception:
+            except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError):
                 st.warning("⚠️ 無法確認全市場代碼目錄狀態，若清單為空將自動退回觀察名單。")
 
         progress_bar = st.progress(0)
@@ -57,7 +57,7 @@ def render_event_workspace(st, *, research_btn, ei_universe_label, ei_limit,
                     progress_callback=_update_ei_progress,
                 )
                 st.session_state["event_inventory_summary"] = ei_summary
-            except Exception as e:
+            except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as e:
                 st.session_state["event_inventory_summary"] = None
                 st.error(f"⚠️ 事件盤點執行時發生錯誤：{e}")
 
@@ -143,7 +143,7 @@ def render_event_workspace(st, *, research_btn, ei_universe_label, ei_limit,
                 "⬇️ 下載原始事件 CSV", data=events_raw_df.to_csv(index=False).encode("utf-8-sig"),
                 file_name="breakout_events_raw.csv", mime="text/csv",
             )
-        except Exception:
+        except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError):
             st.caption("（尚未找到原始事件 CSV，可能是這次盤點沒有偵測到任何事件。）")
 
         try:
@@ -152,5 +152,5 @@ def render_event_workspace(st, *, research_btn, ei_universe_label, ei_limit,
             if not errors_df.empty:
                 with st.expander(f"⚠️ 有 {len(errors_df)} 檔股票處理失敗，點擊查看"):
                     st.dataframe(_df_display(errors_df), width="stretch", hide_index=True)
-        except Exception:
+        except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError):
             logger.exception('suppressed exception in %s', __name__)

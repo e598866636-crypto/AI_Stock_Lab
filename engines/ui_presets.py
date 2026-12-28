@@ -7,7 +7,7 @@
 純函數、無 Streamlit 依賴，可單元測試。
 """
 
-LOGIC_VERSION = 88  # v2.9.73 籌碼中心頁籤新名；app 以此偵測熱重載舊模組
+LOGIC_VERSION = 89  # v2.9.73 籌碼中心頁籤新名；app 以此偵測熱重載舊模組
 
 KZONE_PRESETS = {
     "趨勢量價": ["成交量", "MACD", "KD"],

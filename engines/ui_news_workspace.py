@@ -7,7 +7,7 @@ import pandas as pd
 
 from engines.ui_display_sanitize import sanitize_dataframe_for_display
 
-LOGIC_VERSION = 88
+LOGIC_VERSION = 89
 
 
 def render_news_workspace(st, news_engine, news_center_btn: bool) -> None:
@@ -19,7 +19,7 @@ def render_news_workspace(st, news_engine, news_center_btn: bool) -> None:
                 daily_summary = news_engine.build_daily_market_summary(codes) if codes else None
                 st.session_state["watchlist_news_overview"] = overview
                 st.session_state["watchlist_daily_summary"] = daily_summary
-            except Exception as e:
+            except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as e:
                 st.session_state["watchlist_news_overview"] = None
                 st.session_state["watchlist_daily_summary"] = None
                 st.error(f"⚠️ 自選股新聞查詢時發生錯誤：{e}")

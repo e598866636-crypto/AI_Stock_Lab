@@ -8,7 +8,7 @@ ImportError。結果存 session_state 的既有行為（互動 rerun 不消失�
 維持不變。
 """
 
-LOGIC_VERSION = 88
+LOGIC_VERSION = 89
 
 
 def render_scan_workspace(st, *, scan_btn, custom_list, top_n,
@@ -203,7 +203,7 @@ def render_scan_workspace(st, *, scan_btn, custom_list, top_n,
                             st.session_state["rotation_report"] = SectorRotationEngine.build_rotation_report(
                                 tickers=scan_codes, use_cache=use_cache_scan
                             )
-                        except Exception as e:
+                        except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as e:
                             st.session_state["rotation_report"] = {"status": "unavailable", "error": str(e)}
 
                 rotation_report = st.session_state.get("rotation_report")
@@ -269,7 +269,7 @@ def render_scan_workspace(st, *, scan_btn, custom_list, top_n,
                         max_industry_weight_pct=pf_industry_cap, capital=pf_capital,
                         exclude_illiquid=pf_exclude_illiquid,
                     )
-                except Exception as e:
+                except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as e:
                     st.session_state["portfolio_result"] = {"status": "empty", "note": f"⚠️ 建立投資組合時發生錯誤：{e}"}
 
             portfolio_result = st.session_state.get("portfolio_result")
@@ -351,7 +351,7 @@ def render_scan_workspace(st, *, scan_btn, custom_list, top_n,
                             st.session_state["rebalance_result"] = PortfolioEngine.build_rebalance_plan(
                                 holdings, portfolio_result["weights_table"], min_adjust_lots=min_adjust_input,
                             )
-                        except Exception as e:
+                        except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as e:
                             st.session_state["rebalance_result"] = {"status": "empty", "note": f"⚠️ 計算再平衡時發生錯誤：{e}"}
 
                     rebalance_result = st.session_state.get("rebalance_result")

@@ -7,7 +7,7 @@ import pandas as pd
 
 from engines.ui_display_sanitize import display_text as _display_text, sanitize_dataframe_for_display
 
-LOGIC_VERSION = 88
+LOGIC_VERSION = 89
 
 
 
@@ -19,7 +19,7 @@ def render_macro_workspace(st, macro_engine, options_engine, macro_btn: bool) ->
                 flags = macro_engine.build_macro_flags(snapshot)
                 st.session_state["macro_snapshot"] = snapshot
                 st.session_state["macro_flags"] = flags
-            except Exception as e:
+            except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as e:
                 st.session_state["macro_snapshot"] = None
                 st.session_state["macro_flags"] = [f"⚠️ 總經資料抓取失敗：{e}"]
 
@@ -65,7 +65,7 @@ def render_macro_workspace(st, macro_engine, options_engine, macro_btn: bool) ->
             with st.spinner("抓取TAIFEX臺指選擇權Put/Call Ratio中..."):
                 try:
                     st.session_state["pcr_report"] = options_engine.build_pcr_report()
-                except Exception as e:
+                except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as e:
                     st.session_state["pcr_report"] = {"status": "unavailable", "message": f"⚠️ PCR資料抓取時發生錯誤：{e}"}
 
         pcr_report = st.session_state.get("pcr_report")
