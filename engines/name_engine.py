@@ -2,6 +2,8 @@ import re
 
 import pandas as pd
 
+from engines.name_fixes import NAME_FIXES, clean_name
+
 
 class NameEngine:
     """
@@ -61,7 +63,13 @@ class NameEngine:
 
     @staticmethod
     def get_name(code) -> str:
-        return NameEngine.NAME_MAP.get(NameEngine._clean(code), "未知名稱")
+        """名稱顯示統一走 name_fixes：修正表優先（6285 啟碁等 Big5 缺字），
+        其次內建 NAME_MAP，皆無才回「未知名稱」。"""
+        c = NameEngine._clean(code).upper()
+        if c in NAME_FIXES:
+            return NAME_FIXES[c]
+        name = NameEngine.NAME_MAP.get(c)
+        return clean_name(c, name) if name else "未知名稱"
 
     @staticmethod
     def get_market_type(code) -> str:

@@ -51,6 +51,7 @@ from collections import defaultdict
 import pandas as pd
 
 from engines.chip_engine import ChipEngine
+from engines.name_fixes import clean_name
 from engines.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -129,30 +130,21 @@ class ChipFlowEngine:
         names = ChipFlowEngine._extract_name_map(snapshots)
 
         # 逐日快照 -> 逐股票的時間序列
+        # v2.9.60：快照為統一口徑解析結果（institutional.T86_CALIBER：
+        # 外資含外資自營商、自營商含自行買賣＋避險），不再自行挑欄位，
+        # 與 streak_stats / chip_engine 同日同檔數字一致。
         per_ticker_series = defaultdict(list)  # ticker -> [(date, foreign, trust, dealer, total), ...]
         for date_str, df in snapshots.items():
-            code_col = ChipEngine._find_col(df.columns, "證券代號")
-            if code_col is None:
+            if not {"code", "foreign_net", "trust_net", "dealer_net",
+                    "total_net"}.issubset(df.columns):
                 continue
-            foreign_col = ChipEngine._find_col(df.columns, "外陸資買賣超股數") \
-                or ChipEngine._find_col(df.columns, "外資及陸資買賣超股數") \
-                or ChipEngine._find_col(df.columns, "外資買賣超股數")
-            trust_col = ChipEngine._find_col(df.columns, "投信買賣超股數")
-            dealer_col = ChipEngine._find_col(df.columns, "自營商買賣超股數(自行買賣)") \
-                or ChipEngine._find_col(df.columns, "自營商買賣超股數")
-            total_col = ChipEngine._find_col(df.columns, "三大法人買賣超股數")
-            if not all([foreign_col, trust_col, dealer_col]):
-                continue
-
             for _, row in df.iterrows():
-                code = str(row[code_col]).strip()
+                code = str(row["code"]).strip()
                 if not code or not code[0].isdigit():
                     continue
-                foreign = ChipEngine._to_int(row[foreign_col])
-                trust = ChipEngine._to_int(row[trust_col])
-                dealer = ChipEngine._to_int(row[dealer_col])
-                total = ChipEngine._to_int(row[total_col]) if total_col else (foreign + trust + dealer)
-                per_ticker_series[code].append((date_str, foreign, trust, dealer, total))
+                per_ticker_series[code].append((
+                    date_str, int(row["foreign_net"]), int(row["trust_net"]),
+                    int(row["dealer_net"]), int(row["total_net"])))
 
         streaks = {}
         for code, series in per_ticker_series.items():
@@ -174,21 +166,29 @@ class ChipFlowEngine:
 
     @staticmethod
     def _extract_name_map(snapshots: dict) -> dict:
-        """從全市場快照的最新一天，抓「證券代號 -> 證券名稱」對照表。
-        任何一種全市場快照（三大法人或融資融券）都有這兩欄，共用同一支函式。"""
+        """從全市場快照的最新一天，抓「代碼 -> 名稱」對照表。
+
+        支援統一解析欄位（code/name）與融資融券原始欄位（證券代號/
+        證券名稱）；名稱一律經 name_fixes.clean_name 修正亂碼，
+        與 streak_stats / chip_engine 顯示一致。
+        """
         if not snapshots:
             return {}
         latest_date = max(snapshots.keys())
         df = snapshots[latest_date]
-        code_col = ChipEngine._find_col(df.columns, "證券代號") or ChipEngine._find_col(df.columns, "代號")
-        name_col = ChipEngine._find_col(df.columns, "證券名稱") or ChipEngine._find_col(df.columns, "名稱")
+        code_col = "code" if "code" in df.columns else \
+            ChipEngine._find_col(df.columns, "證券代號") or \
+            ChipEngine._find_col(df.columns, "代號")
+        name_col = "name" if "name" in df.columns else \
+            ChipEngine._find_col(df.columns, "證券名稱") or \
+            ChipEngine._find_col(df.columns, "名稱")
         if code_col is None or name_col is None:
             return {}
         names = {}
         for _, row in df.iterrows():
             code = str(row[code_col]).strip()
             if code and code[0].isdigit():
-                names[code] = str(row[name_col]).strip()
+                names[code] = clean_name(code, str(row[name_col]).strip())
         return names
 
     @staticmethod
@@ -584,6 +584,31 @@ class ChipFlowEngine:
         }
 
     @staticmethod
+    def rank_lending_streaks(streaks_result: dict, top_n: int = 20) -> dict:
+        """借券餘額連增/連減排行榜（v2.9.60：算了就要顯示，不再丟棄）。
+        回傳 {"連增前N名": df, "連減前N名": df}，欄位同融資融券榜。"""
+        if streaks_result.get("status") != "ok":
+            return {}
+        streaks, names = streaks_result.get("streaks", {}), streaks_result.get("names", {})
+        up_rows, down_rows = [], []
+        for code, s in streaks.items():
+            info = s.get("lending_balance", {})
+            if info.get("days", 0) <= 0:
+                continue
+            row = {"標的": ChipFlowEngine._label(code, names), "代碼": code,
+                   "連續天數": info["days"],
+                   "期間變動張數": info.get("change", 0) // 1000}
+            if info.get("direction") == "increasing":
+                up_rows.append(row)
+            elif info.get("direction") == "decreasing":
+                down_rows.append(row)
+        cols = ["標的", "代碼", "連續天數", "期間變動張數"]
+        def _df(rows):
+            return (pd.DataFrame(rows).sort_values("連續天數", ascending=False)
+                    .head(top_n).reset_index(drop=True)) if rows else pd.DataFrame(columns=cols)
+        return {"連增前N名": _df(up_rows), "連減前N名": _df(down_rows)}
+
+    @staticmethod
     def rank_chip_score(chip_score_result: dict, names: dict, top_n: int = 20) -> pd.DataFrame:
         """
         把 compute_chip_score() 的回傳結果排出 Top N。
@@ -691,6 +716,8 @@ class ChipFlowEngine:
                 chip_score_result, inst_result.get("names", {}), top_n=top_n),
             "lending_status": lending_result.get("status"),
             "lending_message": lending_result.get("message"),
+            "lending_rankings": ChipFlowEngine.rank_lending_streaks(
+                lending_result, top_n=top_n),
             # 原始逐股票結果一併帶出，供「個股深度分析」頁面查單一股票時直接
             # 從這份已抓好的全市場資料裡取自己的份，不需要為了一檔股票再重抓一次。
             "institutional_streaks_raw": inst_result.get("streaks", {}),

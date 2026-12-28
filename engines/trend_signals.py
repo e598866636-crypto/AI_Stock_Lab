@@ -52,7 +52,12 @@ def classify_strength(df: pd.DataFrame) -> str:
 def scan_cached_strength(db_path: str = "data/tqai.db", min_bars: int = 80, exclude_etf: bool = True):
     """掃描本機快取股票的趨勢強弱（交集榜基礎資料）。
 
-    回傳 DataFrame：ticker, close, trend_score, mom60_pct, strength。
+    回傳 DataFrame：代號, 名稱, 收盤, trend_score, 60日漲幅%, 狀態, 日期，
+    以及 v2.9.60 新增（向後相容、只加欄位不改既有語意）供 Anna 操作區
+    過濾用的：季線（SMA60）、乖離季線%（收盤/季線-1）、近20日均量（股）、
+    近20日均成交金額（元，收盤×量）、量能倍數5對20（近5日均量/其前20日
+    均量，不重疊窗）、最新日量比（最新日量/其前20日均量）。
+    stock_prices 無 volume 欄位或量能缺漏時，量能/均額欄位為 None，不編造。
     只用本機快取、不連網；資料不足的股票跳過，不編造。
     exclude_etf=True（預設）：排除 ETF（含槓桿/反向），交集榜只留個股——
     大盤跌時反1自然強勢，混進個股榜會誤導。判定優先用名錄官方 is_etf，
@@ -66,8 +71,10 @@ def scan_cached_strength(db_path: str = "data/tqai.db", min_bars: int = 80, excl
 
     conn = sqlite3.connect(db_path)
     try:
+        price_cols = {r[1] for r in conn.execute("PRAGMA table_info(stock_prices)")}
+        vol_sql = "volume" if "volume" in price_cols else "NULL AS volume"
         prices = pd.read_sql(
-            "SELECT ticker, date, close FROM stock_prices ORDER BY ticker, date", conn
+            f"SELECT ticker, date, close, {vol_sql} FROM stock_prices ORDER BY ticker, date", conn
         )
         try:
             directory = pd.read_sql(
@@ -98,6 +105,20 @@ def scan_cached_strength(db_path: str = "data/tqai.db", min_bars: int = 80, excl
         if pd.isna(last.get("trend_score")):
             continue
         mom60 = (float(last["close"]) / float(df["close"].iloc[-61]) - 1) * 100 if len(df) > 61 else float("nan")
+        sma60 = float(last["sma_60"]) if pd.notna(last.get("sma_60")) else None
+        bias60 = (float(last["close"]) / sma60 - 1) * 100 if sma60 else None
+        # 量能/流動性（volume 單位為股，沿用 yfinance 上游假設，與 risk_engine 一致）
+        vol = pd.to_numeric(df["volume"], errors="coerce")
+        avg_vol20 = vol.tail(20).mean()
+        avg_val20 = (df["close"] * vol).tail(20).mean()
+        prior20_vol = vol.iloc[-25:-5].mean() if len(vol) >= 25 else float("nan")
+        vol_ratio_5_20 = vol.tail(5).mean() / prior20_vol if prior20_vol and pd.notna(prior20_vol) else None
+        prior20_last = vol.iloc[-21:-1].mean() if len(vol) >= 21 else float("nan")
+        rvol_last = vol.iloc[-1] / prior20_last if prior20_last and pd.notna(prior20_last) and pd.notna(vol.iloc[-1]) else None
+
+        def _num(v, nd=2):
+            return round(float(v), nd) if v is not None and pd.notna(v) else None
+
         rows.append({
             "代號": ticker,
             "名稱": names.get(str(ticker), ""),
@@ -106,6 +127,12 @@ def scan_cached_strength(db_path: str = "data/tqai.db", min_bars: int = 80, excl
             "60日漲幅%": round(mom60, 1),
             "狀態": classify_strength(df),
             "日期": str(last["date"]),
+            "季線": _num(sma60),
+            "乖離季線%": _num(bias60),
+            "近20日均量": _num(avg_vol20, 0),
+            "近20日均成交金額": _num(avg_val20, 0),
+            "量能倍數5對20": _num(vol_ratio_5_20),
+            "最新日量比": _num(rvol_last),
         })
     if not rows:
         return pd.DataFrame()

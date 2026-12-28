@@ -24,3 +24,18 @@ def test_lending_streaks_from_snapshots(monkeypatch):
     assert result["status"] == "ok"
     bal = result["streaks"]["2330"]["lending_balance"]
     assert bal["direction"] == "increasing" and bal["days"] == 2 and bal["change"] == 1100
+
+
+def test_rank_lending_streaks():
+    from engines.chip_flow_engine import ChipFlowEngine
+    result = {"status": "ok", "names": {"2330": "台積電", "2317": "鴻海"},
+              "streaks": {
+                  "2330": {"lending_balance": {"days": 5, "direction": "increasing",
+                                                "change": 3000000}},
+                  "2317": {"lending_balance": {"days": 3, "direction": "decreasing",
+                                                "change": -1000000}}}}
+    ranks = ChipFlowEngine.rank_lending_streaks(result, top_n=20)
+    assert ranks["連增前N名"].iloc[0]["代碼"] == "2330"
+    assert ranks["連增前N名"].iloc[0]["期間變動張數"] == 3000
+    assert ranks["連減前N名"].iloc[0]["代碼"] == "2317"
+    assert ChipFlowEngine.rank_lending_streaks({"status": "unavailable"}) == {}
