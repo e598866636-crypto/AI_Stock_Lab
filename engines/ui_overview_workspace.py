@@ -1,0 +1,99 @@
+"""engines/ui_overview_workspace.py — 市場總覽渲染（v2.9.72 app.py 拆分第四步）。
+
+自 app.py 抽離，行為不變：資料狀態指標、市場重點、盤中行情、
+WantGoo 連結與功能導覽。st 與依賴由呼叫端注入。
+"""
+from engines.ui_format_helpers import display_count, display_value, latest_date_display
+
+LOGIC_VERSION = 72
+
+
+def render_overview_workspace(st, *, auto_update_snapshot, expected_close_date_str,
+                              data_health, data_health_messages,
+                              set_navigation_mode, render_intraday,
+                              render_wantgoo_links, default_watchlist_len):
+        st.markdown("""<section class="tqai-page-hero">
+          <div class="tqai-eyebrow">WELCOME TO TQAI PRO</div><h1>量化決策工作台</h1>
+          <p>用一致的工作流程完成個股研究、全市場篩選、籌碼觀察與長期成長企業研究。每個分數都需要資料支持，每個交易想法都需要風險與反證。</p>
+          <div class="tqai-hero-steps"><span>1 先檢查資料</span><span>2 研究候選標的</span><span>3 查看反證與風險</span><span>4 保存研究證據</span></div>
+        </section>""", unsafe_allow_html=True)
+        # v2.9.62：快取計數單一來源 get_db_stats（與側欄/自動更新一致）；
+        # 健康檢查只提供狀態與提醒，不再各自計數（曾出現 BLOCKED 0 筆與
+        # 快取 298 檔並存的矛盾數字）。
+        _home_db, _home_latest_raw, _ = auto_update_snapshot()
+        # v2.9.70：最新日K與應有收盤日分開顯示；盤中當日K是估計值，
+        # 不得與已收盤日期混為一欄（舊版只有「資料最新日期」一欄）。
+        _home_date = latest_date_display(_home_latest_raw, expected_close_date_str())
+        _home_latest = _home_date["latest"]
+        try:
+            _home_status = data_health.get("status", "unknown")
+        except Exception:
+            _home_status = "unknown"
+        try:
+            _home_tickers = int(float(_home_db.get("cached_tickers") or 0))
+        except (TypeError, ValueError):
+            _home_tickers = 0
+        if _home_tickers > 0 and str(_home_status).lower() == "blocked":
+            _home_status = "degraded"  # 有快取資料時不顯示 BLOCKED 0 筆式矛盾
+        # v2.9.63：待處理=品質提醒同一計數（warning/error 去重後訊息數），
+        # 不再用原始 issues 數（曾 3 vs 提醒 2 不一致）。
+        _home_issue_count = len(data_health_messages)
+        hm1, hm2, hm3, hm4, hm5, hm6 = st.columns(6)
+        hm1.metric("資料品質", display_value(str(_home_status).upper(), missing="未知"))
+        hm2.metric("快取股票（不含指數）", display_count(_home_db.get("cached_tickers"), suffix=" 檔"),
+                   help="單一來源 get_db_stats：COUNT DISTINCT ticker 且不含 ^ 指數／代理代碼。品質中心「代碼數（含指數）」定義不同、數字較大，非矛盾。")
+        hm3.metric("行情筆數", display_count(_home_db.get("total_rows")))
+        hm4.metric(f"最新日K日期（{_home_date['label']}）", _home_date["latest"],
+                   help="本機 stock_prices 最新日期。盤中當日K為估計值、收盤後定版；與右欄應有收盤日比較才知是否達標。")
+        hm5.metric("應有收盤日", _home_date["expected"],
+                   help="最近一個已收盤交易日（工作日 13:30 後含當日，假日曆跳過休市日）。")
+        hm6.metric("待處理項目（品質提醒）", f"{_home_issue_count:,}")
+        st.caption(_home_date["caption"] + "。這些是資料狀態指標，不是策略績效。行情日期、名錄覆蓋和研究證據必須分開檢查。")
+        if _home_status in {"blocked", "stale"}:
+            st.error("建議下一步：先修復資料，再做近期交易判斷。舊行情只能用於明確標記日期的歷史研究。")
+            st.button("前往資料品質中心 →", key="home_fix_data_priority", type="primary",
+                      on_click=set_navigation_mode, args=("🧰 資料品質中心",), use_container_width=True)
+        elif _home_status == "degraded":
+            st.warning("建議下一步：先查看未完成的資料源與研究警示，再決定哪些分析可用。")
+            st.button("查看資料與來源狀態 →", key="home_review_data_priority",
+                      on_click=set_navigation_mode, args=("🧰 資料品質中心",), use_container_width=True)
+        elif _home_status == "ok":
+            st.success("資料健康檢查未發現目前已知的重大問題；這仍不代表交易訊號已具備獲利優勢。")
+        else:
+            st.warning("目前無法確認資料狀態。請前往資料品質中心重新診斷，暫勿將未驗證資料用於近期交易決策。")
+        st.markdown("### 市場重點")
+        _focus = st.columns(3)
+        _focus[0].markdown(f'<div class="tqai-home-card"><h3>📈 資料狀態</h3><p>品質 {display_value(str(_home_status).upper(), missing="未知")}｜快取（不含指數）{display_count(_home_db.get("cached_tickers"))} 檔｜最新日K {_home_latest}（{_home_date["label"]}）｜應有收盤日 {_home_date["expected"]}。先確認資料可信再看訊號。</p></div>', unsafe_allow_html=True)
+        _focus[1].markdown(f'<div class="tqai-home-card"><h3>⭐ 候選流程</h3><p>排行交集挑候選（快取 {_home_tickers:,} 檔），再進個股分析看 多子圖技術分析 與法人複核。</p></div>', unsafe_allow_html=True)
+        _focus[2].markdown(f'<div class="tqai-home-card"><h3>⚠️ 待處理異常</h3><p>目前 {_home_issue_count:,} 項資料提醒；異常先修再看訊號，詳見資料品質中心。</p></div>', unsafe_allow_html=True)
+        render_intraday()
+        render_wantgoo_links()
+        st.markdown("### 📰 自選股新聞")
+        st.caption("彙總交易日誌標記過的自選股新聞篇數與情緒（規則式情緒、非大盤新聞）；完整明細在新聞監測。")
+        st.button("開啟新聞監測（自選股） →", key="home_news_center", use_container_width=True,
+                  on_click=set_navigation_mode, args=("📰 新聞監測（自選股）",))
+        st.markdown("### 功能導覽")
+        hcols = st.columns(3)
+        home_cards = [
+            ("🔍 個股分析", "多子圖技術分析、法人子圖、轉強/轉弱標記（B/S）、技術條件清單。", "🔍 個股分析"),
+            ("🏆 市場排行", "趨勢條件交集、產業地圖、法人排行，先看全市場強弱。", "🏆 市場排行"),
+            ("📊 籌碼中心", "籌碼分析、盤後籌碼報告、法人連續買賣超單一入口三頁籤。", "📊 籌碼中心"),
+            ("📡 條件篩選（自訂清單）", f"自訂清單條件篩選（預設 {default_watchlist_len} 檔，非全市場），結果需個股複核。", "📡 條件篩選（自訂清單）"),
+            ("🌍 總經監測", "總經與市場環境輔助資訊。", "🌍 總經監測"),
+            ("📰 新聞監測（自選股）", "追蹤股新聞彙整。", "📰 新聞監測（自選股）"),
+            ("🔬 事件研究（實驗）", "🧪 實驗：研究工具，結果需樣本外驗證。", "🔬 事件研究（實驗）"),
+            ("📈 長期複利研究（實驗）", "🧪 實驗：長期成長研究框架，非選股訊號。", "📈 長期複利研究（實驗）"),
+            ("🗂️ 資料管理", "資料同步（行情、名錄與集保持股）與資料品質中心，單一入口兩頁籤。", "🗂️ 資料管理"),
+        ]
+        for i, (title, body, target) in enumerate(home_cards):
+            with hcols[i % 3]:
+                st.markdown(f'<div class="tqai-home-card"><h3>{title}</h3><p>{body}</p></div>', unsafe_allow_html=True)
+                st.button("開啟工作區 →", key=f"home_nav_{i}", use_container_width=True,
+                          on_click=set_navigation_mode, args=(target,))
+        st.markdown("### 建議檢視順序")
+        st.markdown("""1. **先看資料品質**：行情日期、股票名錄、資料覆蓋與財報期別。
+    2. **再研究個股或篩選候選**：初步排名不能直接當成買進結論。
+    3. **閱讀風險、反證與估值情境**：包含股數稀釋、流動性、成交成本與模型假設。
+    4. **保存決策／研究快照**：每次更新保留當時資料期別，後續才可比較原始假設與結果。""")
+        if data_health.get("status") in {"blocked", "stale"}:
+            st.warning("目前資料品質尚未達當前交易使用門檻。建議先更新行情與股票名錄，再分析近期機會。")

@@ -52,9 +52,13 @@ class _CloseSession:
         self.urls.append((url, params))
         if self.fail_all:
             raise ConnectionError("down")
-        if "STOCK_DAY_ALL" in url:
+        if "MI_INDEX" in url:
             assert params["date"] == "20261224"
-            return _Resp(text=TWSE_CSV)
+            return _Resp(payload={"stat": "OK", "date": "20261224", "tables": [
+                {"title": "115年12月24日 每日收盤行情(全部)",
+                 "fields": ["證券代號", "證券名稱", "最高價", "最低價", "收盤價"],
+                 "data": [["2330", "台積電", "1010.00", "980.00", "1000.00"],
+                          ["2409", "友達", "20.00", "18.50", "--"]]}]})
         if "afterTrading/otc" in url:
             assert params["type"] == "EW" and params["date"] == "2026/12/24"
             if self.fail_tpex:
