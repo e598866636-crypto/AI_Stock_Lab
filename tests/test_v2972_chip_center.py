@@ -12,7 +12,11 @@ def test_chip_center_single_entry():
 def test_experiment_labels():
     assert "🔬 事件研究（實驗）" in SRC
     assert "📈 長期複利研究（實驗）" in SRC
-    assert "🧪 實驗功能" in SRC
+    # v2.9.79：複利實驗警示隨渲染抽至 ui_compound_workspace
+    _compound = pathlib.Path("engines/ui_compound_workspace.py")
+    if not _compound.exists():
+        _compound = pathlib.Path("../engines/ui_compound_workspace.py")
+    assert "🧪 實驗功能" in _compound.read_text(encoding="utf-8")
 
 def test_overview_extracted():
     assert "render_overview_workspace" in SRC

@@ -201,7 +201,7 @@ def _notice_disposal_caption(_nd):
     # v2.9.70：去重口徑明示（檔數去重、筆數原始），委派模組單一實作
     try:
         import engines.notice_disposal as _nd_mod
-        if getattr(_nd_mod, "LOGIC_VERSION", 0) < 70:
+        if getattr(_nd_mod, "LOGIC_VERSION", 0) < 79:
             import importlib as _il_nd; _il_nd.reload(_nd_mod)
         return _nd_mod.notice_disposal_caption(_nd)
     except Exception:
@@ -258,7 +258,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.78"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.79"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -521,7 +521,7 @@ p, li, .stCaption, [data-testid="stCaptionContainer"] { color:#c7d8e8; }
 </style>
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.78</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.79</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -1168,14 +1168,18 @@ if mode == "🏠 市場總覽":
         default_watchlist_len=len(ScannerEngine.DEFAULT_WATCHLIST))
 
 if mode == "📈 長期複利研究（實驗）":
-    st.warning("🧪 實驗功能：長期複利研究為研究框架，情境與分數未經樣本外驗證，不構成選股訊號或報酬承諾；請以已核對財報與明確假設判讀。")
-    render_bagger_lab(st)
+    # v2.9.79 app.py 拆分第十步：渲染抽至 engines/ui_compound_workspace.py
+    _compound_mod = _ensure_fresh_module(
+        "engines.ui_compound_workspace", ("render_compound_workspace",),
+        min_logic_version=79)
+    _compound_mod.render_compound_workspace(
+        st, deps={"render_bagger_lab": render_bagger_lab})
 
 # v2.9.68 資料管理：資料同步＋資料品質中心單一入口，總覽卡＋兩頁籤
 _data_mgmt_tab = None
 if mode == "🗂️ 資料管理":
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA MANAGEMENT · v2.9.76</div><h1>資料管理</h1>
+      <div class="tqai-eyebrow">DATA MANAGEMENT · v2.9.79</div><h1>資料管理</h1>
       <p>資料管理單一入口兩頁籤（同步／品質診斷）：先看總覽，再切換頁籤執行同步、診斷與修復。全部原功能保留可達。</p>
       <div class="tqai-hero-steps"><span>1 看總覽</span><span>2 同步官方來源</span><span>3 診斷品質</span><span>4 修復驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -1469,7 +1473,7 @@ if mode == "🔍 個股分析" and force_refresh and ticker:
 # 修正做法：按下按鈕時把篩選結果寫進 st.session_state，顯示邏輯改成
 # 「只要 session_state 裡有資料就渲染」，不再綁定按鈕的瞬間狀態。
 if mode == "📡 條件篩選（自訂清單）":
-    # v2.9.78 app.py 拆分第九步：渲染抽至 engines/ui_scan_workspace.py
+    # v2.9.79 app.py 拆分第九步：渲染抽至 engines/ui_scan_workspace.py
     _scan_mod = _ensure_fresh_module(
         "engines.ui_scan_workspace", ("render_scan_workspace",),
         min_logic_version=78)
@@ -1733,7 +1737,7 @@ if mode == "🔬 事件研究（實驗）":
     # v2.9.77 app.py 拆分第八步：渲染抽至 engines/ui_event_workspace.py
     _event_mod = _ensure_fresh_module(
         "engines.ui_event_workspace", ("render_event_workspace",),
-        min_logic_version=77)
+        min_logic_version=79)
     _event_mod.render_event_workspace(
         st, research_btn=research_btn, ei_universe_label=ei_universe_label,
         ei_limit=ei_limit, ei_resume=ei_resume, ei_sleep=ei_sleep,
@@ -1761,7 +1765,7 @@ if mode == "🔍 個股分析" and analysis_ticker:
     # 熱重載守衛比照 _ensure_fresh_module/LOGIC_VERSION，避免雲端 ImportError
     _stock_mod = _ensure_fresh_module(
         "engines.ui_stock_workspace", ("render_stock_workspace",),
-        min_logic_version=78)
+        min_logic_version=79)
     _stock_mod.render_stock_workspace(
         st, analysis_ticker=analysis_ticker, use_cache=use_cache,
         db_cache_signature=_db_cache_signature,
@@ -1769,7 +1773,7 @@ if mode == "🔍 個股分析" and analysis_ticker:
 
 if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
     st.markdown("""<section class='tqai-page-hero'>
-      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.78</div>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.79</div>
       <h1>資料管理・同步</h1>
       <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
       <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>

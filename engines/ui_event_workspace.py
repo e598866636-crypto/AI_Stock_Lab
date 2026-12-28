@@ -6,7 +6,7 @@ st 與相依物件由呼叫端注入（deps dict），避免頂層 import 新名
 """
 import pandas as pd
 
-LOGIC_VERSION = 77
+LOGIC_VERSION = 79
 
 
 def render_event_workspace(st, *, research_btn, ei_universe_label, ei_limit,
@@ -20,7 +20,7 @@ def render_event_workspace(st, *, research_btn, ei_universe_label, ei_limit,
     st.caption("ℹ️ 公開資訊觀測站（MOPS）重大訊息：官方 OpenAPI t187ap04 僅當日快照，"
                "已整合至個股分析・基本面（標來源，公司輸入）；歷史重大訊息/法說/股東會"
                "無 OpenAPI 歷史端點，不爬取 MOPS 網站，請至 "
-               "https://mopsov.twse.com.tw/mops/web/index 查閱。")
+               "[公開資訊觀測站](https://mopsov.twse.com.tw/mops/web/index) 查閱。")
     if research_btn:
         universe_scope = "full" if ei_universe_label.startswith("全市場") else "watchlist"
 

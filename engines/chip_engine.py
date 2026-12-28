@@ -723,7 +723,7 @@ class ChipEngine:
         🏦 大戶持股／千張大戶分析 (Shareholding Concentration Analysis)
 
         資料源：TDCC（臺灣集中保管結算所）集保戶股權分散表開放資料
-        （https://opendata.tdcc.com.tw/getOD.ashx?id=1-5），涵蓋上市/上櫃/
+        （<https://opendata.tdcc.com.tw/getOD.ashx?id=1-5>），涵蓋上市/上櫃/
         興櫃全市場證券，每週更新。
 
         ⚠️ 誠實揭露：
@@ -897,7 +897,7 @@ class ChipEngine:
         🏛️ 董監事／大股東持股與設質分析 (Insider Holdings & Pledge Analysis)
 
         資料源：證交所「上市公司董監事持股餘額明細資料」開放資料
-        (https://mopsfin.twse.com.tw/opendata/t187ap11_L.csv)，已實際抓取
+        (<https://mopsfin.twse.com.tw/opendata/t187ap11_L.csv>)，已實際抓取
         驗證格式屬實，每月更新，涵蓋全部上市公司的董事/監察人/經理人/大股東。
 
         ⚠️ 誠實揭露：
