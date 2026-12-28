@@ -23,7 +23,7 @@ import requests
 
 from engines.name_fixes import clean_name
 
-LOGIC_VERSION = 89  # v2.9.85 TPEx 不帶 response 參數（帶了 525）＋歷史寫入 DB
+LOGIC_VERSION = 90  # v2.9.85 TPEx 不帶 response 參數（帶了 525）＋歷史寫入 DB
 logger = logging.getLogger(__name__)
 HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.tpex.org.tw/"}
 TWSE_MI_INDEX_URL = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"
@@ -158,7 +158,10 @@ def parse_twse_daily_rows(payload: dict, requested: date,
             invalid += 1
             continue
         name = raw[idx["證券名稱"]] if "證券名稱" in idx else ""
-        rows.append(_row(code, name, "上市", close, change, value, directory))
+        r=_row(code, name, "上市", close, change, value, directory)
+        for k,f in (("open","開盤價"),("high","最高價"),("low","最低價"),("volume","成交股數")):
+            r[k]=_num_or_none(raw[idx[f]]) if f in idx else None
+        rows.append(r)
     if invalid > max(len(rows), 0) and invalid:
         raise ValueError(f"MI_INDEX 量級異常列 {invalid} 多於有效列 {len(rows)}，整表拒用")
     if not rows:
@@ -205,7 +208,10 @@ def parse_tpex_daily_rows(payload: dict, requested: date,
             invalid += 1
             continue
         name = raw[idx["名稱"]] if "名稱" in idx else ""
-        rows.append(_row(code, name, "上櫃", close, change, value, directory))
+        r=_row(code, name, "上櫃", close, change, value, directory)
+        for k,f in (("open","開盤"),("high","最高"),("low","最低"),("volume","成交股數")):
+            r[k]=_num_or_none(raw[idx[f]]) if f in idx else None
+        rows.append(r)
     if invalid > max(len(rows), 0) and invalid:
         raise ValueError(f"TPEx 收盤表量級異常列 {invalid} 多於有效列 {len(rows)}，整表拒用")
     if not rows:

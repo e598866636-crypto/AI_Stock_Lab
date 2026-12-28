@@ -17,8 +17,8 @@ OFFICIAL_2330 = {
 
 
 def test_version_synced():
-    assert 'APP_VERSION = "v2.9.89"' in APP
-    assert "v2.9.89" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.9.90"' in APP
+    assert "v2.9.90" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
     assert (ROOT / "CHANGELOG_v2.9.78.md").exists()
 
 
@@ -86,7 +86,7 @@ def test_dcf_refuses_ytd_only_base():
 
 def test_close_date_notice_kinds():
     from engines.ui_stock_workspace import LOGIC_VERSION, close_date_notice
-    assert LOGIC_VERSION == 89
+    assert LOGIC_VERSION == 90
     assert close_date_notice("2026-12-24", "2026-12-24")[0] == "closed"
     kind, msg = close_date_notice("2026-12-28", "2026-12-24", True)
     assert kind == "intraday_estimate" and "盤中估計" in msg and "未" in msg
@@ -103,9 +103,9 @@ def test_close_date_notice_kinds():
 
 def test_scan_workspace_extracted():
     mod = (ROOT / "engines/ui_scan_workspace.py").read_text(encoding="utf-8")
-    assert "LOGIC_VERSION = 89" in mod
+    assert "LOGIC_VERSION = 90" in mod
     assert "def render_scan_workspace" in mod
-    assert "ui_scan_workspace" in APP and "min_logic_version=89" in APP
+    assert "ui_scan_workspace" in APP and "min_logic_version=90" in APP
     assert 'st.button("📡 啟動條件篩選' not in mod  # 側欄按鈕仍在 app.py
     assert "查看完整篩選結果" in mod and "查看完整篩選結果" not in APP
 
@@ -157,7 +157,7 @@ def test_mops_material_and_exdividend_parsers():
 
 def test_official_bulletin_links_concept_only():
     from engines.ui_overview_workspace import LOGIC_VERSION, OFFICIAL_BULLETIN_LINKS
-    assert LOGIC_VERSION == 89
+    assert LOGIC_VERSION == 90
     labels = [x[0] for x in OFFICIAL_BULLETIN_LINKS]
     for kw in ("注意股", "處置股", "除權除息", "重大訊息"):
         assert any(kw in x for x in labels)
