@@ -194,31 +194,10 @@ class ChipFlowEngine:
 
     @staticmethod
     def _streak_from_series(values: list) -> dict:
-        """values 由舊到新排列的每日買賣超股數，回傳從最新一天往回數的
-        連續同方向天數與這段期間的累積股數。"""
-        if not values:
-            return {"direction": "flat", "days": 0, "cumulative_shares": 0}
-
-        latest = values[-1]
-        if latest > 0:
-            direction = "buy"
-        elif latest < 0:
-            direction = "sell"
-        else:
-            direction = "flat"
-
-        if direction == "flat":
-            return {"direction": "flat", "days": 0, "cumulative_shares": 0}
-
-        days = 0
-        cumulative = 0
-        for v in reversed(values):
-            same_direction = (v > 0 and direction == "buy") or (v < 0 and direction == "sell")
-            if not same_direction:
-                break
-            days += 1
-            cumulative += v
-        return {"direction": direction, "days": days, "cumulative_shares": cumulative}
+        """v2.9.69：委派共用核心 engines.streak_core（與 streak_stats
+        同一定義）。本引擎僅上市，法人連續買賣超頁為上市＋上櫃。"""
+        from engines.streak_core import streak_dict
+        return streak_dict(values)
 
     # ==========================================
     # 融資融券連續增減天數（全市場）

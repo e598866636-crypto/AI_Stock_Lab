@@ -4,7 +4,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-LOGIC_VERSION = 68  # v2.9.67 改名；原 v2.9.66；app 以此偵測熱重載舊模組
+LOGIC_VERSION = 69  # v2.9.69 名稱官方名錄 fallback；app 以此偵測熱重載舊模組
 
 import pandas as pd
 
@@ -70,14 +70,18 @@ class NameEngine:
     @staticmethod
     def get_name(code) -> str:
         """名稱顯示統一走 name_fixes：修正表優先（6285 啟碁等 Big5 缺字），
-        其次內建 NAME_MAP，皆無才回「未知名稱」。"""
+        其次官方名錄（DB/種子 CSV，v2.9.69 收斂雙軌），再內建 NAME_MAP，
+        皆無才回「未知名稱」。"""
         c = NameEngine._clean(code).upper()
         if c in NAME_FIXES:
             return NAME_FIXES[c]
+        entry = NameEngine._directory_markets().get(c)
+        if entry and len(entry) > 2 and entry[2]:
+            return clean_name(c, str(entry[2]))
         name = NameEngine.NAME_MAP.get(c)
         return clean_name(c, name) if name else "未知名稱"
 
-    _DIRECTORY_MARKETS = None  # code -> (market, is_etf)，官方名錄快取
+    _DIRECTORY_MARKETS = None  # code -> (market, is_etf, name)，官方名錄快取
 
     @classmethod
     def _directory_markets(cls):
@@ -96,9 +100,9 @@ class NameEngine:
         try:
             conn = sqlite3.connect(str(root / "data" / "tqai.db"))
             try:
-                for code, market, is_etf in conn.execute(
-                        "SELECT code, market, is_etf FROM stock_directory"):
-                    markets[str(code).strip().upper()] = (str(market or ""), is_etf)
+                for code, market, is_etf, name in conn.execute(
+                        "SELECT code, market, is_etf, name FROM stock_directory"):
+                    markets[str(code).strip().upper()] = (str(market or ""), is_etf, str(name or ""))
             finally:
                 conn.close()
         except Exception:
@@ -109,7 +113,8 @@ class NameEngine:
                 for row in csv.DictReader(fh):
                     code = str(row.get("code", "")).strip().upper()
                     if code and code not in markets:
-                        markets[code] = (str(row.get("market") or ""), row.get("is_etf"))
+                        markets[code] = (str(row.get("market") or ""), row.get("is_etf"),
+                                     str(row.get("name") or ""))
         except Exception:
             pass
         if markets:
@@ -123,7 +128,8 @@ class NameEngine:
             return NameEngine.MARKET_TYPE_OVERRIDES[c]
         if c in NameEngine.EMERGING_TICKERS:
             return "興櫃"
-        market, is_etf = NameEngine._directory_markets().get(c, ("", None))
+        _entry = NameEngine._directory_markets().get(c, ("", None, ""))
+        market, is_etf = _entry[0], _entry[1]
         if str(is_etf).strip() in ("1", "1.0", "True", "true"):
             return "ETF"
         label = {"listed": "上市", "tse": "上市", "上市": "上市",

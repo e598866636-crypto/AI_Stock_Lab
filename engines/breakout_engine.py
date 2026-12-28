@@ -443,7 +443,7 @@ class BreakoutEngine:
     # 主要進入點：完整七層評分（100分制）
     # ==========================================
     @staticmethod
-    def analyze(df: pd.DataFrame, theme_score: float = 0, fundamental_score: float = 0,
+    def analyze(df: pd.DataFrame, theme_score: float = None, fundamental_score: float = None,
                 chip_report: dict = None, min_box_days: int = 20, macd_lookback: int = 60) -> dict:
         """
         對單一股票最新狀態執行完整「強勢股七層條件評分」。
@@ -453,8 +453,10 @@ class BreakoutEngine:
         df : 標準 OHLCV DataFrame（需含 date, open, high, low, close, volume）。
              若已跑過 StructureEngine.add_swing_points，會自動用其 zigzag_confirmed
              轉折點提升 HH+HL 與背離偵測的準確度。
-        theme_score : 0~20，外部提供的產業題材分數（需人工/新聞判定），預設 0
-        fundamental_score : 0~15，外部提供的 3新2益基本面分數，預設 0
+        theme_score : 0~20，外部提供的產業題材分數（需人工/新聞判定）；
+            None=未評（v2.9.69 起預設），不以 0 分冒充已評。
+        fundamental_score : 0~15，外部提供的 3新2益基本面分數；None=未評。
+        未評層不計入 effective_max_score（實際滿分），設計滿分仍 100。
         chip_report : 可選，傳入 ChipEngine.build_chip_report() 結果以計算法人/主力籌碼分數
 
         Returns
@@ -478,8 +480,12 @@ class BreakoutEngine:
         chip_score_info = BreakoutEngine.score_institutional(chip_report)
 
         scores = {
-            '產業題材': {'score': float(np.clip(theme_score, 0, 20)), 'max': 20, 'source': '外部輸入(需人工/新聞判定)'},
-            '基本面3新2益': {'score': float(np.clip(fundamental_score, 0, 15)), 'max': 15, 'source': '外部輸入(需人工/財報判定)'},
+            '產業題材': {'score': float(np.clip(theme_score, 0, 20)) if theme_score is not None else 0.0,
+                        'max': 20, 'scored': theme_score is not None,
+                        'source': '外部輸入(需人工/新聞判定)' if theme_score is not None else '未評（無人工/新聞判定輸入）'},
+            '基本面3新2益': {'score': float(np.clip(fundamental_score, 0, 15)) if fundamental_score is not None else 0.0,
+                            'max': 15, 'scored': fundamental_score is not None,
+                            'source': '外部輸入(需人工/財報判定)' if fundamental_score is not None else '未評（無人工/財報判定輸入）'},
             '法人主力籌碼': {'score': chip_score_info['score'], 'max': 20,
                           'source': 'ChipEngine' if (chip_report and chip_report.get('status') == 'ok') else '無資料,以0分計'},
             '均線動能(EMA20>SMA20)': {
@@ -494,6 +500,11 @@ class BreakoutEngine:
 
         total_score = sum(item['score'] for item in scores.values())
         max_possible = sum(item['max'] for item in scores.values())
+        # v2.9.69：未評層（題材20＋基本面15）不計入實際滿分，
+        # 避免「總分/100」誤讀為已評滿分下的低分。
+        unscored_layers = [k for k, v in scores.items() if v.get('scored') is False]
+        unscored_max = sum(scores[k]['max'] for k in unscored_layers)
+        effective_max = max_possible - unscored_max
 
         baiting_alert = None
         if divergence.get('bearish_divergence'):
@@ -516,6 +527,10 @@ class BreakoutEngine:
         return {
             'total_score': round(total_score, 1),
             'max_possible_score': max_possible,
+            'effective_max_score': effective_max,
+            'unscored_max_score': unscored_max,
+            'unscored_layers': unscored_layers,
+            'score_pct_of_effective': round(total_score / effective_max * 100, 1) if effective_max else None,
             'grade': grade,
             'year_line_filter': year_line,
             'baiting_alert': baiting_alert,
