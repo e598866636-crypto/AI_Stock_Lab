@@ -114,6 +114,11 @@ def _liquidity(row):
         lots = shares / 1000 if shares is not None else None
     value = _num(row, "近20日均成交金額", "avg_trading_value_20d",
                  "avg_trading_value_20d_ntd")
+    # v2.9.63：0/負值是缺值占位，不得以「NT$0.00 億」呈現或當低流動性排除
+    if lots is not None and lots <= 0:
+        lots = None
+    if value is not None and value <= 0:
+        value = None
     return lots, value
 
 

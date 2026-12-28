@@ -124,7 +124,8 @@ def _render_wantgoo_links(keys=None, ticker=None):
         st.caption(f"玩股網連結暫無法產生：{_e}")
 
 # 設置企業級寬螢幕版面
-st.set_page_config(layout="wide", page_title="TQAI Pro Enterprise v2.9.62", page_icon="📈")
+APP_VERSION = "v2.9.63"  # v2.9.63：全站版本單一來源，子模組不再各自標舊版號
+st.set_page_config(layout="wide", page_title=f"TQAI Pro Enterprise {APP_VERSION}", page_icon="📈")
 
 # v2.9.41 冷啟動種子名錄（雲端 DB 為空時載入官方快照）
 try:
@@ -334,7 +335,7 @@ section[data-testid="stSidebar"] .stRadio label{border-radius:10px;padding:6px 1
 
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.62</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.63</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -665,7 +666,7 @@ with st.sidebar:
         st.caption("📦 資料庫尚未初始化（首次查詢後會自動建立）")
     
     st.markdown("---")
-    st.caption("版本：TQAI Pro Enterprise v2.9.62")
+    st.caption(f"版本：TQAI Pro Enterprise {APP_VERSION}")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
 # 🎯 Anna 股票操作區（v2.9.52）：Anna 選股台（短線/隔日沖/波段/長線）
@@ -734,11 +735,15 @@ if mode == "🎯 Anna 股票操作區":
                            "停損": pk["stop"], "目標": pk["target"],
                            "失效條件": pk["invalidation"], "機率": pk["probability"]}
                           for pk in _picks[_hz]], width="stretch", hide_index=True)
-        st.caption("v2.9.60 過濾：流動性（近20日均成交金額≥5,000萬且均量≥300張）、"
+        st.caption("排序鍵：波段依 trend_score 由高至低、長線依 60 日漲幅（mom60）由高至低、"
+                   "短線/隔日沖依盤中漲幅。")
+        st.caption("過濾規則：流動性（近20日均成交金額≥5,000萬且均量≥300張）、"
                    "短線/隔日沖量能與近漲停不追、波段乖離季線≤25%、長線不破季線；"
                    "機率為公式估計未校準。")
         if _excluded:
-            with st.expander(f"被過濾排除的候選（{len(_excluded)} 檔，含原因）"):
+            # v2.9.63：同一檔可能在多週期被排除，計數以不重複檔數為準
+            _excl_unique = len({e.get("code") for e in _excluded})
+            with st.expander(f"被過濾排除的候選（{_excl_unique} 檔、{len(_excluded)} 筆週期紀錄，含原因）"):
                 st.dataframe(_excluded, width="stretch", hide_index=True)
         st.markdown("#### 風控規則")
         for _r in RISK_RULES:
@@ -780,23 +785,29 @@ if mode == "📰 盤後籌碼快報":
     _cash_otc = _rep.get("inst_cash_otc") or {}
     _cash_all = _rep.get("inst_cash_combined") or {}
     st.markdown("#### 三大法人期現貨（現貨上市/上櫃分列）")
-    st.dataframe([{"法人": n, "上市現貨(億)": _cash.get(k),
-                   "上櫃現貨(億)": _cash_otc.get(k),
-                   "上市+上櫃(億)": _cash_all.get(k),
-                   "期貨淨部位(口)": _ifut.get(k)}
+    def _yi(v):
+        return v if v is not None else "缺項"
+    st.dataframe([{"法人": n, "上市現貨(億)": _yi(_cash.get(k)),
+                   "上櫃現貨(億)": _yi(_cash_otc.get(k)),
+                   "上市+上櫃(億)": _yi(_cash_all.get(k)),
+                   "期貨淨部位(口)": _yi(_ifut.get(k))}
                   for k, n in [("foreign", "外資"), ("trust", "投信"), ("dealer", "自營商")]],
                  width="stretch", hide_index=True)
-    st.caption(f"合計現貨：上市 {_cash.get('total')} 億｜上櫃 {_cash_otc.get('total')} 億"
-               f"｜上市+上櫃 {_cash_all.get('total')} 億｜成交金額：{_rep.get('turnover_yi')} 億"
-               f"（{_rep.get('turnover_note', '上市')}）")
+    def _yi_txt(v):
+        return f"{v:+,.2f} 億" if v is not None else "缺項"
+    st.caption(f"合計現貨：上市 {_yi_txt(_cash.get('total'))}｜上櫃 {_yi_txt(_cash_otc.get('total'))}"
+               f"｜上市+上櫃 {_yi_txt(_cash_all.get('total'))}｜成交金額："
+               f"{_yi_txt(_rep.get('turnover_yi'))}（{_rep.get('turnover_note', '上市')}）")
+    st.caption("期貨淨部位口徑：TAIFEX 三大法人臺股期貨（TXF）未平倉多空淨額（口）；"
+               "投信淨多單與外資淨空單量級接近屬官方統計原值，非欄位誤植。")
     st.caption("口徑：" + str(_rep.get("inst_cash_caliber") or
                "上市=TWSE BFI82U、上櫃=TPEx 彙總、合計=上市+上櫃；官方可能事後修正。"))
     _ret = _rep.get("retail") or {}
     _cols = st.columns(4)
-    for _c, _lab, _val in zip(_cols, ["小台散戶指標", "微台散戶指標", "PC ratio", "VIX"],
+    for _c, _lab, _val in zip(_cols, ["小台散戶指標", "微台散戶指標", "PC ratio（未平倉）", "VIX"],
                               [_ret.get("mtx"), _ret.get("tmf"), _rep.get("pc_ratio"),
                                _rep.get("vix")]):
-        _suffix = "" if _lab == "VIX" else "%"
+        _suffix = "" if _lab == "VIX" else "%"  # PC ratio 此值為未平倉比，非成交量比
         _c.markdown(_card(_lab, f"{_val}{_suffix}" if _val is not None else "缺項"),
                     unsafe_allow_html=True)
     st.caption(f"PC ratio 口徑：{_rep.get('pc_ratio_caliber', 'TXO 所有月份 Put/Call 未平倉比')}")
@@ -820,7 +831,10 @@ if mode == "📰 盤後籌碼快報":
     else:
         st.info("類股占比缺項（官方資料未取得）。")
     if _rep.get("missing"):
-        st.warning("缺項（不編造）：" + "、".join(_rep["missing"]))
+        _reasons = _rep.get("missing_reasons") or {}
+        st.warning("缺項（不編造）：" + "、".join(
+            f"{m}（{_reasons[m]}）" if _reasons.get(m) else m
+            for m in _rep["missing"]))
     try:
         save_chip_history(_rep)
         _hist = load_chip_history()
@@ -879,8 +893,11 @@ if mode == "🔁 連買連賣統計":
     if not _sum.get("latest_date"):
         st.info("尚無歷史資料，按上方按鈕回補官方法人明細後顯示。")
     else:
+        _cc = _sum.get("counts") or {}
         st.caption(f"資料日期：{_sum['latest_date']}｜累積 {_sum['stored_days']}/{BACKFILL_DAYS} 個交易日"
-                   f"｜追蹤普通股 {_sum.get('universe')} 檔（上市/上櫃，排除 ETF/權證）")
+                   f"｜追蹤普通股 {_sum.get('universe')} 檔（上市/上櫃，排除 ETF/權證）"
+                   f"＝連買 {_cc.get('buy_total', '—')}＋連賣 {_cc.get('sell_total', '—')}"
+                   f"＋零方向 {_cc.get('zero_total', '—')}")
         if (_sum.get("stored_days") or 0) < BACKFILL_DAYS:
             st.warning(f"歷史尚未補滿 {BACKFILL_DAYS} 日（目前 {_sum['stored_days']} 日），"
                        "連買/連賣天數以現有視窗計算、長天數可能被截斷；"
@@ -935,13 +952,15 @@ if mode == "🏠 操作總覽":
     _home_tickers = int(_home_db.get("cached_tickers", 0) or 0)
     if _home_tickers > 0 and str(_home_status).lower() == "blocked":
         _home_status = "degraded"  # 有快取資料時不顯示 BLOCKED 0 筆式矛盾
-    _home_issue_count = len(_data_health.get("issues", []) or [])
+    # v2.9.63：待處理=品質提醒同一計數（warning/error 去重後訊息數），
+    # 不再用原始 issues 數（曾 3 vs 提醒 2 不一致）。
+    _home_issue_count = len(_data_health_messages)
     hm1, hm2, hm3, hm4, hm5 = st.columns(5)
     hm1.metric("資料品質", str(_home_status).upper())
-    hm2.metric("快取股票", f"{_home_db.get('cached_tickers', 0):,} 檔")
+    hm2.metric("快取股票（不含指數）", f"{_home_db.get('cached_tickers', 0):,} 檔")
     hm3.metric("行情筆數", f"{_home_db.get('total_rows', 0):,}")
     hm4.metric("資料最新日期", str(_home_latest))
-    hm5.metric("待處理項目", f"{_home_issue_count:,}")
+    hm5.metric("待處理項目（品質提醒）", f"{_home_issue_count:,}")
     st.caption("這些是資料狀態指標，不是策略績效。行情日期、名錄覆蓋和研究證據必須分開檢查。")
     if _home_status in {"blocked", "stale"}:
         st.error("建議下一步：先修復資料，再做近期交易判斷。舊行情只能用於明確標記日期的歷史研究。")
@@ -998,7 +1017,7 @@ if mode == "🚀 百倍股研究室":
 if mode == "🧰 資料修復中心":
     current_report = _data_health or {"status": "unknown", "issues": []}
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.41</div><h1>資料診斷與修復中心</h1>
+      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.63</div><h1>資料診斷與修復中心</h1>
       <p>依照「診斷 → 同步 → 修復 → 驗收」完成資料維護。所有修復都保留來源證據；不確定的價格、ETF 身分與持股變化不會被猜測補值。</p>
       <div class="tqai-hero-steps"><span>1 診斷問題</span><span>2 同步官方來源</span><span>3 修復或隔離</span><span>4 重新驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -1322,7 +1341,7 @@ if mode == "📡 自訂清單掃描":
             st.dataframe(top_df, width="stretch", hide_index=True)
 
             st.markdown("---")
-            st.markdown("### 🚦 Hard Gate 篩選漏斗 (v2.9.10 新增)")
+            st.markdown("### 🚦 Hard Gate 篩選漏斗")
             st.caption(
                 "⚠️ 這是對本次掃描結果做「事後依序篩選」，不是重跑計算——每一關淘汰"
                 "掉的股票就不會進入下一關，讓你清楚看到候選名單是怎麼從全部標的"
@@ -2484,12 +2503,14 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
         from engines.trend_score import add_trend_score as _add_trend_top
         _trend_df = _add_trend_top(df)
         _trend_latest = float(_trend_df["trend_score"].iloc[-1]) if len(_trend_df) else float("nan")
-        r1.metric("即時收盤價", f"{latest_close:.2f}")
+        _close_date = str(df["date"].iloc[-1])[:10] if "date" in df.columns and len(df) else "日期未知"
+        r1.metric(f"最新收盤價（{_close_date}）", f"{latest_close:.2f}",
+                  help="日 K 最新收盤（快取/調整價），非 MIS 即時價；盤中價見頁首市場條與操作區。")
         r2.metric("🌍 市場狀態 (Market Regime)", f"{latest['market_regime']}")
         r3.metric("📈 trend_score 趨勢狀態", f"{_trend_latest:.1f} / 100" if pd.notna(_trend_latest) else "資料不足",
                   help="中期趨勢狀態描述（季線位置、60日動能、季線乖離）；權重先驗、樣本外驗證中，非買賣訊號。")
         r4.metric("🛡️ 決策信心 (Confidence)", f"{latest['confidence']}")
-        st.caption(f"趨勢狀態：{trend_state_label(_trend_latest)}。預設只突出 trend_score＋證據＋14 條件；ai_score 等五套 100 分評分已收進下方「實驗評分」expander。")
+        st.caption(f"趨勢狀態：{trend_state_label(_trend_latest)}。預設只突出 trend_score＋證據＋13 條件；ai_score 等五套 100 分評分已收進下方「實驗評分」expander。")
         
         st.info(f"**⚖️ 主審裁決 (Judge Action Guide)：** {latest['action_guide']}")
 
@@ -2535,7 +2556,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
         else:
             st.caption("⚠️ 尚無足夠資料生成證據清單。")
 
-        st.markdown("#### ✅ 14 技術條件（最新一日狀態）")
+        st.markdown("#### ✅ 13 技術條件（最新一日狀態）")
         try:
             from engines.signal_conditions import latest_status as _latest_conds_top
             _cond_status = _latest_conds_top(_trend_df)
@@ -2544,7 +2565,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
                 _cond_cols[_ci % 4].markdown(f"{'🟢' if _cok else '⚪'} {_cname}")
             st.caption(f"成立 {sum(_cond_status.values())} / {len(_cond_status)} 項；條件為狀態篩選，多數短期預測力弱，非買賣建議。K-Zone 區可勾選條件看歷史成立日。")
         except Exception:
-            st.caption("⚠️ 14 條件暫無法計算（資料不足）。")
+            st.caption("⚠️ 13 條件暫無法計算（資料不足）。")
 
         st.markdown("---")
 
@@ -2658,7 +2679,10 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
 
         # --- 基本面與財務面中心 (Fundamental & Financial Center) ---
         st.markdown("### 📑 基本面與財務面中心 (Fundamental & Financial Center)")
-        st.caption("資料來源：yfinance 財務摘要（Yahoo Finance）。台股（尤其中小型股/上櫃/興櫃）覆蓋率與更新頻率有限，缺值一律顯示「資料不足」，不做估計填補。與上方技術面/籌碼面為互補視角，非取代關係。")
+        _fund_src = (fundamental_report.get("snapshot") or {}).get("source") or "yfinance 財務摘要（Yahoo Finance）"
+        _fund_date = (fundamental_report.get("snapshot") or {}).get("fetched_date") or "抓取日未知"
+        st.caption(f"資料來源：{_fund_src}｜抓取日期：{_fund_date}（財務欄位為近四季/最新申報口徑，非即時）。"
+                   "台股覆蓋率有限，缺值顯示「資料不足」不填補；有值與缺值並存代表該欄位來源未提供，非計算錯誤。")
 
         if fundamental_report.get("status") == "not_applicable":
             st.info(fundamental_report.get("message"))
@@ -3063,7 +3087,9 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
             atr_pos = RiskEngine.compute_atr_position_size(account_equity_input, latest_close, atr_val, risk_pct_per_trade=risk_pct_input)
             if atr_pos.get('status') == 'ok':
                 st.metric("建議股數", f"{atr_pos['shares']:,}")
-                st.caption(f"部位金額：{atr_pos['position_value']:,.0f} 元（佔淨值 {atr_pos['position_pct_of_equity']:.1f}%）")
+                st.caption(f"部位金額：{atr_pos['position_value']:,.0f} 元"
+                           f"（{atr_pos['shares']:,} 股 × 錨價 {atr_pos.get('anchor_price', latest_close):,.2f}"
+                           f"（{_close_date} 收盤），佔淨值 {atr_pos['position_pct_of_equity']:.1f}%）")
                 st.caption(atr_pos['note'])
             else:
                 st.caption(atr_pos.get('note', '⚠️ 資料不足'))
@@ -3260,9 +3286,9 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
             liq_check = report.get('liquidity_realism')
             if liq_check and liq_check.get('checked'):
                 lc1, lc2, lc3 = st.columns(3)
-                lc1.metric("平均參與率", f"{liq_check['avg_participation_pct']:.1f}%",
+                lc1.metric("平均參與率", f"{liq_check['avg_participation_pct']:.2f}%",
                            help="買進股數 ÷ 當天真實成交量")
-                lc2.metric("最高單筆參與率", f"{liq_check['max_participation_pct']:.1f}%")
+                lc2.metric("最高單筆參與率", f"{liq_check['max_participation_pct']:.2f}%")
                 lc3.metric("參與率過高筆數", f"{liq_check['high_participation_trades']}/{report['total_trades']}")
                 if liq_check['high_participation_trades'] > 0:
                     st.warning(liq_check['note'])
@@ -3644,14 +3670,14 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
 
 if mode == "🤖 自動資料更新":
     st.markdown("""<section class='tqai-page-hero'>
-      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.41</div>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.63</div>
       <h1>自動資料更新</h1>
       <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
       <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>
     </section>""", unsafe_allow_html=True)
     st.info("本功能會對外部資料源發出網路請求。股票日 K 每次採輪替批次，優先補缺漏／過期代碼；單一代碼未出現在批次回應時，會有限度地再做單檔重抓。批次原始異常與最後採用資料的異常分開統計；單檔重抓若成功修復，會標示為「已恢復」，而不是把暫時性批次異常等同最終落庫錯誤。未來日期、無效 OHLC、重複日期與當日未收盤 K 棒分開統計；缺資料不會用猜測值補齊。")
 
-    st.markdown("#### 🔄 程式自動更新狀態（v2.9.55）")
+    st.markdown(f"#### 🔄 程式自動更新狀態（{APP_VERSION}）")
     st.caption("開啟程式時自動偵測：快取低於 850 檔或資料日期落後應有交易日"
                "（工作日 13:30 收盤後含當日），自動輪替同步（每輪 300 檔、最多 3 輪，"
                "同一 session 只觸發一次）。程式碼本身由 Streamlit Cloud 依 GitHub main "
@@ -3696,7 +3722,7 @@ if mode == "🤖 自動資料更新":
 
     _coverage_cols = st.columns(6)
     _coverage_cols[0].metric("名錄代碼", f"{int(_coverage.get('directory_count', 0) or 0):,}")
-    _coverage_cols[1].metric("行情代碼", f"{int(_coverage.get('price_ticker_count', 0) or 0):,}")
+    _coverage_cols[1].metric("行情代碼（不含指數）", f"{int(_coverage.get('price_ticker_count', 0) or 0):,}")
     _coverage_cols[2].metric("過期／缺日期代碼", f"{int(_coverage.get('price_stale_ticker_count', 0) or 0):,}")
     _coverage_cols[3].metric("落後最新指數日", f"{int(_coverage.get('price_lagging_benchmark_count', 0) or 0):,}",
                               help="只作為檢查線索；停牌或當日無成交個股可能合法落後，不等於一定缺資料。")

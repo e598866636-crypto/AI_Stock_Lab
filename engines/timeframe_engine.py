@@ -181,7 +181,10 @@ class TimeframeEngine:
         else:
             view = "中性/觀望"
 
-        notes = [f"趨勢狀態分數={ai_score:.1f}", f"市場狀態：{regime}"]
+        # v2.9.63：明示此為 ai_score（實驗評分），非頁首 trend_score，
+        # 避免兩分數並列矛盾（如 46.4 vs 19.6 被誤讀同一分數）。
+        notes = [f"ai_score（實驗評分，非 trend_score）={ai_score:.1f}",
+                 f"市場狀態：{regime}"]
         if defense_bear:
             notes.append(f"近{TimeframeEngine._SWING_LOOKBACK}日內有背離/誘多警報，波段風險升高")
         if reversal_watch:

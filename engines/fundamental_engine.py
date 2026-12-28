@@ -224,8 +224,11 @@ class FundamentalEngine:
             debt_ratio_report = {"status": "insufficient_data"}
         debt_ratio_pct = debt_ratio_report.get("debt_ratio_pct", np.nan) if debt_ratio_report.get("status") == "ok" else np.nan
 
+        from datetime import date as _date
         return {
             "status": "ok",
+            "source": "yfinance 財務摘要（Yahoo Finance）",
+            "fetched_date": _date.today().isoformat(),
             "resolved_symbol": resolved,
             "eps_ttm": eps,
             "pe_ttm": pe_ttm,
