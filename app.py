@@ -258,7 +258,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.75"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.76"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -521,7 +521,7 @@ p, li, .stCaption, [data-testid="stCaptionContainer"] { color:#c7d8e8; }
 </style>
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.75</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.76</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -1175,7 +1175,7 @@ if mode == "📈 長期複利研究（實驗）":
 _data_mgmt_tab = None
 if mode == "🗂️ 資料管理":
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA MANAGEMENT · v2.9.75</div><h1>資料管理</h1>
+      <div class="tqai-eyebrow">DATA MANAGEMENT · v2.9.76</div><h1>資料管理</h1>
       <p>資料管理單一入口兩頁籤（同步／品質診斷）：先看總覽，再切換頁籤執行同步、診斷與修復。全部原功能保留可達。</p>
       <div class="tqai-hero-steps"><span>1 看總覽</span><span>2 同步官方來源</span><span>3 診斷品質</span><span>4 修復驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -1199,7 +1199,7 @@ if mode == "🗂️ 資料管理":
 if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🧰 資料品質中心":
     current_report = _data_health or {"status": "unknown", "issues": []}
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.75</div><h1>資料管理・品質診斷</h1>
+      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.76</div><h1>資料管理・品質診斷</h1>
       <p>依照「診斷 → 同步 → 修復 → 驗收」完成資料維護。所有修復都保留來源證據；不確定的價格、ETF 身分與持股變化不會被猜測補值。</p>
       <div class="tqai-hero-steps"><span>1 診斷問題</span><span>2 同步官方來源</span><span>3 修復或隔離</span><span>4 重新驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -2226,7 +2226,7 @@ if mode == "🔍 個股分析" and analysis_ticker:
 
 if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
     st.markdown("""<section class='tqai-page-hero'>
-      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.75</div>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.76</div>
       <h1>資料管理・同步</h1>
       <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
       <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>

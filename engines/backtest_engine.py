@@ -59,7 +59,10 @@ class BacktestEngine:
         sell_tax_pct: float = 0.30 / 100,
         execution_lag: int = 1,
         max_participation_pct: float = 10.0,
-        slippage_bps: float = 0.0  # 建議實務評估傳 5；預設 0 維持舊口徑相容,
+        slippage_bps: float = 0.0,  # 建議實務評估傳 5；預設 0 維持舊口徑相容
+        assume_limit_lock_unfilled: bool = True,
+        limit_pct: float = 0.10,
+        limit_tolerance_pct: float = 0.5,
     ):
         """
         執行樣本內回測（非樣本外 Walk-Forward 驗證）。
@@ -99,6 +102,10 @@ class BacktestEngine:
             raise ValueError("max_participation_pct 必須是大於或等於 0 的有限數值。")
         if not np.isfinite(slippage_bps) or slippage_bps < 0:
             raise ValueError("slippage_bps 必須是大於或等於 0 的有限數值。")
+        if not np.isfinite(limit_pct) or not (0 < limit_pct < 1):
+            raise ValueError("limit_pct 必須介於 0 與 1 之間。")
+        if not np.isfinite(limit_tolerance_pct) or limit_tolerance_pct < 0:
+            raise ValueError("limit_tolerance_pct 必須是大於或等於 0 的有限數值。")
         slippage = slippage_bps / 10000.0  # v2.9.25：買進加價、賣出減價
         if df.empty:
             raise ValueError("回測資料為空：請確認行情下載、日期範圍及上游篩選條件；未產生回測績效。")
@@ -136,8 +143,26 @@ class BacktestEngine:
         entry_target = np.nan
         pending_signal = None  # (action, reason, signal_index)
         trades = []
+        unfilled_trades = []
         equity_curve = []
         exit_reason_pending = None
+
+        def _limit_locked(idx, direction):
+            # v2.9.76：漲跌停鎖死未成交假設。一字板（高=低）且漲跌幅接近
+            # 漲跌停幅度時，視為排隊未成交；僅近似判斷，實際撮合依委託順序。
+            if not assume_limit_lock_unfilled or idx <= 0:
+                return False
+            prev_close = BacktestEngine._safe_float(df.iloc[idx - 1]['close'])
+            cur = df.iloc[idx]
+            hi = BacktestEngine._safe_float(cur['high']); lo = BacktestEngine._safe_float(cur['low'])
+            cl = BacktestEngine._safe_float(cur['close'])
+            if prev_close <= 0 or hi > lo * 1.0005:
+                return False
+            move_pct = (cl / prev_close - 1) * 100
+            tol = limit_tolerance_pct
+            if direction == 'up':
+                return move_pct >= limit_pct * 100 - tol
+            return move_pct <= -(limit_pct * 100 - tol)
 
         for i in range(n):
             row = df.iloc[i]
@@ -153,7 +178,10 @@ class BacktestEngine:
                 action, reason, signal_index = pending_signal
                 # execution_lag 是實際等待的 K 棒數，不只是風控欄位的回看偏移。
                 if i - signal_index >= execution_lag:
-                    if action == 'buy' and not holding:
+                    if action == 'buy' and not holding and _limit_locked(i, 'up'):
+                        unfilled_trades.append({'type': 'Buy', 'date': current_date,
+                            'reason': 'limit_up_locked_unfilled', 'signal_reason': reason})
+                    elif action == 'buy' and not holding:
                         fill_price = o * (1 + slippage)
                         invest_capital = capital * position_size_pct
                         fee = invest_capital * buy_fee_pct
@@ -174,6 +202,9 @@ class BacktestEngine:
                         participation_pct = (position / day_volume * 100) if pd.notna(day_volume) and day_volume > 0 else np.nan
                         trades.append({'type': 'Buy', 'date': current_date, 'price': fill_price,
                                         'fee': fee, 'reason': reason, 'participation_pct': participation_pct})
+                    elif action == 'sell' and holding and _limit_locked(i, 'down'):
+                        unfilled_trades.append({'type': 'Sell', 'date': current_date,
+                            'reason': 'limit_down_locked_unfilled', 'signal_reason': reason})
                     elif action == 'sell' and holding:
                         fill_price = o * (1 - slippage)
                         gross = position * fill_price
@@ -197,7 +228,12 @@ class BacktestEngine:
 
             # ---- 持倉中：優先檢查 ATR 參考停損停利觸價（用當日高低價判斷，較符合實際）----
             exited_intrabar = False
-            if holding and use_atr_exit:
+            if holding and use_atr_exit and _limit_locked(i, 'down') and (
+                    (pd.notna(entry_stop) and l <= entry_stop) or (pd.notna(entry_target) and h >= entry_target)):
+                unfilled_trades.append({'type': 'Sell', 'date': current_date,
+                    'reason': 'limit_down_locked_unfilled', 'signal_reason': 'atr_exit'})
+                exited_intrabar = True  # 當日無法出場，避免同日重複產生出場訊號
+            elif holding and use_atr_exit:
                 if pd.notna(entry_stop) and l <= entry_stop:
                     fill_price = min(entry_stop, o) * (1 - slippage)  # 開盤跳空低於參考停損則以開盤價出場
                     gross = position * fill_price
@@ -359,6 +395,22 @@ class BacktestEngine:
             'open_position': bool(holding),
             'unrealized_net_return_pct': round(((position * (df.iloc[-1]['close'] * (1 - sell_fee_pct - sell_tax_pct)) - position_cost_basis) / position_cost_basis) * 100, 2) if holding and position_cost_basis else None,
             'total_fees_paid': total_fees,
+            'cost_breakdown': {
+                'buy_fee_pct': buy_fee_pct * 100, 'sell_fee_pct': sell_fee_pct * 100,
+                'sell_tax_pct': sell_tax_pct * 100, 'slippage_bps': slippage_bps,
+                'total_fees_paid': total_fees,
+                'cost_drag_pct_of_initial': round(total_fees / initial_capital * 100, 3) if initial_capital else None,
+                'note': '手續費/證交稅已逐筆扣除；滑價以買進加價、賣出減價反映於成交價，'
+                        '未另計入 total_fees_paid。ETF 證交稅率與個股不同，使用者須自行調整 sell_tax_pct。',
+            },
+            'unfilled_trades': unfilled_trades,
+            'unfilled_count': len(unfilled_trades),
+            'execution_assumptions': {
+                'assume_limit_lock_unfilled': assume_limit_lock_unfilled,
+                'limit_pct': limit_pct, 'limit_tolerance_pct': limit_tolerance_pct,
+                'note': '一字漲停買單/一字跌停賣單假設當日未成交，訊號取消、次日條件仍成立才重新觸發；'
+                        '以高=低且漲跌幅接近漲跌停近似判斷，實際成交依委託排隊與盤中打開情形。',
+            },
             'liquidity_realism': liquidity_realism,
             'exit_breakdown': {
                 '參考停損出場': stop_exits,
