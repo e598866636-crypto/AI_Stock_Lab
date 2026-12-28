@@ -212,7 +212,7 @@ def _notice_disposal_caption(_nd):
                 "燈號為公告狀態描述，非買賣建議。")
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.71.1"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.72"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -445,7 +445,7 @@ section[data-testid="stSidebar"] .stRadio label{border-radius:10px;padding:6px 1
 
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.71</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.72</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -566,6 +566,11 @@ def _set_navigation_mode(target: str):
     if target in ("🤖 資料同步", "🧰 資料品質中心"):
         st.session_state["data_mgmt_tab"] = target
         target = "🗂️ 資料管理"
+    # v2.9.72：籌碼分析／盤後籌碼報告／法人連續買賣超合併為
+    # 「📊 籌碼中心」單一入口三頁籤；舊目標名稱自動映射，既有按鈕保留可達。
+    if target in ("📊 籌碼分析", "📰 盤後籌碼報告", "🔁 法人連續買賣超"):
+        st.session_state["chip_center_tab"] = target
+        target = "📊 籌碼中心"
     st.session_state["navigation_mode"] = target
 
 # 預設旗標讓首頁等純導覽頁也能安全共用下方既有分支。
@@ -576,13 +581,19 @@ with st.sidebar:
     st.header("TQAI 台股分析平台")
     st.caption("先確認資料，再做分析；分數不等於機率。")
     # v2.9.52 功能審計：日常看盤在前、研究實驗降級在後、維護最後
-    mode_options = ["🏠 市場總覽", "🎯 Anna 策略候選", "🔍 個股分析", "🏆 市場排行", "📊 籌碼分析", "📰 盤後籌碼報告", "🔁 法人連續買賣超",
+    # v2.9.72：籌碼三入口合併為籌碼中心（11 工作區）；事件/複利標示實驗。
+    mode_options = ["🏠 市場總覽", "🎯 Anna 策略候選", "🔍 個股分析", "🏆 市場排行", "📊 籌碼中心",
                     "📡 條件篩選（自訂清單）", "🌍 總經監測", "📰 新聞監測（自選股）",
-                    "🔬 事件研究", "📈 長期複利研究", "🗂️ 資料管理"]
+                    "🔬 事件研究（實驗）", "📈 長期複利研究（實驗）", "🗂️ 資料管理"]
     st.markdown("**🧭 工作區**")
     mode = st.radio("選擇工作區", mode_options, key="navigation_mode",
                     label_visibility="collapsed",
                     help="先由市場總覽查看資料狀態，再進入研究功能。")
+    if mode == "📊 籌碼中心":
+        st.caption("籌碼中心：籌碼分析、盤後籌碼報告、法人連續買賣超單一入口三頁籤，功能全部保留；各頁籤口徑不同（上市／上市＋上櫃）已於頁內明示。")
+        mode = st.radio("籌碼中心頁籤",
+                        ["📊 籌碼分析", "📰 盤後籌碼報告", "🔁 法人連續買賣超"],
+                        key="chip_center_tab", label_visibility="collapsed")
     _sidebar_status = str(_data_health.get("status", "unknown")).upper()
     if _sidebar_status in {"STALE", "BLOCKED"}:
         st.warning(f"資料狀態：{_sidebar_status}。建議先進入資料品質中心。")
@@ -752,7 +763,7 @@ with st.sidebar:
         macro_btn = False
         force_refresh = False
         research_btn = False
-    elif mode == "🔬 事件研究":
+    elif mode == "🔬 事件研究（實驗）":
         st.caption(
             "🔬 事件研究（Research Lab）：對現有 BreakoutEngine 的箱型突破訊號"
             "做歷史事件盤點（Phase A Event Inventory）——只統計「發生過幾次、分布在哪、"
@@ -799,7 +810,7 @@ with st.sidebar:
                    "含外資投信外資投信同向買超；狀態描述非買賣建議。")
         run_btn = scan_btn = rank_btn = chip_flow_btn = macro_btn = news_center_btn = research_btn = False
         force_refresh = False
-    elif mode == "📈 長期複利研究":
+    elif mode == "📈 長期複利研究（實驗）":
         st.caption("以財務事實、估值情境與明確風險假設研究長期成長企業。")
         st.info("先填已核對的財報數據，再閱讀熊／基準／牛情境；研究分數不是百倍機率。")
         run_btn = scan_btn = rank_btn = chip_flow_btn = macro_btn = news_center_btn = research_btn = False
@@ -1133,100 +1144,25 @@ if mode == "🔁 法人連續買賣超":
 # 🏠 市場總覽：首次進入即提供清楚的工作流程與捷徑
 # ==========================================
 if mode == "🏠 市場總覽":
-    st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">WELCOME TO TQAI PRO</div><h1>量化決策工作台</h1>
-      <p>用一致的工作流程完成個股研究、全市場篩選、籌碼觀察與長期成長企業研究。每個分數都需要資料支持，每個交易想法都需要風險與反證。</p>
-      <div class="tqai-hero-steps"><span>1 先檢查資料</span><span>2 研究候選標的</span><span>3 查看反證與風險</span><span>4 保存研究證據</span></div>
-    </section>""", unsafe_allow_html=True)
-    # v2.9.62：快取計數單一來源 get_db_stats（與側欄/自動更新一致）；
-    # 健康檢查只提供狀態與提醒，不再各自計數（曾出現 BLOCKED 0 筆與
-    # 快取 298 檔並存的矛盾數字）。
-    _home_db, _home_latest_raw, _ = _auto_update_snapshot()
-    # v2.9.70：最新日K與應有收盤日分開顯示；盤中當日K是估計值，
-    # 不得與已收盤日期混為一欄（舊版只有「資料最新日期」一欄）。
-    _home_date = latest_date_display(_home_latest_raw, _expected_close_date_str())
-    _home_latest = _home_date["latest"]
-    try:
-        _home_status = _data_health.get("status", "unknown")
-    except Exception:
-        _home_status = "unknown"
-    try:
-        _home_tickers = int(float(_home_db.get("cached_tickers") or 0))
-    except (TypeError, ValueError):
-        _home_tickers = 0
-    if _home_tickers > 0 and str(_home_status).lower() == "blocked":
-        _home_status = "degraded"  # 有快取資料時不顯示 BLOCKED 0 筆式矛盾
-    # v2.9.63：待處理=品質提醒同一計數（warning/error 去重後訊息數），
-    # 不再用原始 issues 數（曾 3 vs 提醒 2 不一致）。
-    _home_issue_count = len(_data_health_messages)
-    hm1, hm2, hm3, hm4, hm5, hm6 = st.columns(6)
-    hm1.metric("資料品質", display_value(str(_home_status).upper(), missing="未知"))
-    hm2.metric("快取股票（不含指數）", display_count(_home_db.get("cached_tickers"), suffix=" 檔"),
-               help="單一來源 get_db_stats：COUNT DISTINCT ticker 且不含 ^ 指數／代理代碼。品質中心「代碼數（含指數）」定義不同、數字較大，非矛盾。")
-    hm3.metric("行情筆數", display_count(_home_db.get("total_rows")))
-    hm4.metric(f"最新日K日期（{_home_date['label']}）", _home_date["latest"],
-               help="本機 stock_prices 最新日期。盤中當日K為估計值、收盤後定版；與右欄應有收盤日比較才知是否達標。")
-    hm5.metric("應有收盤日", _home_date["expected"],
-               help="最近一個已收盤交易日（工作日 13:30 後含當日，假日曆跳過休市日）。")
-    hm6.metric("待處理項目（品質提醒）", f"{_home_issue_count:,}")
-    st.caption(_home_date["caption"] + "。這些是資料狀態指標，不是策略績效。行情日期、名錄覆蓋和研究證據必須分開檢查。")
-    if _home_status in {"blocked", "stale"}:
-        st.error("建議下一步：先修復資料，再做近期交易判斷。舊行情只能用於明確標記日期的歷史研究。")
-        st.button("前往資料品質中心 →", key="home_fix_data_priority", type="primary",
-                  on_click=_set_navigation_mode, args=("🧰 資料品質中心",), use_container_width=True)
-    elif _home_status == "degraded":
-        st.warning("建議下一步：先查看未完成的資料源與研究警示，再決定哪些分析可用。")
-        st.button("查看資料與來源狀態 →", key="home_review_data_priority",
-                  on_click=_set_navigation_mode, args=("🧰 資料品質中心",), use_container_width=True)
-    elif _home_status == "ok":
-        st.success("資料健康檢查未發現目前已知的重大問題；這仍不代表交易訊號已具備獲利優勢。")
-    else:
-        st.warning("目前無法確認資料狀態。請前往資料品質中心重新診斷，暫勿將未驗證資料用於近期交易決策。")
-    st.markdown("### 市場重點")
-    _focus = st.columns(3)
-    _focus[0].markdown(f'<div class="tqai-home-card"><h3>📈 資料狀態</h3><p>品質 {display_value(str(_home_status).upper(), missing="未知")}｜快取（不含指數）{display_count(_home_db.get("cached_tickers"))} 檔｜最新日K {_home_latest}（{_home_date["label"]}）｜應有收盤日 {_home_date["expected"]}。先確認資料可信再看訊號。</p></div>', unsafe_allow_html=True)
-    _focus[1].markdown(f'<div class="tqai-home-card"><h3>⭐ 候選流程</h3><p>排行交集挑候選（快取 {_home_tickers:,} 檔），再進個股分析看 多子圖技術分析 與法人複核。</p></div>', unsafe_allow_html=True)
-    _focus[2].markdown(f'<div class="tqai-home-card"><h3>⚠️ 待處理異常</h3><p>目前 {_home_issue_count:,} 項資料提醒；異常先修再看訊號，詳見資料品質中心。</p></div>', unsafe_allow_html=True)
-    _render_intraday()
-    _render_wantgoo_links()
-    st.markdown("### 📰 自選股新聞")
-    st.caption("彙總交易日誌標記過的自選股新聞篇數與情緒（規則式情緒、非大盤新聞）；完整明細在新聞監測。")
-    st.button("開啟新聞監測（自選股） →", key="home_news_center", use_container_width=True,
-              on_click=_set_navigation_mode, args=("📰 新聞監測（自選股）",))
-    st.markdown("### 功能導覽")
-    hcols = st.columns(3)
-    home_cards = [
-        ("🔍 個股分析", "多子圖技術分析、法人子圖、轉強/轉弱標記（B/S）、技術條件清單。", "🔍 個股分析"),
-        ("🏆 市場排行", "趨勢條件交集、產業地圖、法人排行，先看全市場強弱。", "🏆 市場排行"),
-        ("📊 籌碼分析", "籌碼日報、大戶持股、融資融券與借券連續增減；法人法人連續買賣超請看法人連續買賣超。", "📊 籌碼分析"),
-        ("📡 條件篩選（自訂清單）", f"自訂清單條件篩選（預設 {len(ScannerEngine.DEFAULT_WATCHLIST)} 檔，非全市場），結果需個股複核。", "📡 條件篩選（自訂清單）"),
-        ("🌍 總經監測", "總經與市場環境輔助資訊。", "🌍 總經監測"),
-        ("📰 新聞監測（自選股）", "追蹤股新聞彙整。", "📰 新聞監測（自選股）"),
-        ("🔬 事件研究", "研究工具，結果需樣本外驗證。", "🔬 事件研究"),
-        ("📈 長期複利研究", "長期成長研究框架，非選股訊號。", "📈 長期複利研究"),
-        ("🗂️ 資料管理", "資料同步（行情、名錄與集保持股）與資料品質中心，單一入口兩頁籤。", "🗂️ 資料管理"),
-    ]
-    for i, (title, body, target) in enumerate(home_cards):
-        with hcols[i % 3]:
-            st.markdown(f'<div class="tqai-home-card"><h3>{title}</h3><p>{body}</p></div>', unsafe_allow_html=True)
-            st.button("開啟工作區 →", key=f"home_nav_{i}", use_container_width=True,
-                      on_click=_set_navigation_mode, args=(target,))
-    st.markdown("### 建議檢視順序")
-    st.markdown("""1. **先看資料品質**：行情日期、股票名錄、資料覆蓋與財報期別。
-2. **再研究個股或篩選候選**：初步排名不能直接當成買進結論。
-3. **閱讀風險、反證與估值情境**：包含股數稀釋、流動性、成交成本與模型假設。
-4. **保存決策／研究快照**：每次更新保留當時資料期別，後續才可比較原始假設與結果。""")
-    if _data_health.get("status") in {"blocked", "stale"}:
-        st.warning("目前資料品質尚未達當前交易使用門檻。建議先更新行情與股票名錄，再分析近期機會。")
+    # v2.9.72 app.py 拆分第四步：渲染抽至 engines/ui_overview_workspace.py
+    from engines.ui_overview_workspace import render_overview_workspace
+    render_overview_workspace(
+        st, auto_update_snapshot=_auto_update_snapshot,
+        expected_close_date_str=_expected_close_date_str,
+        data_health=_data_health, data_health_messages=_data_health_messages,
+        set_navigation_mode=_set_navigation_mode,
+        render_intraday=_render_intraday, render_wantgoo_links=_render_wantgoo_links,
+        default_watchlist_len=len(ScannerEngine.DEFAULT_WATCHLIST))
 
-if mode == "📈 長期複利研究":
+if mode == "📈 長期複利研究（實驗）":
+    st.warning("🧪 實驗功能：長期複利研究為研究框架，情境與分數未經樣本外驗證，不構成選股訊號或報酬承諾；請以已核對財報與明確假設判讀。")
     render_bagger_lab(st)
 
 # v2.9.68 資料管理：資料同步＋資料品質中心單一入口，總覽卡＋兩頁籤
 _data_mgmt_tab = None
 if mode == "🗂️ 資料管理":
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA MANAGEMENT · v2.9.71</div><h1>資料管理</h1>
+      <div class="tqai-eyebrow">DATA MANAGEMENT · v2.9.72</div><h1>資料管理</h1>
       <p>資料同步與資料品質中心合併為單一入口：先看總覽，再切換頁籤執行同步、診斷與修復。全部原功能保留可達。</p>
       <div class="tqai-hero-steps"><span>1 看總覽</span><span>2 同步官方來源</span><span>3 診斷品質</span><span>4 修復驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -1248,7 +1184,7 @@ if mode == "🗂️ 資料管理":
 if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🧰 資料品質中心":
     current_report = _data_health or {"status": "unknown", "issues": []}
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.71</div><h1>資料診斷與品質中心</h1>
+      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.72</div><h1>資料診斷與品質中心</h1>
       <p>依照「診斷 → 同步 → 修復 → 驗收」完成資料維護。所有修復都保留來源證據；不確定的價格、ETF 身分與持股變化不會被猜測補值。</p>
       <div class="tqai-hero-steps"><span>1 診斷問題</span><span>2 同步官方來源</span><span>3 修復或隔離</span><span>4 重新驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -2269,7 +2205,8 @@ if mode == "📰 新聞監測（自選股）":
 # 結果用 Streamlit 呈現出來——統計邏輯、Stop Rule 門檻、Registry 一致性
 # 驗證全部都在 research/ 模組裡，這裡不重複實作，也不修改任何既有的
 # 趨勢強度指數 / Decision Engine 邏輯，兩邊完全獨立（見上傳的 research/ 說明）。
-if mode == "🔬 事件研究":
+if mode == "🔬 事件研究（實驗）":
+    st.warning("🧪 實驗功能：事件研究僅盤點歷史事件分布（Phase A），不計算報酬、未做樣本外驗證，結果不得作為買賣依據。")
     if research_btn:
         universe_scope = "full" if ei_universe_label.startswith("全市場") else "watchlist"
 
@@ -4052,7 +3989,7 @@ if mode == "🔍 個股分析" and analysis_ticker:
 
 if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
     st.markdown("""<section class='tqai-page-hero'>
-      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.71</div>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.72</div>
       <h1>資料同步</h1>
       <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
       <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>

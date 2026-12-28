@@ -48,6 +48,6 @@ def test_guard_before_from_import_and_versions():
     guard_pos = APP_SRC.index("_ensure_fresh_module(")
     assert "from engines.ui_format_helpers import" not in APP_SRC
     assert guard_pos < APP_SRC.index("format_percent_value = _ui_fmt")
-    assert 'APP_VERSION = "v2.9.71.1"' in APP_SRC
+    assert 'APP_VERSION = "v2.9.72"' in APP_SRC
     for rel in ("engines/ui_format_helpers.py", "engines/ui_display_sanitize.py"):
         assert "LOGIC_VERSION = 711" in (ROOT / rel).read_text(encoding="utf-8")

@@ -45,7 +45,7 @@ from engines.market_calendar import is_trading_day
 from engines.name_fixes import clean_name
 
 logger = logging.getLogger(__name__)
-HEADERS = {"User-Agent": "Mozilla/5.0"}
+HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.tpex.org.tw/"}
 ACTORS = {"foreign": "外資", "trust": "投信", "dealer": "自營商", "total": "合計"}
 BACKFILL_DAYS = 40  # 單一來源：sync 預設、summary 視窗、UI 文案共用
 MAX_BACKFILL_DAYS = BACKFILL_DAYS  # 相容舊名，值與 BACKFILL_DAYS 相同
@@ -295,9 +295,10 @@ def compute_streaks(df: pd.DataFrame, actor: str = "total") -> pd.DataFrame:
 
 
 LOCAL_CLOSE_SOURCE = "本機 stock_prices"
-TWSE_CLOSE_SOURCE = "TWSE STOCK_DAY_ALL（上市官方收盤表）"
+TWSE_CLOSE_SOURCE = "TWSE MI_INDEX 每日收盤行情（上市官方收盤表）"
 TPEX_CLOSE_SOURCE = "TPEx 上櫃每日收盤行情（官方收盤表）"
 TWSE_STOCK_DAY_ALL_URL = "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY_ALL"
+TWSE_MI_INDEX_URL = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"
 TPEX_DAILY_CLOSE_URL = "https://www.tpex.org.tw/www/zh-tw/afterTrading/otc"
 # 收盤價量級上限（元）：台股個股收盤遠低於此；超過視為欄位錯位
 # （如誤讀成交金額）而非真實價格。僅作量級守衛，不作價格判斷。
@@ -454,6 +455,50 @@ def parse_twse_stock_day_all(text, requested: date) -> tuple[dict, dict]:
                     "valid": len(closes), "invalid": invalid}
 
 
+def parse_twse_mi_index_close(payload: dict, requested: date) -> tuple[dict, dict]:
+    """解析 TWSE MI_INDEX「每日收盤行情」表（v2.9.72）。
+
+    根因修復：STOCK_DAY_ALL 端點忽略 date 參數、永遠回最新交易日，
+    法人資料日落後時（如 12/24 資料、12/28 開頁）日期驗證拒用未來
+    收盤，上市收盤整表缺項、覆蓋率停在本機子集。MI_INDEX 接受
+    date 參數回指定日收盤行情，以名稱定位欄位並驗證日期/量級。"""
+    if not isinstance(payload, dict) or payload.get("stat") not in (None, "OK", "ok"):
+        raise ValueError(f"MI_INDEX stat={payload.get('stat') if isinstance(payload, dict) else type(payload).__name__}")
+    actual = _validate_close_date(_parse_close_date(payload.get("date")),
+                                  requested, "MI_INDEX")
+    table = None
+    for t in payload.get("tables") or []:
+        if "每日收盤行情" in str(t.get("title") or ""):
+            table = t
+            break
+    if table is None:
+        raise ValueError("MI_INDEX 無每日收盤行情表")
+    fields = [str(f).strip() for f in table.get("fields") or []]
+    for needed in ("證券代號", "收盤價"):
+        if needed not in fields:
+            raise ValueError(f"MI_INDEX 收盤行情欄位缺 {needed}：{fields}")
+    idx = {name: fields.index(name) for name in fields}
+    data = table.get("data") or []
+    closes, invalid = {}, 0
+    for row in data:
+        code = _norm_code(row[idx["證券代號"]])
+        close = _num_or_none(row[idx["收盤價"]])
+        if not code or close is None:
+            continue
+        high = _num_or_none(row[idx["最高價"]]) if "最高價" in idx else None
+        low = _num_or_none(row[idx["最低價"]]) if "最低價" in idx else None
+        if not _valid_close(close, high, low):
+            invalid += 1
+            continue
+        closes[code] = (close, actual.isoformat(), TWSE_CLOSE_SOURCE)
+    if data and invalid > len(closes):
+        raise ValueError(f"MI_INDEX 收盤量級異常列 {invalid} 多於有效列 {len(closes)}，整表拒用")
+    return closes, {"source": TWSE_CLOSE_SOURCE,
+                    "requested_date": requested.isoformat(),
+                    "date": actual.isoformat(), "rows": len(data),
+                    "valid": len(closes), "invalid": invalid}
+
+
 def parse_tpex_daily_close(payload: dict, requested: date) -> tuple[dict, dict]:
     """解析 TPEx 上櫃股票每日收盤行情 JSON（afterTrading/otc, type=EW）。
 
@@ -499,7 +544,13 @@ def parse_tpex_daily_close(payload: dict, requested: date) -> tuple[dict, dict]:
 
 def _fetch_one_close_source(label, url, params, parser, requested, session):
     sess = session or requests
-    resp = sess.get(url, params=params, headers=HEADERS, timeout=30)
+    try:
+        resp = sess.get(url, params=params, headers=HEADERS, timeout=30)
+    except Exception:
+        if session is not None:
+            raise
+        time.sleep(1.0)  # 雲端偶發 proxy 中斷，重試一次
+        resp = sess.get(url, params=params, headers=HEADERS, timeout=30)
     raise_for_status = getattr(resp, "raise_for_status", None)
     if callable(raise_for_status):
         raise_for_status()
@@ -525,9 +576,10 @@ def fetch_official_closes(requested: date, session=None) -> dict:
             if time.monotonic() - ts < ttl:
                 return cached
     jobs = [
-        (TWSE_CLOSE_SOURCE, TWSE_STOCK_DAY_ALL_URL,
-         {"date": requested.strftime("%Y%m%d"), "response": "json"},
-         parse_twse_stock_day_all),
+        (TWSE_CLOSE_SOURCE, TWSE_MI_INDEX_URL,
+         {"date": requested.strftime("%Y%m%d"), "type": "ALLBUT0999",
+          "response": "json"},
+         parse_twse_mi_index_close),
         (TPEX_CLOSE_SOURCE, TPEX_DAILY_CLOSE_URL,
          {"date": requested.strftime("%Y/%m/%d"), "type": "EW",
           "response": "json"},
