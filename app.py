@@ -258,7 +258,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.81"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.82"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -521,7 +521,7 @@ p, li, .stCaption, [data-testid="stCaptionContainer"] { color:#c7d8e8; }
 </style>
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.81</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.82</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -940,7 +940,7 @@ if mode == "🎯 Anna 策略候選":
 if mode in ("📰 盤後籌碼報告", "🔁 法人連續買賣超"):
     _chip_mod = _ensure_fresh_module(
         "engines.ui_chip_workspace", ("render_chip_workspace",),
-        min_logic_version=80)
+        min_logic_version=82)
     _chip_mod.render_chip_workspace(
         st, mode=mode,
         deps={              "_db_cache_signature": _db_cache_signature,
@@ -958,14 +958,15 @@ if mode == "🏠 市場總覽":
     # v2.9.73：熱重載守衛（顯示文字改新名，防舊模組沿用舊名）
     _ov_mod = _ensure_fresh_module(
         "engines.ui_overview_workspace", ("render_overview_workspace",),
-        min_logic_version=78)
+        min_logic_version=82)
     _ov_mod.render_overview_workspace(
         st, auto_update_snapshot=_auto_update_snapshot,
         expected_close_date_str=_expected_close_date_str,
         data_health=_data_health, data_health_messages=_data_health_messages,
         set_navigation_mode=_set_navigation_mode,
         render_intraday=_render_intraday, render_wantgoo_links=_render_wantgoo_links,
-        default_watchlist_len=len(ScannerEngine.DEFAULT_WATCHLIST))
+        default_watchlist_len=len(ScannerEngine.DEFAULT_WATCHLIST),
+        df_display=_df_display)
 
 if mode == "📈 長期複利研究（實驗）":
     # v2.9.79 app.py 拆分第十步：渲染抽至 engines/ui_compound_workspace.py
@@ -979,7 +980,7 @@ if mode == "📈 長期複利研究（實驗）":
 _data_mgmt_tab = None
 if mode == "🗂️ 資料管理":
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA MANAGEMENT · v2.9.81</div><h1>資料管理</h1>
+      <div class="tqai-eyebrow">DATA MANAGEMENT · v2.9.82</div><h1>資料管理</h1>
       <p>資料管理單一入口兩頁籤（同步／品質診斷）：先看總覽，再切換頁籤執行同步、診斷與修復。全部原功能保留可達。</p>
       <div class="tqai-hero-steps"><span>1 看總覽</span><span>2 同步官方來源</span><span>3 診斷品質</span><span>4 修復驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -1594,7 +1595,7 @@ if mode == "🔍 個股分析" and analysis_ticker:
 
 if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
     st.markdown("""<section class='tqai-page-hero'>
-      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.81</div>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.82</div>
       <h1>資料管理・同步</h1>
       <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
       <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>

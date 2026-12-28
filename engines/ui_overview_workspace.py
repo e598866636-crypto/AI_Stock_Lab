@@ -5,7 +5,7 @@ WantGoo 連結與功能導覽。st 與依賴由呼叫端注入。
 """
 from engines.ui_format_helpers import display_count, display_value, latest_date_display
 
-LOGIC_VERSION = 78
+LOGIC_VERSION = 82  # v2.9.82 儀表板吸收：總覽卡＋自選筆記
 
 # v2.9.78 公佈欄概念（參考 MoneyDJ 台股頁分類：注意股/警示股/增資
 # 上市/除權除息、全球股市收盤報導；僅吸收分類概念與原創版面，
@@ -21,10 +21,101 @@ OFFICIAL_BULLETIN_LINKS = [
 ]
 
 
+def _render_dashboard_cards(st, df_display):
+    """v2.9.82 儀表板式總覽卡：漲跌家數/成交排行/類股漲跌/法人Top10。
+
+    官方收盤表重新計算（不匯入儀表板 payload；2026-12-28 儀表板此四
+    區塊 payload 為空，程式官方補抓或明示缺項，不靜默消失）。"""
+    import os
+    st.markdown("### 📊 儀表板式市場總覽（官方收盤表計算）")
+    if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("TQAI_DISABLE_DASHBOARD_OVERVIEW") == "1":
+        st.info("漲跌家數／成交金額排行／類股漲跌／法人買賣超 Top10：缺項"
+                "（測試環境停用官方抓取）；正式環境以 TWSE/TPEx 官方收盤表計算，"
+                "普通股排除 ETF，缺項明示不估計。")
+        return
+    @st.cache_data(ttl=1800, show_spinner="抓取官方收盤表計算總覽…")
+    def _dashboard_cached(_today_iso):
+        from engines.dashboard_overview import latest_dashboard_overview
+        return latest_dashboard_overview()
+    from datetime import date as _date
+    if st.button("🔄 更新儀表板式總覽", key="dashboard_overview_refresh"):
+        _dashboard_cached.clear()
+    try:
+        ov = _dashboard_cached(_date.today().isoformat())
+    except Exception as exc:
+        st.warning(f"儀表板式總覽缺項：官方收盤表抓取失敗（{type(exc).__name__}），"
+                   "漲跌家數/成交排行/類股漲跌/法人 Top10 不估計、不以舊值冒充。")
+        return
+    st.caption(f"資料日期：{ov.get('date') or ov.get('dates') or '缺項'}｜來源："
+               f"{'、'.join(ov.get('sources') or []) or '缺項'}｜{ov.get('universe_caliber')}")
+    for reason in ov.get("missing_reasons") or []:
+        st.warning(f"缺項（不編造）：{reason}")
+    breadth = ov.get("breadth") or {}
+    combined = ov.get("breadth_combined")
+    cols = st.columns(4)
+    if combined:
+        cols[0].metric("漲跌家數（上市+上櫃）",
+                       f"漲 {combined['up']} / 跌 {combined['down']}",
+                       f"平 {combined['flat']}・缺 {combined['missing']}・共 {combined['total']} 檔")
+        cols[1].metric("近漲停/近跌停（±9.5%）",
+                       f"{combined['near_limit_up']} / {combined['near_limit_down']}")
+        cols[2].metric("普通股成交金額合計",
+                       f"{ov['turnover_total_yi']:,.2f} 億" if ov.get("turnover_total_yi") is not None else "缺項")
+    else:
+        cols[0].metric("漲跌家數（合併）", "缺項")
+        cols[1].metric("近漲停/近跌停", "缺項")
+        cols[2].metric("普通股成交金額合計", "缺項")
+    inst = ov.get("institutional") or {}
+    cols[3].metric("法人明細日期", inst.get("date") or "缺項",
+                   f"普通股 {inst.get('universe') or 0} 檔（排 ETF）")
+    if breadth:
+        st.dataframe(df_display([
+            {"市場": m, "資料日期": (ov.get("dates") or {}).get(m, "缺項"),
+             "上漲": b["up"], "下跌": b["down"], "平盤": b["flat"],
+             "缺收盤/漲跌": b["missing"], "共": b["total"]}
+            for m, b in breadth.items()]), width="stretch", hide_index=True)
+    left, right = st.columns(2)
+    with left:
+        st.markdown("#### 成交金額排行 Top10（普通股，排 ETF）")
+        if ov.get("turnover_top"):
+            st.dataframe(df_display(ov["turnover_top"]), width="stretch", hide_index=True)
+        else:
+            st.info("成交金額排行缺項（官方收盤表未取得或上市/上櫃日期不一致），不估計。")
+    with right:
+        st.markdown("#### 類股漲跌排行（官方產業分類）")
+        sectors = ov.get("sectors") or []
+        if sectors:
+            st.dataframe(df_display(sectors[:5] + sectors[-5:] if len(sectors) > 10 else sectors),
+                         width="stretch", hide_index=True)
+            with st.expander(f"全部 {len(sectors)} 個產業"):
+                st.dataframe(df_display(sectors), width="stretch", hide_index=True)
+        else:
+            st.info("類股漲跌缺項（官方收盤表未取得或日期不一致），不估計。")
+        st.caption(str(ov.get("sector_caliber") or ""))
+    st.markdown("#### 法人買賣超 Top10（普通股，排 ETF）")
+    st.caption(str(ov.get("inst_caliber") or ""))
+    for reason in inst.get("missing_reasons") or []:
+        st.warning(f"缺項（不編造）：{reason}")
+    if inst.get("buy_top") or inst.get("sell_top"):
+        bl, br = st.columns(2)
+        with bl:
+            st.markdown("**買超 Top10**")
+            st.dataframe(df_display(inst["buy_top"] or [{"說明": "缺項"}]),
+                         width="stretch", hide_index=True)
+        with br:
+            st.markdown("**賣超 Top10**")
+            st.dataframe(df_display(inst["sell_top"] or [{"說明": "缺項"}]),
+                         width="stretch", hide_index=True)
+    else:
+        st.info("法人買賣超 Top10 缺項（上市 T86 與上櫃明細皆未取得或該日未公布），"
+                "明示缺項、不靜默消失、不估計。")
+
+
 def render_overview_workspace(st, *, auto_update_snapshot, expected_close_date_str,
                               data_health, data_health_messages,
                               set_navigation_mode, render_intraday,
-                              render_wantgoo_links, default_watchlist_len):
+                              render_wantgoo_links, default_watchlist_len,
+                              df_display=None):
         st.markdown("""<section class="tqai-page-hero">
           <div class="tqai-eyebrow">WELCOME TO TQAI PRO</div><h1>量化決策工作台</h1>
           <p>用一致的工作流程完成個股研究、全市場篩選、籌碼觀察與長期成長企業研究。每個分數都需要資料支持，每個交易想法都需要風險與反證。</p>
@@ -79,6 +170,15 @@ def render_overview_workspace(st, *, auto_update_snapshot, expected_close_date_s
         _focus[0].markdown(f'<div class="tqai-home-card"><h3>📈 資料狀態</h3><p>品質 {display_value(str(_home_status).upper(), missing="未知")}｜快取（不含指數）{display_count(_home_db.get("cached_tickers"))} 檔｜最新日K {_home_latest}（{_home_date["label"]}）｜應有收盤日 {_home_date["expected"]}。先確認資料可信再看訊號。</p></div>', unsafe_allow_html=True)
         _focus[1].markdown(f'<div class="tqai-home-card"><h3>⭐ 候選流程</h3><p>排行交集挑候選（快取 {_home_tickers:,} 檔），再進個股分析看多子圖技術分析與法人複核。</p></div>', unsafe_allow_html=True)
         _focus[2].markdown(f'<div class="tqai-home-card"><h3>⚠️ 待處理異常</h3><p>目前 {_home_issue_count:,} 項資料提醒；異常先修再看訊號，詳見資料管理・品質診斷頁籤。</p></div>', unsafe_allow_html=True)
+        _render_dashboard_cards(st, df_display or (lambda rows: rows))
+        try:
+            import importlib as _il_wl
+            import engines.ui_watchlist_notes as _wl_mod
+            if getattr(_wl_mod, "LOGIC_VERSION", 0) < 82:
+                _wl_mod = _il_wl.reload(_wl_mod)
+            _wl_mod.render_watchlist_notes(st, df_display=df_display or (lambda rows: rows))
+        except Exception as _wl_exc:
+            st.warning(f"自選清單與每日筆記暫無法顯示：{_wl_exc}")
         render_intraday()
         render_wantgoo_links()
         # v2.9.78：公佈欄分類深連結（官方來源）＋全球收盤摘要入口
