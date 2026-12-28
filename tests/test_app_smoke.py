@@ -6,7 +6,8 @@ import os
 
 import pytest
 
-os.environ.setdefault("TQAI_DISABLE_AUTO_UPDATE", "1")  # 煙霧測試不打網路同步
+os.environ.setdefault("TQAI_DISABLE_AUTO_UPDATE", "1")
+os.environ.setdefault("TQAI_DISABLE_OFFICIAL_FUNDAMENTALS", "1")  # 煙霧測試不打網路同步
 
 pytest.importorskip("streamlit")
 from streamlit.testing.v1 import AppTest
