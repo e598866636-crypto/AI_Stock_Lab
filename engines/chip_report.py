@@ -62,7 +62,7 @@ def _num(text) -> float:
         return 0.0
 
 
-def _get(session, url, params=None, timeout=10):
+def _get(session, url, params=None, timeout=10, headers=None):
     """GET 官方端點；連線中斷（IncompleteRead 等）重試一次再放棄。
 
     2026-12-28 實抓 TAIFEX futContractsDateDown 曾回傳截斷內容，
@@ -72,13 +72,14 @@ def _get(session, url, params=None, timeout=10):
     sess = session or requests
     for attempt in range(2):
         try:
-            resp = sess.get(url, params=params, headers=HEADERS, timeout=timeout)
+            resp = sess.get(url, params=params,
+                            headers={**HEADERS, **(headers or {})}, timeout=timeout)
             resp.raise_for_status()
             _ = resp.content  # 觸發完整讀取，截斷在此拋錯以便重試
             return resp
         except requests.exceptions.RequestException as exc:
             status = getattr(getattr(exc, "response", None), "status_code", None)
-            if attempt or status in (403, 429):  # 被節流/挑戰時不重試加重
+            if attempt or status in (403, 429):  # 被節流/挑戰時不重試加重；逾時/5xx 重試一次
                 raise
             time.sleep(1.0)
 
@@ -488,6 +489,7 @@ def fetch_chip_report(day: date, session=None) -> dict:
                                     " -27.09 億、晚間修正 -49.90 億），以抓取當下"
                                     "最終統計為準"),
               "inst_futures": {}, "retail": {}, "sectors": [], "missing": [],
+              "missing_reasons": {},
               "pc_ratio": None, "pc_detail": {}, "pc_ratio_caliber": PC_RATIO_CALIBER,
               "large_traders": {}, "vix": None, "vix_detail": {},
               "sources": "TWSE/TPEx/TAIFEX 官方公開資料"}
@@ -496,9 +498,21 @@ def fetch_chip_report(day: date, session=None) -> dict:
     def section(name, fn):
         try:
             fn()
-        except Exception:
+        except Exception as exc:
             logger.exception("chip report section %s failed", name)
             report["missing"].append(name)
+            # v2.9.63：缺項明示原因（雲端上櫃欄曾全 None 無從判讀）；
+            # 只給分類+狀態碼，不洩漏完整例外堆疊到畫面。
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            if status:
+                reason = f"官方端點 HTTP {status}（可能節流/未公布）"
+            elif "timeout" in type(exc).__name__.lower() or "timed out" in str(exc).lower():
+                reason = "官方端點逾時（雲端較慢，已重試）"
+            elif isinstance(exc, ValueError):
+                reason = f"官方資料驗證未過：{str(exc)[:80]}"
+            else:
+                reason = f"抓取失敗（{type(exc).__name__}）"
+            report["missing_reasons"][name] = reason
 
     def _indices():
         payload = _get(session, "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX",
@@ -517,7 +531,8 @@ def fetch_chip_report(day: date, session=None) -> dict:
     def _cash_otc():
         # TPEx summary 不帶 response 參數（帶了會 525）；日期 yyyy/MM/dd
         payload = _get(session, "https://www.tpex.org.tw/www/zh-tw/insti/summary",
-                       {"date": slash}).json()
+                       {"date": slash}, timeout=30,
+                       headers={"Referer": "https://www.tpex.org.tw/"}).json()
         roc = f"{day.year - 1911}/{day.month:02d}/{day.day:02d}"
         report["inst_cash_otc"] = parse_tpex_inst_summary(payload, roc)
 
@@ -554,7 +569,8 @@ def fetch_chip_report(day: date, session=None) -> dict:
 
     def _otc():
         payload = _get(session, TPEX_INDEX_URL,
-                       {"date": slash, "response": "json"}).json()
+                       {"date": slash, "response": "json"}, timeout=30,
+                       headers={"Referer": "https://www.tpex.org.tw/"}).json()
         report["indices"]["otc"] = parse_tpex_index(payload, day.isoformat())
 
     def _large_traders():

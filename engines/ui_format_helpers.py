@@ -8,7 +8,7 @@ EXPERIMENTAL_SCORE_WARNING = (
     "⚠️ 實驗評分（未驗證）：ai_score、飆股動能（momentum）、Breakout 七層、"
     "CAN SLIM、選股大師五維共五套 100 分評分，彼此重疊、同一技術事實會被多次計分，"
     "權重多為先驗設定，短線預測力經因子 IC 檢驗接近零（見 docs/FACTOR_IC_2026-12-16.md）。"
-    "僅供研究對照，不應加總、平均或單獨作為買賣依據；預設判讀請看 trend_score＋證據＋14 條件。"
+    "僅供研究對照，不應加總、平均或單獨作為買賣依據；預設判讀請看 trend_score＋證據＋13 條件。"
 )
 
 

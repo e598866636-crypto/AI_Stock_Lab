@@ -317,7 +317,10 @@ class DatabaseEngine:
         conn = DatabaseEngine.get_connection(db_path)
         try:
             cur = conn.cursor()
-            cur.execute("SELECT COUNT(DISTINCT ticker) FROM stock_prices")
+            # v2.9.63：快取股票不含 ^TWII 等指數列，與修復中心「行情代碼」
+            # 同定義（曾差 1 檔：905 vs 904）。
+            cur.execute("SELECT COUNT(DISTINCT ticker) FROM stock_prices "
+                        "WHERE ticker NOT LIKE '^%'")
             ticker_count = cur.fetchone()[0]
             cur.execute("SELECT COUNT(*) FROM stock_prices")
             row_count = cur.fetchone()[0]

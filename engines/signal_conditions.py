@@ -24,7 +24,8 @@ CONDITIONS = {
     "RSI轉強": lambda d: (_s(d, "rsi_14") > 50) & (_s(d, "rsi_14").shift(1) <= 50),
     "量能放大": lambda d: _s(d, "rvol") > 1.3,
     "OBV多頭": lambda d: _s(d, "obv") > _s(d, "obv_sma"),
-    "趨勢狀態分數≥70": lambda d: _s(d, "ai_score") >= 70,
+    # v2.9.63 去重：ai_score「趨勢狀態分數≥70」與 trend_score≥70 同屬
+    # 趨勢分數門檻、重複計列，只留預設判讀的 trend_score（共 13 條件）。
     "trend_score≥70": lambda d: _s(d, "trend_score") >= 70,
 }
 

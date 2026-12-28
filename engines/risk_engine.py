@@ -249,9 +249,14 @@ class RiskEngine:
             position_value = max_position_value
             raw_shares = position_value / close
 
+        # v2.9.63：股數截斷後金額以「顯示股數 × 錨價」重算，避免
+        # 69 股金額卻用未截斷股數（錨價不一致）。
+        shares_int = int(raw_shares)
+        position_value = shares_int * close
         return {
             'status': 'ok',
-            'shares': int(raw_shares),
+            'shares': shares_int,
+            'anchor_price': close,
             'position_value': round(position_value, 0),
             'position_pct_of_equity': round(position_value / account_equity * 100, 1),
             'stop_distance': round(stop_distance, 2),

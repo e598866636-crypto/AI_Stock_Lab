@@ -301,8 +301,16 @@ def streak_summary(actor: str = "total", db_path=None, top: int = 12,
                 "counts": {}, "same_direction": [], "universe": 0}
     names_map = _names()
     df["name"] = df["code"].map(lambda c: names_map.get(c, ""))
+    # v2.9.63：分母統一——只計最新資料日仍在追蹤的普通股。舊版 universe
+    # 只算最新日檔數、buy/sell 清單卻含視窗內已消失代號（停牌/缺日/下市），
+    # 出現連買+連賣 > 追蹤檔數。限制後買+賣+零=追蹤恆成立。
+    latest_codes = set(df[df["date"] == df["date"].max()]["code"])
+    df = df[df["code"].isin(latest_codes)]
     streaks = compute_streaks(df, actor)
-    counts = {f"buy>={n}": int((streaks["streak"] >= n).sum()) for n in (3, 5, 10)}
+    counts = {"buy_total": int((streaks["streak"] > 0).sum()),
+              "sell_total": int((streaks["streak"] < 0).sum()),
+              "zero_total": int((streaks["streak"] == 0).sum())}
+    counts.update({f"buy>={n}": int((streaks["streak"] >= n).sum()) for n in (3, 5, 10)})
     counts.update({f"sell>={n}": int((streaks["streak"] <= -n).sum()) for n in (3, 5, 10)})
     buy_all = streaks[streaks["streak"] > 0].sort_values(
         ["streak", "cum_lots"], ascending=False)
@@ -313,7 +321,7 @@ def streak_summary(actor: str = "total", db_path=None, top: int = 12,
     t = compute_streaks(df, "trust").set_index("code")["streak"]
     same = [c for c in f.index if c in t.index and f[c] >= 3 and t[c] >= 3]
     names = names_map
-    universe = int(df[df["date"] == df["date"].max()]["code"].nunique())
+    universe = int(len(streaks))
     return {"actor": actor, "latest_date": latest, "stored_days": stored,
             "total_stored_days": total_stored, "window_days": window_days,
             "universe": universe, "counts": counts,
