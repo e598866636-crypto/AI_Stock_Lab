@@ -176,9 +176,13 @@ class StockDirectoryEngine:
                 if type_text and any(word in type_text for word in ("warrant", "權證", "bond", "債券", "債", "存託憑證")):
                     continue
                 heuristic = cls._is_etf_heuristic(code, name, industry)
-                # 區段本身就是官方分類證據：ETF 區段=True、股票區段=False。
+                # 區段本身就是官方分類證據：ETF 區段=True、股票/存託憑證
+                # 區段=False（v2.9.78：上市 10 筆 TDR 曾因存託憑證區段
+                # 未分類而長期未知；TDR 為存託憑證、非 ETF）。
                 if "ETF" in section.upper() or "受益證券" in section:
                     sec_is_etf, sec_status, sec_source = True, "official", "TWSE ISIN section"
+                elif "存託憑證" in section:
+                    sec_is_etf, sec_status, sec_source = False, "official", "TWSE ISIN section（存託憑證 TDR）"
                 elif "股票" in section:
                     sec_is_etf, sec_status, sec_source = False, "official", "TWSE ISIN section"
                 else:
@@ -257,8 +261,8 @@ class StockDirectoryEngine:
                 # Explicit source semantics only. Unknown or unrelated instruments remain unknown.
                 if "ETF" in type_upper or "指數股票型基金" in sec_type or "指數股票型" in sec_type:
                     is_etf = True
-                elif any(token in type_upper for token in ("STOCK", "SHARE", "EQUITY", "ORDINARY", "COMMON")) or any(
-                    token in sec_type for token in ("股票", "普通股")
+                elif any(token in type_upper for token in ("STOCK", "SHARE", "EQUITY", "ORDINARY", "COMMON", "DEPOSITORY RECEIPT")) or any(
+                    token in sec_type for token in ("股票", "普通股", "存託憑證")
                 ):
                     is_etf = False
                 result[code] = {

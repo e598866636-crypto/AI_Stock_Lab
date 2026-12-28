@@ -6,9 +6,16 @@ TWSE/TPEx 官方 OpenAPI 快照補強，僅在 yfinance 缺值時填補並標來
 - 上市本益比/殖利率/股價淨值比：TWSE OpenAPI /exchangeReport/BWIBBU_ALL
 - 上櫃本益比/殖利率/股價淨值比：TPEx OpenAPI /tpex_mainboard_peratio_analysis
 - 月營收（當月/月增/年增/累計年增）：TWSE t187ap05_L、TPEx mopsfin_t187ap05_O
-- 基本每股盈餘（累計）：TWSE t187ap06_L_ci、TPEx mopsfin_t187ap06_O_ci（一般業）
+- 基本每股盈餘（累計 YTD，非 TTM）：TWSE t187ap06_L_ci、TPEx mopsfin_t187ap06_O_ci（一般業）
+- 官方本益比分母為近四季 EPS（TTM），與累計 EPS 不同口徑，不得互相推算
+
+- 重大訊息（當日）：TWSE t187ap04_L、TPEx mopsfin_t187ap04_O
+  （公開資訊觀測站 MOPS 資料，資料由各公司輸入後公佈）
+- 除權除息預告：TWSE TWT48U_ALL（上市；上櫃無對應 OpenAPI 明示缺項）
 
 限制（誠實標示）：官方端點為「最新一期全市場快照」，無歷史參數；
+重大訊息僅當日快照、非歷史查詢；MOPS 網站本身（法說/股東會/XBRL
+等）不爬取、不繞登入/驗證碼，僅提供公開連結供人工查閱。
 財報依產業分檔，本模組僅一般業（_ci），金融/保險/證券等產業 EPS
 可能缺項；申報期間未申報公司不在檔內。抓取失敗回缺項，不編造。
 環境變數 TQAI_DISABLE_OFFICIAL_FUNDAMENTALS=1 可停用（測試用）。
@@ -16,7 +23,7 @@ TWSE/TPEx 官方 OpenAPI 快照補強，僅在 yfinance 缺值時填補並標來
 import os
 import time
 
-LOGIC_VERSION = 77
+LOGIC_VERSION = 78
 
 _TWSE = "https://openapi.twse.com.tw/v1"
 _TPEX = "https://www.tpex.org.tw/openapi/v1"
@@ -67,7 +74,11 @@ def parse_revenue_rows(rows):
 
 
 def parse_eps_rows(rows, *, code_key="公司代號"):
-    """純函數：綜合損益表列 -> 累計基本 EPS（一般業）。"""
+    """純函數：綜合損益表列 -> 累計基本 EPS（一般業，YTD 口徑）。
+
+    v2.9.78：官方損益表 EPS 為年初至今累計（第3季＝前三季合計），
+    不是近四季 TTM；欄位同時給 eps_ytd 別名，呼叫端不得填入 eps_ttm。
+    """
     out = {}
     for r in rows or []:
         code = str(r.get(code_key, "")).strip()
@@ -75,16 +86,56 @@ def parse_eps_rows(rows, *, code_key="公司代號"):
             continue
         out[code] = {
             "eps_basic_cumulative": _num(r.get("基本每股盈餘（元）")),
+            "eps_ytd": _num(r.get("基本每股盈餘（元）")),
             "eps_year": str(r.get("年度", r.get("Year", ""))).strip() or None,
             "eps_season": str(r.get("季別", r.get("Season", ""))).strip() or None,
         }
     return out
 
 
+def parse_material_info_rows(rows, *, code_key="公司代號", name_key="公司名稱"):
+    """純函數：重大訊息列（t187ap04）-> {code: [訊息...]}（當日快照）。
+
+    資料由各公司輸入後由公開資訊觀測站公佈；主旨欄位名含尾隨空白
+    （TWSE 版「主旨 」），以 strip 後比對。
+    """
+    out = {}
+    for r in rows or []:
+        code = str(r.get(code_key, "")).strip()
+        if not code:
+            continue
+        norm = {str(k).strip(): v for k, v in r.items()}
+        out.setdefault(code, []).append({
+            "date": str(norm.get("發言日期", "")).strip() or None,
+            "time": str(norm.get("發言時間", "")).strip() or None,
+            "name": str(norm.get(name_key, "")).strip() or None,
+            "subject": str(norm.get("主旨", "")).strip() or None,
+            "clause": str(norm.get("符合條款", "")).strip() or None,
+            "fact_date": str(norm.get("事實發生日", "")).strip() or None,
+        })
+    return out
+
+
+def parse_exdividend_rows(rows):
+    """純函數：除權除息預告列（TWT48U_ALL）-> {code: {...}}。"""
+    out = {}
+    for r in rows or []:
+        code = str(r.get("Code", "")).strip()
+        if not code:
+            continue
+        out.setdefault(code, []).append({
+            "ex_date": str(r.get("Date", "")).strip() or None,
+            "kind": str(r.get("Exdividend", "")).strip() or None,
+            "cash_dividend": _num(r.get("CashDividend")),
+            "stock_dividend_ratio": _num(r.get("StockDividendRatio")),
+        })
+    return out
+
+
 def _fetch_json(url, timeout=20):
     import requests
     resp = requests.get(url, timeout=timeout,
-                        headers={"User-Agent": "TQAI/2.9.77 (official open data)"})
+                        headers={"User-Agent": "TQAI/2.9.78 (official open data)"})
     resp.raise_for_status()
     data = resp.json()
     return data if isinstance(data, list) else []
@@ -153,13 +204,43 @@ def get_official_fundamentals(code: str) -> dict:
             pass
         return merged
 
+    def _material():
+        merged = {}
+        try:
+            merged.update(parse_material_info_rows(
+                _fetch_json(f"{_TWSE}/opendata/t187ap04_L")))
+        except Exception:
+            pass
+        try:
+            for k, v in parse_material_info_rows(
+                    _fetch_json(f"{_TPEX}/mopsfin_t187ap04_O"),
+                    code_key="SecuritiesCompanyCode",
+                    name_key="CompanyName").items():
+                merged.setdefault(k, v)
+        except Exception:
+            pass
+        return merged
+
+    def _exdiv():
+        try:
+            return parse_exdividend_rows(
+                _fetch_json(f"{_TWSE}/exchangeReport/TWT48U_ALL"))
+        except Exception:
+            return {}
+
     result = {}
     result.update(_cached("valuation", _valuation).get(code, {}))
     result.update(_cached("revenue", _revenue).get(code, {}))
     result.update(_cached("eps", _eps).get(code, {}))
+    _mat = _cached("material_info", _material).get(code)
+    if _mat:
+        result["material_info_today"] = _mat
+    _ex = _cached("exdividend", _exdiv).get(code)
+    if _ex:
+        result["exdividend_forecast"] = _ex
     result = {k: v for k, v in result.items() if v is not None}
     if not result:
         return {"status": "unavailable", "reason": "官方快照無此代碼或抓取失敗"}
     result["status"] = "ok"
-    result["source"] = "TWSE/TPEx 官方 OpenAPI 快照（估值/月營收/一般業損益表）"
+    result["source"] = "TWSE/TPEx 官方 OpenAPI 快照（估值/月營收/一般業損益表/重大訊息/除權息預告；重大訊息為公開資訊觀測站資料，由各公司輸入）"
     return result

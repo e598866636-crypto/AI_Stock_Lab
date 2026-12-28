@@ -178,6 +178,17 @@ class FundamentalEngine:
     # 1. 原始欄位抓取
     # ==========================================
     @staticmethod
+    def _eps_ytd_period(official) -> str:
+        """官方累計 EPS 期間標籤，如「115年第3季累計」；缺期間回「累計」。"""
+        year = (official or {}).get("eps_year")
+        season = (official or {}).get("eps_season")
+        if year and season:
+            return f"{year}年第{season}季累計"
+        if year:
+            return f"{year}年累計"
+        return "累計"
+
+    @staticmethod
     def _snapshot_from_official(code, resolved, official) -> dict:
         """yfinance 全缺時以官方快照組快照；其餘欄位 NaN 明示缺項。"""
         from datetime import date as _date
@@ -188,8 +199,14 @@ class FundamentalEngine:
             "source": "TWSE/TPEx 官方 OpenAPI 快照（yfinance 無資料）",
             "fetched_date": _date.today().isoformat(),
             "resolved_symbol": resolved,
-            "eps_ttm": official.get("eps_basic_cumulative", nan),
+            # v2.9.78：官方 EPS 為累計（YTD），不得冒充近四季 TTM；
+            # eps_ttm 留缺項，累計值放 eps_ytd 並標期間。
+            "eps_ttm": nan,
+            "eps_ytd": official.get("eps_basic_cumulative", nan),
+            "eps_ytd_period": FundamentalEngine._eps_ytd_period(official),
             "pe_ttm": official.get("pe_ratio", nan),
+            "pe_denominator": ("官方本益比：股價 ÷ 近四季 EPS（TTM）；"
+                               "分母非下方累計 EPS（YTD），兩者口徑不同"),
             "pe_forward": nan,
             "price_to_book": official.get("price_to_book", nan),
             "book_value_per_share": nan, "market_cap": nan,
@@ -271,12 +288,17 @@ class FundamentalEngine:
         except Exception:
             official = {}
         filled = []
+        pe_from_official = False
         if pd.isna(pe_ttm) and official.get("pe_ratio") is not None:
             pe_ttm = official["pe_ratio"]; filled.append("本益比")
+            pe_from_official = True
         if pd.isna(pb) and official.get("price_to_book") is not None:
             pb = official["price_to_book"]; filled.append("股價淨值比")
-        if pd.isna(eps) and official.get("eps_basic_cumulative") is not None:
-            eps = official["eps_basic_cumulative"]; filled.append("基本每股盈餘（累計）")
+        # v2.9.78：官方累計 EPS（YTD）只進 eps_ytd，永不填 eps_ttm；
+        # DCF 基期與本益比分母皆為近四季 TTM 口徑。
+        eps_ytd = official.get("eps_basic_cumulative")
+        if eps_ytd is not None:
+            filled.append("基本每股盈餘（累計 YTD）")
         if pd.isna(revenue_growth) and official.get("revenue_yoy_pct") is not None:
             revenue_growth = official["revenue_yoy_pct"] / 100.0
             filled.append("月營收年增率")
@@ -291,7 +313,14 @@ class FundamentalEngine:
             "fetched_date": _date.today().isoformat(),
             "resolved_symbol": resolved,
             "eps_ttm": eps,
+            "eps_ytd": eps_ytd if eps_ytd is not None else np.nan,
+            "eps_ytd_period": FundamentalEngine._eps_ytd_period(official),
             "pe_ttm": pe_ttm,
+            "pe_denominator": (
+                "官方本益比：股價 ÷ 近四季 EPS（TTM）；分母非累計 EPS（YTD）"
+                if pe_from_official else
+                ("yfinance trailingPE：股價 ÷ 近四季 EPS（TTM）"
+                 if pd.notna(pe_ttm) else None)),
             "pe_forward": pe_forward,
             "price_to_book": pb,
             "book_value_per_share": book_value,
@@ -654,7 +683,17 @@ class FundamentalEngine:
             return {"status": "unavailable",
                    "message": "⚠️ 無法取得近四季 EPS，DCF/DDM 估值需要這個數字當基期，暫時無法計算。"}
 
-        base_eps = snapshot["eps_ttm"]
+        # DCF 基期只用近四季 EPS（TTM）；累計 EPS（YTD）不作基期。
+        base_eps = snapshot.get("eps_ttm", np.nan)
+        if base_eps is None or pd.isna(base_eps) or base_eps <= 0:
+            _ytd = snapshot.get("eps_ytd")
+            _ytd_note = (f"（目前僅有官方累計 EPS {_ytd:.2f} 元"
+                         f"（{snapshot.get('eps_ytd_period') or '累計'}，YTD 口徑），"
+                         "不得冒充 TTM 作 DCF 基期）"
+                         if _ytd is not None and pd.notna(_ytd) else "")
+            return {"status": "unavailable",
+                    "message": ("⚠️ 近四季 EPS（TTM）缺值或為負，DCF/DDM 需要正的 "
+                                f"TTM EPS 當基期，暫時無法計算。{_ytd_note}")}
 
         # get_fundamental_snapshot() 沒有回傳目前股價（它專注在財務面欄位），
         # 這裡另外抓一次，抓不到就讓 current_price=None，two_stage_earnings_dcf()
