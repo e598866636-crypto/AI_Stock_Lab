@@ -258,7 +258,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.73"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.74"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -521,7 +521,7 @@ p, li, .stCaption, [data-testid="stCaptionContainer"] { color:#c7d8e8; }
 </style>
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.73</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.74</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -917,88 +917,17 @@ with st.sidebar:
     st.caption(f"版本：TQAI Pro Enterprise {APP_VERSION}")
     st.caption("研究流程：資料 → 證據 → 決策 → 驗證")
 
-# 🎯 Anna 策略候選（v2.9.52）：Anna 策略候選（短線/隔日沖/波段/長線）
+# 🎯 Anna 策略候選（v2.9.74 app.py 拆分第六步：渲染抽至
+# engines/ui_strategy_workspace.py，熱重載守衛比照其他工作區）
 if mode == "🎯 Anna 策略候選":
-    from engines.operation_desk import HORIZONS, RISK_RULES, attach_intraday_prices, select_picks
-    st.markdown("### 🎯 Anna 策略候選")
-    st.caption("策略候選清單（Anna 依公開資料與量化條件篩選）")
-    st.caption("Anna 從台股挑選短線／隔日沖／波段／長線候選，附理由、參考進場區間、參考停損、目標與失效條件。"
-               "狀態描述、非買賣建議、無獲利保證；情境機率為判斷式估計、未經校準；最終交易由你本人執行，不自動下單。")
-    try:
-        import importlib as _il2
-        import engines.trend_signals as _ts2
-        _il2.reload(_ts2)
-        @st.cache_data(ttl=600, show_spinner=False)
-        def _desk_scan():
-            return _ts2.scan_cached_strength()
-        _scan = _desk_scan()
-    except Exception as _e:
-        _scan = None
-        st.warning(f"篩選暫無法產生：{_e}")
-    if _scan is None or _scan.empty:
-        _desk_stats, _desk_latest, _ = _auto_update_snapshot()
-        _desk_cached = int(_desk_stats.get("cached_tickers") or 0)
-        st.warning(f"目前快取 {_desk_cached} 檔（全市場門檻 850 檔）、資料日期 "
-                   f"{_desk_latest or '未知'}，可篩選檔數不足（需 ≥80 根日 K）。"
-                   "程式開啟時會自動輪替補齊至 850 檔或 3 輪上限；"
-                   "若尚未達標，按下方按鈕立即續跑同步。")
-        _dc1, _dc2 = st.columns(2)
-        if _dc1.button("🔄 立即補齊同步", key="desk_sync_now", type="primary"):
-            st.session_state["auto_update_attempted"] = False
-            st.rerun()
-        _dc2.button("前往資料管理・同步頁籤 →", key="desk_goto_sync",
-                    on_click=_set_navigation_mode, args=("🤖 資料同步",))
-    else:
-        st.caption(f"篩選範圍：本機快取 {len(_scan)} 檔（已排除 ETF）；快取越多選股越完整，"
-                   "非全市場即時排名。短線/隔日沖另用 TWSE MIS 盤中資料。")
-        _rows = _scan.to_dict("records")
-        # 盤中：只查強勢候選前 30 檔，節流官方端點
-        _cand = [r for r in _rows if (r.get("trend_score") or 0) >= 45][:30]
-        _d = _intraday_cached(",".join(str(r["代號"]) for r in _cand)) if _cand else {}
-        _intra = {q["code"]: q for q in _d.get("stocks", [])}
-        _picks, _excluded = select_picks(_rows, _intra, return_excluded=True)
-        # 補抓所有入選股的 MIS 盤中價（波段/長線入選者可能不在前 30 候選內）
-        _missing = sorted({pk["code"] for _l in _picks.values() for pk in _l} - set(_intra))
-        if _missing:
-            _d2 = _intraday_cached(",".join(str(c) for c in _missing))
-            _intra.update({q["code"]: q for q in _d2.get("stocks", [])})
-            if _d2.get("as_of"):
-                _d = _d2
-            _picks = attach_intraday_prices(_picks, _intra)
-        st.caption(f"盤中資料時間：{display_text(_d.get('as_of'), missing='未知')}｜來源：{display_text(_d.get('source'), missing='未知')}｜"
-                   "價格欄為 MIS 盤中價；抓不到者標明快取收盤日期（非即時）。")
-        for _hz in HORIZONS:
-            st.markdown(f"#### {_hz}候選")
-            if _hz in ("短線", "隔日沖"):
-                st.warning("高風險週期：TQAI 證據弱，追價與隔日跳空虧損常見，部位請嚴格控制。")
-            if not _picks[_hz]:
-                st.info(f"目前無符合{_hz}判準的候選（不硬湊名單）。")
-                continue
-            st.dataframe(_df_display([{"代號": pk["code"], "名稱": pk["name"],
-                           "盤中價/價格": pk["price"], "漲跌%": pk.get("change_pct"),
-                           "價格來源": pk.get("price_source"),
-                           "快取收盤": pk.get("cached_close"),
-                           "快取日期": pk.get("cached_date"),
-                           "趨勢強度指數": round(pk["trend_score"], 1) if pk["trend_score"] is not None else None,
-                           "理由": pk["rationale"], "參考進場區間": pk["entry_zone"],
-                           "參考停損": pk["stop"], "參考目標": pk["target"],
-                           "失效條件": pk["invalidation"], "情境機率（未校準）": pk["probability"]}
-                          for pk in _picks[_hz]]), width="stretch", hide_index=True)
-        st.caption("排序鍵：波段依趨勢強度指數由高至低、長線依 60 日漲幅（mom60）由高至低、"
-                   "短線/隔日沖依盤中漲幅。")
-        st.caption("過濾規則：流動性（近20日均成交金額≥5,000萬且均量≥300張）、"
-                   "短線/隔日沖量能與近漲停不追、波段乖離季線≤25%、長線不破季線；"
-                   "機率為公式估計未校準。")
-        if _excluded:
-            # v2.9.63：同一檔可能在多週期被排除，計數以不重複檔數為準
-            _excl_unique = len({e.get("code") for e in _excluded})
-            with st.expander(f"被過濾排除的候選（{_excl_unique} 檔、{len(_excluded)} 筆週期紀錄，含原因）"):
-                st.dataframe(_df_display(_excluded), width="stretch", hide_index=True)
-        st.markdown("#### 風險控制規則")
-        for _r in RISK_RULES:
-            st.markdown(f"- {_r}")
-        _render_wantgoo_links(keys={"ranking", "major_rank", "foreign_rank", "industry"})
-
+    _strategy_mod = _ensure_fresh_module(
+        "engines.ui_strategy_workspace", ("render_strategy_workspace",),
+        min_logic_version=74)
+    _strategy_mod.render_strategy_workspace(
+        st, _auto_update_snapshot=_auto_update_snapshot,
+        _intraday_cached=_intraday_cached, _df_display=_df_display,
+        display_text=display_text, _set_navigation_mode=_set_navigation_mode,
+        _render_wantgoo_links=_render_wantgoo_links)
 
 # 📰 盤後籌碼報告（v2.9.58）：官方資料卡片 + 歷史累積
 if mode == "📰 盤後籌碼報告":
@@ -1246,7 +1175,7 @@ if mode == "📈 長期複利研究（實驗）":
 _data_mgmt_tab = None
 if mode == "🗂️ 資料管理":
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA MANAGEMENT · v2.9.73</div><h1>資料管理</h1>
+      <div class="tqai-eyebrow">DATA MANAGEMENT · v2.9.74</div><h1>資料管理</h1>
       <p>資料管理單一入口兩頁籤（同步／品質診斷）：先看總覽，再切換頁籤執行同步、診斷與修復。全部原功能保留可達。</p>
       <div class="tqai-hero-steps"><span>1 看總覽</span><span>2 同步官方來源</span><span>3 診斷品質</span><span>4 修復驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -1270,7 +1199,7 @@ if mode == "🗂️ 資料管理":
 if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🧰 資料品質中心":
     current_report = _data_health or {"status": "unknown", "issues": []}
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.73</div><h1>資料管理・品質診斷</h1>
+      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.74</div><h1>資料管理・品質診斷</h1>
       <p>依照「診斷 → 同步 → 修復 → 驗收」完成資料維護。所有修復都保留來源證據；不確定的價格、ETF 身分與持股變化不會被猜測補值。</p>
       <div class="tqai-hero-steps"><span>1 診斷問題</span><span>2 同步官方來源</span><span>3 修復或隔離</span><span>4 重新驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -3917,7 +3846,7 @@ if mode == "🔍 個股分析" and analysis_ticker:
 
 if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
     st.markdown("""<section class='tqai-page-hero'>
-      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.73</div>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.74</div>
       <h1>資料管理・同步</h1>
       <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
       <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>
