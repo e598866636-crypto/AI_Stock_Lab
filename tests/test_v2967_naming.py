@@ -2,7 +2,7 @@
 import pathlib
 
 APP = pathlib.Path(__file__).resolve().parents[1] / "app.py"
-SRC = APP.read_text(encoding="utf-8")
+SRC = APP.read_text(encoding="utf-8") + (APP.parent / "engines/ui_stock_workspace.py").read_text(encoding="utf-8")  # v2.9.75 個股渲染抽離
 
 NEW_MODES = ["🏠 市場總覽", "🎯 Anna 策略候選", "🔍 個股分析", "🏆 市場排行",
              "📊 籌碼分析", "📰 盤後籌碼報告", "🔁 法人連續買賣超",
