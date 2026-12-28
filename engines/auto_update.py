@@ -7,8 +7,9 @@
   收盤前只要求到前一個交易日，不把盤中未完成 K 當收盤。
   （舊版以 17:30 為門檻，導致 16:02 排程同步把當日收盤列全數排除，
   資料日永遠落後一天——v2.9.55 修正。）
-- 假日（國定假日/颱風）無法由星期推算：expected 日期是「最晚應有」上限，
-  假日時同步抓不到新列屬正常，狀態面板會標示，不編造。
+- 假日依 engines/market_calendar.py 台股假日曆（2026/2027 證交所公告）
+  跳過；臨時休市（颱風）無法預寫，抓不到新列屬正常，面板標示不編造。
+  （v2.9.62 前無假日曆，12/28 開啟誤判應有 12/25 行憲紀念日資料。）
 - 自動同步有界：快取 < 850 檔時輪替補齊（每輪 300 檔、最多 3 輪）；
   僅資料落後時跑 1 輪（同步引擎本身優先挑落後/缺漏股）。
   同一 session 只自動觸發一次（session_state guard），避免 Streamlit
@@ -16,8 +17,7 @@
 """
 from __future__ import annotations
 
-import math
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time
 from typing import Any, Dict, Optional
 
 try:
@@ -41,44 +41,34 @@ def taipei_now(now: Optional[datetime] = None) -> datetime:
     return now
 
 
-def _prev_weekday(d: date) -> date:
-    d = d - timedelta(days=1)
-    while d.weekday() >= 5:
-        d -= timedelta(days=1)
-    return d
+from engines.market_calendar import (is_trading_day, latest_trading_day_on_or_before,
+                                     next_trading_day, prev_trading_day)
 
 
 def expected_latest_trading_day(now: Optional[datetime] = None) -> date:
     """目前時點資料庫最晚應有的日 K 日期。
 
-    - 工作日 13:30 後（含）：今天（已收盤，當日列應納入）。
-    - 工作日 13:30 前：前一個工作日（今日 K 未完成，不要求）。
-    - 週末：上週五。
-    國定假日無法由星期推算，此為上限；假日當天抓不到新列屬正常。
+    - 交易日 13:30 後（含）：今天（已收盤，當日列應納入）。
+    - 交易日 13:30 前：前一個交易日（今日 K 未完成，不要求）。
+    - 週末/假日：最近一個交易日（假日曆跳過休市日）。
     """
     local = taipei_now(now)
     today = local.date()
-    if today.weekday() < 5 and local.time() >= MARKET_CLOSE:
+    if is_trading_day(today) and local.time() >= MARKET_CLOSE:
         return today
-    if today.weekday() < 5:
-        return _prev_weekday(today)
-    # 週末往回找週五
-    d = today
-    while d.weekday() >= 5:
-        d -= timedelta(days=1)
-    return d
+    if is_trading_day(today):
+        return prev_trading_day(today)
+    # 週末/假日：最近一個交易日
+    return latest_trading_day_on_or_before(today)
 
 
 def next_expected_update(now: Optional[datetime] = None) -> datetime:
-    """下一個預期自動更新時點：下一個工作日 13:30 後（收盤後首次開啟）。"""
+    """下一個預期自動更新時點：下一個交易日 13:30 後（收盤後首次開啟）。"""
     local = taipei_now(now)
     candidate = datetime.combine(local.date(), MARKET_CLOSE)
-    if local < candidate and local.weekday() < 5:
+    if local < candidate and is_trading_day(local.date()):
         return candidate
-    d = local.date() + timedelta(days=1)
-    while d.weekday() >= 5:
-        d += timedelta(days=1)
-    return datetime.combine(d, MARKET_CLOSE)
+    return datetime.combine(next_trading_day(local.date()), MARKET_CLOSE)
 
 
 def _parse_date(value: Any) -> Optional[date]:
@@ -136,9 +126,10 @@ def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
             pass
     need = bool(reasons) and not throttled
     if cache_gap > 0:
-        rounds = min(MAX_AUTO_ROUNDS, math.ceil(cache_gap / ROUND_TICKERS))
-        if stale:
-            rounds = min(MAX_AUTO_ROUNDS, max(rounds, 1))
+        # v2.9.62：快取不足一律規劃滿 3 輪（每輪實際新增常 <300 檔，
+        # 以 gap/300 估輪數會停在 298 檔之類未達標狀態）；app 達標即
+        # 提前停止，不浪費。快取不足不受跨 session 節流限制（見上）。
+        rounds = MAX_AUTO_ROUNDS
     elif stale:
         rounds = 1
     else:

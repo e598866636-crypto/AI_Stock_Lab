@@ -10,7 +10,7 @@ v2.9.60 回補天數單一來源：BACKFILL_DAYS=40。sync_streak_history()
 預設、streak_summary() 計算視窗、UI 文案（parent 整合時引用本常數）
 一律用它，不再出現「UI 寫 40、實際同步 20」。
 安全性評估：首次回補 40 交易日＝80 次請求（每日 T86+TPEx 各一），
-逐日節流 0.35 秒避免 TWSE 高頻 403，雲端約 1–3 分鐘（spinner 顯示）；
+逐日節流 0.35 秒避免 TWSE 高頻 403，雲端實測約 5 分鐘（spinner 顯示進度）；
 已存日期不重抓，之後每日更新僅補最新 1 日（2 次請求）。
 """
 from __future__ import annotations
@@ -27,6 +27,7 @@ import pandas as pd
 import requests
 
 from engines.institutional import fetch_institutional_day
+from engines.market_calendar import is_trading_day
 from engines.name_fixes import clean_name
 
 logger = logging.getLogger(__name__)
@@ -191,7 +192,7 @@ def _names() -> dict:
 
 
 def sync_streak_history(days: int = BACKFILL_DAYS, db_path=None, session=None,
-                        throttle_seconds: float = 0.35) -> dict:
+                        throttle_seconds: float = 0.35, progress=None) -> dict:
     """確保最近 days 個交易日（上限 BACKFILL_DAYS）明細已存入 DB。
 
     已存日期跳過不重抓；只對缺漏日發請求（每日上市+上櫃各一次），
@@ -207,7 +208,9 @@ def sync_streak_history(days: int = BACKFILL_DAYS, db_path=None, session=None,
     fetched, missing, cursor, attempts, ensured = [], [], date.today(), 0, 0
     while ensured < days and attempts < days * 2 + 14:
         attempts += 1
-        if cursor.weekday() < 5:
+        if progress:
+            progress(ensured, days, cursor.isoformat())
+        if is_trading_day(cursor):
             if cursor.isoformat() in have:
                 ensured += 1
             else:

@@ -127,6 +127,59 @@ def parse_bfi82u(payload: dict, expected_date: str | None = None) -> dict:
     return out
 
 
+def parse_tpex_inst_summary(payload: dict, expected_roc_date: str | None = None) -> dict:
+    """上櫃三大法人買賣金額彙總（元）→ 億。TPEx 官方 summary 表。
+
+    列名含全形空白縮排子項（外資不含自營/自營自行/避險），只取合計列：
+    外資及陸資合計、投信、自營商合計、三大法人合計*。驗證買賣超=
+    買進-賣出、合計=三者加總，不符拋 ValueError 標缺項不硬湊。
+    2026-12-24 實抓：外資 +63.70、投信 -57.31、自營 +3.51、合計 +9.90 億。
+    """
+    tables = payload.get("tables") or []
+    if not tables:
+        raise ValueError("TPEx summary no tables")
+    table = tables[0]
+    if expected_roc_date and table.get("date") not in (None, expected_roc_date):
+        raise ValueError(f"TPEx summary date {table.get('date')} != {expected_roc_date}")
+    fields = [str(f).strip() for f in table.get("fields") or []]
+    try:
+        i_buy = next(i for i, f in enumerate(fields) if f.startswith("買進金額"))
+        i_sell = next(i for i, f in enumerate(fields) if f.startswith("賣出金額"))
+        i_diff = next(i for i, f in enumerate(fields) if f.startswith("買賣超"))
+    except StopIteration as exc:
+        raise ValueError(f"TPEx summary fields unexpected: {fields}") from exc
+    want = {"外資及陸資合計": "foreign", "投信": "trust",
+            "自營商合計": "dealer", "三大法人合計*": "total",
+            "三大法人合計": "total"}
+    out = {"foreign": None, "trust": None, "dealer": None, "total": None}
+    for row in table.get("data", []):
+        name = str(row[0]).strip()
+        if name not in want:
+            continue
+        buy, sell, diff = _num(row[i_buy]), _num(row[i_sell]), _num(row[i_diff])
+        if max(buy, sell) > 2e12:
+            raise ValueError("TPEx summary amount out of single-day range")
+        if abs((buy - sell) - diff) > 1e6:
+            raise ValueError("TPEx summary diff != buy-sell")
+        out[want[name]] = round(diff / 1e8, 2)
+    parts = [out[k] for k in ("foreign", "trust", "dealer")]
+    if out["total"] is not None and all(v is not None for v in parts):
+        if abs(sum(parts) - out["total"]) > 0.5:
+            raise ValueError("TPEx summary parts do not sum to total")
+    if out["foreign"] is None:
+        raise ValueError("TPEx summary no foreign row")
+    return out
+
+
+def combine_inst_cash(listed: dict, otc: dict) -> dict:
+    """上市+上櫃法人現貨金額（億）逐項加總；任一缺項該項為 None。"""
+    out = {}
+    for k in ("foreign", "trust", "dealer", "total"):
+        a, b = (listed or {}).get(k), (otc or {}).get(k)
+        out[k] = round(a + b, 2) if a is not None and b is not None else None
+    return out
+
+
 def parse_mi_turnover(payload: dict) -> float | None:
     """MI_INDEX type=MS 大盤統計「總計(1~15)」成交金額（元）→ 億。"""
     for table in payload.get("tables", []):
@@ -428,6 +481,12 @@ def _industry_map() -> dict:
 def fetch_chip_report(day: date, session=None) -> dict:
     """組裝單日盤後籌碼快報；各區塊獨立 try，失敗列 missing 不編造。"""
     report = {"date": day.isoformat(), "indices": {}, "futures": {}, "inst_cash": {},
+              "inst_cash_otc": {}, "inst_cash_combined": {},
+              "inst_cash_caliber": ("上市=TWSE BFI82U 集中市場、上櫃=TPEx 三大法人"
+                                    "買賣金額彙總、合計=上市+上櫃；官方盤後統計"
+                                    "可能事後修正（如 2026-12-24 上市投信初報"
+                                    " -27.09 億、晚間修正 -49.90 億），以抓取當下"
+                                    "最終統計為準"),
               "inst_futures": {}, "retail": {}, "sectors": [], "missing": [],
               "pc_ratio": None, "pc_detail": {}, "pc_ratio_caliber": PC_RATIO_CALIBER,
               "large_traders": {}, "vix": None, "vix_detail": {},
@@ -454,6 +513,13 @@ def fetch_chip_report(day: date, session=None) -> dict:
         report["inst_cash"] = parse_bfi82u(payload, expected_date=ymd)
         if report["inst_cash"].get("foreign") is None:
             raise ValueError("no inst cash")
+
+    def _cash_otc():
+        # TPEx summary 不帶 response 參數（帶了會 525）；日期 yyyy/MM/dd
+        payload = _get(session, "https://www.tpex.org.tw/www/zh-tw/insti/summary",
+                       {"date": slash}).json()
+        roc = f"{day.year - 1911}/{day.month:02d}/{day.day:02d}"
+        report["inst_cash_otc"] = parse_tpex_inst_summary(payload, roc)
 
     def _futures():
         contracts = parse_fut_contracts_csv(_get(
@@ -532,7 +598,8 @@ def fetch_chip_report(day: date, session=None) -> dict:
             raise ValueError("no sectors")
 
     sections = (("指數", _indices), ("櫃買指數", _otc),
-                ("三大法人現貨", _cash), ("期貨", _futures),
+                ("三大法人現貨(上市)", _cash), ("三大法人現貨(上櫃)", _cash_otc),
+                ("期貨", _futures),
                 ("前五大/前十大交易人", _large_traders),
                 ("散戶指標", _retail), ("PC ratio", _pc), ("VIX", _vix),
                 ("類股占比", _sectors))
@@ -549,6 +616,8 @@ def fetch_chip_report(day: date, session=None) -> dict:
     taiex = (report["indices"].get("taiex") or {}).get("close")
     if report["futures"].get("close") and taiex:
         report["futures"]["basis"] = round(report["futures"]["close"] - taiex, 2)
+    report["inst_cash_combined"] = combine_inst_cash(
+        report.get("inst_cash"), report.get("inst_cash_otc"))
     return report
 
 
@@ -559,7 +628,8 @@ def latest_chip_report(session=None, lookback: int = 7) -> dict:
     避免盤前/假日對每個候選日都跑全部九個區塊（曾逾 30 秒）。"""
     cursor = date.today()
     for _ in range(lookback):
-        if cursor.weekday() < 5:
+        from engines.market_calendar import is_trading_day as _is_td
+        if _is_td(cursor):
             try:
                 payload = _get(session, "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX",
                                {"date": cursor.strftime("%Y%m%d"), "type": "IND",
