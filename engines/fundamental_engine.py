@@ -178,6 +178,32 @@ class FundamentalEngine:
     # 1. 原始欄位抓取
     # ==========================================
     @staticmethod
+    def _snapshot_from_official(code, resolved, official) -> dict:
+        """yfinance 全缺時以官方快照組快照；其餘欄位 NaN 明示缺項。"""
+        from datetime import date as _date
+        nan = np.nan
+        rev_yoy = official.get("revenue_yoy_pct")
+        return {
+            "status": "ok",
+            "source": "TWSE/TPEx 官方 OpenAPI 快照（yfinance 無資料）",
+            "fetched_date": _date.today().isoformat(),
+            "resolved_symbol": resolved,
+            "eps_ttm": official.get("eps_basic_cumulative", nan),
+            "pe_ttm": official.get("pe_ratio", nan),
+            "pe_forward": nan,
+            "price_to_book": official.get("price_to_book", nan),
+            "book_value_per_share": nan, "market_cap": nan,
+            "shares_outstanding": nan, "estimated_capital": nan,
+            "revenue_ttm": nan,
+            "revenue_growth_yoy": (rev_yoy / 100.0 if rev_yoy is not None else nan),
+            "roa": nan, "roe": nan, "gross_margin": nan,
+            "operating_margin": nan, "debt_to_equity": nan,
+            "debt_ratio_pct": nan,
+            "official_fundamentals": official,
+            "dividend_yield_pct": official.get("dividend_yield_pct"),
+        }
+
+    @staticmethod
     def get_fundamental_snapshot(stock_code: str) -> dict:
         """
         回傳單一股票的基本面/財務面原始欄位快照。
@@ -195,7 +221,18 @@ class FundamentalEngine:
             resolved = None
 
         if not info:
-            return {"status": "unavailable", "resolved_symbol": resolved}
+            # v2.9.77：yfinance 無資料時以官方 OpenAPI 快照補強，
+            # 仍無才回 unavailable，不編造。
+            try:
+                from engines.official_fundamentals import get_official_fundamentals
+                official = get_official_fundamentals(code)
+            except Exception:
+                official = {"status": "unavailable"}
+            if official.get("status") != "ok":
+                return {"status": "unavailable", "resolved_symbol": resolved}
+            info = {}
+            resolved = resolved or code
+            return FundamentalEngine._snapshot_from_official(code, resolved, official)
 
         f = FundamentalEngine._to_float
 
@@ -224,10 +261,33 @@ class FundamentalEngine:
             debt_ratio_report = {"status": "insufficient_data"}
         debt_ratio_pct = debt_ratio_report.get("debt_ratio_pct", np.nan) if debt_ratio_report.get("status") == "ok" else np.nan
 
+        # v2.9.77 官方補強：僅填 yfinance 缺值欄位並標來源
+        official = {}
+        try:
+            from engines.official_fundamentals import get_official_fundamentals
+            _off = get_official_fundamentals(code)
+            if _off.get("status") == "ok":
+                official = _off
+        except Exception:
+            official = {}
+        filled = []
+        if pd.isna(pe_ttm) and official.get("pe_ratio") is not None:
+            pe_ttm = official["pe_ratio"]; filled.append("本益比")
+        if pd.isna(pb) and official.get("price_to_book") is not None:
+            pb = official["price_to_book"]; filled.append("股價淨值比")
+        if pd.isna(eps) and official.get("eps_basic_cumulative") is not None:
+            eps = official["eps_basic_cumulative"]; filled.append("基本每股盈餘（累計）")
+        if pd.isna(revenue_growth) and official.get("revenue_yoy_pct") is not None:
+            revenue_growth = official["revenue_yoy_pct"] / 100.0
+            filled.append("月營收年增率")
+
         from datetime import date as _date
         return {
             "status": "ok",
-            "source": "yfinance 財務摘要（Yahoo Finance）",
+            "source": "yfinance 財務摘要（Yahoo Finance）" + (
+                f"＋官方補強：{'、'.join(filled)}（TWSE/TPEx OpenAPI）" if filled else ""),
+            "official_fundamentals": official,
+            "dividend_yield_pct": official.get("dividend_yield_pct"),
             "fetched_date": _date.today().isoformat(),
             "resolved_symbol": resolved,
             "eps_ttm": eps,

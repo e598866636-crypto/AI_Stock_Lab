@@ -1,0 +1,165 @@
+"""engines/official_fundamentals.py — 官方基本面補強（v2.9.77）。
+
+yfinance 對台股基本面覆蓋不穩（EPS/PE/PB/營收常缺）。本模組改以
+TWSE/TPEx 官方 OpenAPI 快照補強，僅在 yfinance 缺值時填補並標來源：
+
+- 上市本益比/殖利率/股價淨值比：TWSE OpenAPI /exchangeReport/BWIBBU_ALL
+- 上櫃本益比/殖利率/股價淨值比：TPEx OpenAPI /tpex_mainboard_peratio_analysis
+- 月營收（當月/月增/年增/累計年增）：TWSE t187ap05_L、TPEx mopsfin_t187ap05_O
+- 基本每股盈餘（累計）：TWSE t187ap06_L_ci、TPEx mopsfin_t187ap06_O_ci（一般業）
+
+限制（誠實標示）：官方端點為「最新一期全市場快照」，無歷史參數；
+財報依產業分檔，本模組僅一般業（_ci），金融/保險/證券等產業 EPS
+可能缺項；申報期間未申報公司不在檔內。抓取失敗回缺項，不編造。
+環境變數 TQAI_DISABLE_OFFICIAL_FUNDAMENTALS=1 可停用（測試用）。
+"""
+import os
+import time
+
+LOGIC_VERSION = 77
+
+_TWSE = "https://openapi.twse.com.tw/v1"
+_TPEX = "https://www.tpex.org.tw/openapi/v1"
+_CACHE = {}
+_TTL = 1800
+
+
+def _num(value):
+    try:
+        if value in (None, "", "-", "--"):
+            return None
+        return float(str(value).replace(",", "").replace("%", ""))
+    except (TypeError, ValueError):
+        return None
+
+
+def parse_valuation_rows(rows, *, code_key, pe_key, yield_key, pb_key, date_key="Date"):
+    """純函數：估值快照列 -> {code: {...}}，供測試與解析共用。"""
+    out = {}
+    for r in rows or []:
+        code = str(r.get(code_key, "")).strip()
+        if not code:
+            continue
+        out[code] = {
+            "pe_ratio": _num(r.get(pe_key)),
+            "dividend_yield_pct": _num(r.get(yield_key)),
+            "price_to_book": _num(r.get(pb_key)),
+            "valuation_date": str(r.get(date_key, "")).strip() or None,
+        }
+    return out
+
+
+def parse_revenue_rows(rows):
+    """純函數：月營收彙總列（中文字段，上市/上櫃同格式）。"""
+    out = {}
+    for r in rows or []:
+        code = str(r.get("公司代號", "")).strip()
+        if not code:
+            continue
+        out[code] = {
+            "revenue_month": str(r.get("資料年月", "")).strip() or None,
+            "monthly_revenue_thousand": _num(r.get("營業收入-當月營收")),
+            "revenue_mom_pct": _num(r.get("營業收入-上月比較增減(%)")),
+            "revenue_yoy_pct": _num(r.get("營業收入-去年同月增減(%)")),
+            "revenue_cum_yoy_pct": _num(r.get("累計營業收入-前期比較增減(%)")),
+        }
+    return out
+
+
+def parse_eps_rows(rows, *, code_key="公司代號"):
+    """純函數：綜合損益表列 -> 累計基本 EPS（一般業）。"""
+    out = {}
+    for r in rows or []:
+        code = str(r.get(code_key, "")).strip()
+        if not code:
+            continue
+        out[code] = {
+            "eps_basic_cumulative": _num(r.get("基本每股盈餘（元）")),
+            "eps_year": str(r.get("年度", r.get("Year", ""))).strip() or None,
+            "eps_season": str(r.get("季別", r.get("Season", ""))).strip() or None,
+        }
+    return out
+
+
+def _fetch_json(url, timeout=20):
+    import requests
+    resp = requests.get(url, timeout=timeout,
+                        headers={"User-Agent": "TQAI/2.9.77 (official open data)"})
+    resp.raise_for_status()
+    data = resp.json()
+    return data if isinstance(data, list) else []
+
+
+def _cached(key, loader):
+    now = time.time()
+    hit = _CACHE.get(key)
+    if hit and now - hit[0] < _TTL:
+        return hit[1]
+    try:
+        value = loader()
+    except Exception:
+        value = {}
+    _CACHE[key] = (now, value)
+    return value
+
+
+def get_official_fundamentals(code: str) -> dict:
+    """回傳單檔官方基本面補強欄位；無資料回 {'status': 'unavailable'}。"""
+    if os.environ.get("TQAI_DISABLE_OFFICIAL_FUNDAMENTALS") == "1":
+        return {"status": "unavailable", "reason": "disabled"}
+    code = str(code).strip().upper().replace(".TW", "").replace(".TWO", "")
+
+    def _valuation():
+        merged = {}
+        try:
+            merged.update(parse_valuation_rows(
+                _fetch_json(f"{_TWSE}/exchangeReport/BWIBBU_ALL"),
+                code_key="Code", pe_key="PEratio",
+                yield_key="DividendYield", pb_key="PBratio"))
+        except Exception:
+            pass
+        try:
+            for k, v in parse_valuation_rows(
+                    _fetch_json(f"{_TPEX}/tpex_mainboard_peratio_analysis"),
+                    code_key="SecuritiesCompanyCode", pe_key="PriceEarningRatio",
+                    yield_key="YieldRatio", pb_key="PriceBookRatio").items():
+                merged.setdefault(k, v)
+        except Exception:
+            pass
+        return merged
+
+    def _revenue():
+        merged = {}
+        for url in (f"{_TWSE}/opendata/t187ap05_L", f"{_TPEX}/mopsfin_t187ap05_O"):
+            try:
+                for k, v in parse_revenue_rows(_fetch_json(url)).items():
+                    merged.setdefault(k, v)
+            except Exception:
+                continue
+        return merged
+
+    def _eps():
+        merged = {}
+        try:
+            merged.update(parse_eps_rows(_fetch_json(f"{_TWSE}/opendata/t187ap06_L_ci")))
+        except Exception:
+            pass
+        try:
+            for k, v in parse_eps_rows(
+                    _fetch_json(f"{_TPEX}/mopsfin_t187ap06_O_ci"),
+                    code_key="SecuritiesCompanyCode").items():
+                merged.setdefault(k, v)
+        except Exception:
+            pass
+        return merged
+
+    result = {}
+    result.update(_cached("valuation", _valuation).get(code, {}))
+    result.update(_cached("revenue", _revenue).get(code, {}))
+    result.update(_cached("eps", _eps).get(code, {}))
+    result = {k: v for k, v in result.items() if v is not None}
+    if not result:
+        return {"status": "unavailable", "reason": "官方快照無此代碼或抓取失敗"}
+    result["status"] = "ok"
+    result["source"] = "TWSE/TPEx 官方 OpenAPI 快照（估值/月營收/一般業損益表）"
+    return result
