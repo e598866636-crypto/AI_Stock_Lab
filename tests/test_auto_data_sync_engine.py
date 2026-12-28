@@ -248,7 +248,8 @@ def test_stale_ticker_is_selected_before_fresh_tickers_outside_rotation_window(t
     db = tmp_path / "stale_first.db"
     _add_directory(db)
     today = AutoDataSyncEngine._now().date()
-    fresh_date = (today - pd.Timedelta(days=1)).isoformat()
+    from engines.auto_update import expected_latest_trading_day
+    fresh_date = expected_latest_trading_day().isoformat()
     stale_date = "2025-01-03"
     for ticker, symbol, last_date, price in [
         ("2317", "2317.TW", fresh_date, 100.0),

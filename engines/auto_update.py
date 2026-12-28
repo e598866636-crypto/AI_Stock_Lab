@@ -85,7 +85,7 @@ def _parse_date(value: Any) -> Optional[date]:
 STALE_RETRY_HOURS = 6  # 快取已足但來源落後（假日等）時，跨 session 最多 6 小時自動重試一次
 
 
-def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
+def auto_update_decision(cached_tickers: Any, latest_data_date: Any, lagging_count: Any = 0,
                          now: Optional[datetime] = None,
                          already_attempted: bool = False,
                          last_attempt_at: Any = None) -> Dict[str, Any]:
@@ -103,7 +103,9 @@ def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
         cached = 0
     latest = _parse_date(latest_data_date)
     cache_gap = max(0, CACHE_TARGET_TICKERS - cached)
-    stale = latest is None or latest < expected
+    try: lagging = max(0, int(lagging_count or 0))
+    except (TypeError, ValueError): lagging = 0
+    stale = latest is None or latest < expected or lagging > 0
     reasons = []
     if cache_gap > 0:
         reasons.append(f"快取僅 {cached} 檔，低於全市場門檻 {CACHE_TARGET_TICKERS} 檔")
@@ -111,6 +113,8 @@ def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
         reasons.append("尚無行情資料日期")
     elif stale:
         reasons.append(f"資料日期 {latest.isoformat()} 落後應有日期 {expected.isoformat()}")
+    if lagging:
+        reasons.append(f"{lagging} 檔最新日K落後應有收盤日 {expected.isoformat()}，優先補同步落後檔")
     # 跨 session 節流：快取已達門檻、只是資料落後（可能假日或來源未更新）時，
     # 6 小時內已自動嘗試過就不再重跑；快取不足（重啟歸零）不受節流限制。
     throttled = False
@@ -131,7 +135,7 @@ def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
         # 提前停止，不浪費。快取不足不受跨 session 節流限制（見上）。
         rounds = MAX_AUTO_ROUNDS
     elif stale:
-        rounds = 1
+        rounds = min(MAX_AUTO_ROUNDS, max(1, -(-lagging // ROUND_TICKERS)))
     else:
         rounds = 0
     should_run = need and not already_attempted
@@ -145,7 +149,7 @@ def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
         "latest_data_date": latest.isoformat() if latest else None,
         "cached_tickers": cached,
         "cache_gap": cache_gap,
-        "stale": stale,
+        "stale": stale, "lagging_count": lagging,
         "already_attempted": bool(already_attempted),
         "throttled": throttled,
         "next_expected_update": next_expected_update(local).isoformat(timespec="minutes"),

@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""個股工作區拆分第二步（v2.9.89）：自選狀態機＋交易日誌頁籤區塊。
+"""個股工作區拆分第二步（v2.9.90）：自選狀態機＋交易日誌頁籤區塊。
 
 自 ui_stock_workspace.render_stock_workspace 抽離，行為不變；
 st／DatabaseEngine／df_display 由呼叫端注入。
 """
-LOGIC_VERSION = 89
+LOGIC_VERSION = 90
 
 
 def render_watchlist_journal(st, *, ticker, DatabaseEngine, df_display):

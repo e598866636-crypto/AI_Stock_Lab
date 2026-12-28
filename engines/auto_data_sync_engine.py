@@ -611,9 +611,14 @@ class AutoDataSyncEngine:
             age_days = ((as_of or cls._now().date()) - date.fromisoformat(str(latest)[:10])).days
         except (TypeError, ValueError):
             return True
-        # Future-dated local rows are also prioritized: they indicate time-zone or
-        # source-data problems and must not be treated as fresh valid market data.
-        return age_days < 0 or age_days > cls.STALE_PRIORITY_AGE_DAYS
+        # v2.9.90: stale = latest bar before expected session (12/24 on 12/28
+        # is 4 calendar days but one session behind; old >4d rule missed 502).
+        try:
+            from engines.auto_update import expected_latest_trading_day
+            expected = expected_latest_trading_day(cls._now())
+            return date.fromisoformat(str(latest)[:10]) < expected or age_days < 0
+        except (ImportError, OSError, TypeError, ValueError):
+            return age_days < 0 or age_days > cls.STALE_PRIORITY_AGE_DAYS
 
     @classmethod
     def _select_for_sync(cls, items: List[Dict[str, str]], universe: str, max_tickers: int,
