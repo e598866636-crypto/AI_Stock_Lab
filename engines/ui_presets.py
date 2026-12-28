@@ -7,6 +7,8 @@
 純函數、無 Streamlit 依賴，可單元測試。
 """
 
+LOGIC_VERSION = 66  # v2.9.66；app 以此偵測熱重載舊模組
+
 KZONE_PRESETS = {
     "趨勢量價": ["成交量", "MACD", "KD"],
     "籌碼": ["成交量", "外資", "投信", "自營商"],
@@ -30,6 +32,17 @@ def push_recent(recent, code, name="", limit=8):
     for item in recent or []:
         if str(item.get("code", "")).strip() != code:
             out.append({"code": str(item["code"]), "name": str(item.get("name", ""))})
+    return out[: max(int(limit), 1)]
+
+
+def dedupe_recent(recent, limit=8):
+    """最近查詢去重（保留首次出現順序）：舊 session 可能含重複代號。"""
+    seen, out = set(), []
+    for item in recent or []:
+        code = str((item or {}).get("code", "")).strip()
+        if code and code not in seen:
+            seen.add(code)
+            out.append({"code": code, "name": str(item.get("name", ""))})
     return out[: max(int(limit), 1)]
 
 

@@ -24,6 +24,16 @@ from engines.chip_engine import ChipEngine
 from engines.chip_flow_engine import ChipFlowEngine
 from engines.industry_engine import IndustryEngine
 from engines.name_engine import NameEngine
+# v2.9.66：雲端熱重載可能沿用舊版 name_engine（市場別回「上市/上櫃」），
+# 以 LOGIC_VERSION 守衛強制 reload 一次。
+try:
+    import engines.name_engine as _name_mod
+    if getattr(_name_mod, "LOGIC_VERSION", 0) < 66:
+        import importlib as _il_name
+        _il_name.reload(_name_mod)
+        NameEngine = _name_mod.NameEngine
+except Exception:
+    pass
 from engines.timeframe_engine import TimeframeEngine
 from engines.fundamental_engine import FundamentalEngine
 from engines.etf_engine import ETFEngine
@@ -124,7 +134,7 @@ def _render_wantgoo_links(keys=None, ticker=None):
         st.caption(f"玩股網連結暫無法產生：{_e}")
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.65"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.66"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -349,7 +359,7 @@ section[data-testid="stSidebar"] .stRadio label{border-radius:10px;padding:6px 1
 
 <div class="tqai-global-header">
   <div><div class="tqai-global-brand">TQAI PRO　／　QUANTITATIVE DECISION STUDIO</div><div class="tqai-global-sub">資料可信度　→　研究證據　→　風險決策　→　事後驗證</div></div>
-  <div class="tqai-version-pill">ENTERPRISE · v2.9.65</div>
+  <div class="tqai-version-pill">ENTERPRISE · v2.9.66</div>
 </div>
 """, unsafe_allow_html=True)
 
@@ -492,7 +502,15 @@ with st.sidebar:
     st.markdown("---")
     
     if mode == "🔍 個股深度分析":
-        _recent = st.session_state.get("recent_stocks") or []
+        try:
+            import engines.ui_presets as _uip_mod
+            if getattr(_uip_mod, "LOGIC_VERSION", 0) < 66:
+                import importlib as _il_uip
+                _il_uip.reload(_uip_mod)
+            _recent = _uip_mod.dedupe_recent(st.session_state.get("recent_stocks"))
+            st.session_state["recent_stocks"] = _recent
+        except Exception:
+            _recent = st.session_state.get("recent_stocks") or []
         if _recent:
             st.caption("🕘 最近查詢（快速切換）")
             # v2.9.65：側欄寬度有限，4 欄 chips 標籤被截斷無法辨識；
@@ -504,8 +522,12 @@ with st.sidebar:
                         f"{_r['code']}\n{_r.get('name','')}".strip(),
                         key=f"recent_{_r['code']}", width="stretch"):
                     st.session_state["stock_search_input"] = _r["code"]
-        for _i, (_code, _nm) in enumerate([("2330", "台積電"), ("2317", "鴻海"),
-                                           ("2454", "聯發科"), ("0050", "台灣50")]):
+        # v2.9.66：快速按鈕排除已在最近查詢者，避免 2330 重複出現兩排。
+        _recent_codes = {str(_r.get("code")) for _r in _recent}
+        _quick_list = [(_c, _n) for _c, _n in [("2330", "台積電"), ("2317", "鴻海"),
+                                                ("2454", "聯發科"), ("0050", "台灣50")]
+                       if _c not in _recent_codes]
+        for _i, (_code, _nm) in enumerate(_quick_list):
             if _i % 2 == 0:
                 _quick = st.columns(2)
             if _quick[_i % 2].button(f"{_code}\n{_nm}", key=f"quick_{_code}",
@@ -540,7 +562,11 @@ with st.sidebar:
             st.caption(f"🔎 已將「{search_input.strip()}」解析為 [{ticker}] {resolved_name}")
 
         if ticker:
-            from engines.ui_presets import push_recent as _push_recent
+            import engines.ui_presets as _uip2
+            if getattr(_uip2, "LOGIC_VERSION", 0) < 66:
+                import importlib as _il_uip2
+                _il_uip2.reload(_uip2)
+            _push_recent = _uip2.push_recent
             st.session_state["recent_stocks"] = _push_recent(
                 st.session_state.get("recent_stocks"), ticker,
                 NameEngine.get_name(ticker) or "")
@@ -1063,7 +1089,7 @@ if mode == "🚀 百倍股研究室":
 if mode == "🧰 資料修復中心":
     current_report = _data_health or {"status": "unknown", "issues": []}
     st.markdown("""<section class="tqai-page-hero">
-      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.65</div><h1>資料診斷與修復中心</h1>
+      <div class="tqai-eyebrow">DATA HEALTH & REPAIR · v2.9.66</div><h1>資料診斷與修復中心</h1>
       <p>依照「診斷 → 同步 → 修復 → 驗收」完成資料維護。所有修復都保留來源證據；不確定的價格、ETF 身分與持股變化不會被猜測補值。</p>
       <div class="tqai-hero-steps"><span>1 診斷問題</span><span>2 同步官方來源</span><span>3 修復或隔離</span><span>4 重新驗收</span></div>
     </section>""", unsafe_allow_html=True)
@@ -3465,7 +3491,8 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
         _kz_ph = _stale_guard("kzone_signature",
                               (_preset_name, tuple(_panels), _range_days, _buy_th, _sell_th),
                               _kz_label)
-        recent_df = _add_trend(df).tail(_range_days)
+        _full_trend_df = _add_trend(df)
+        recent_df = _full_trend_df.tail(_range_days).copy()
         if any(_p in _panels for _p in ("外資", "投信", "自營商")):
             try:
                 from engines.institutional import fetch_institutional_history
@@ -3479,13 +3506,20 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
             except Exception:
                 st.caption("法人資料抓取失敗，子圖留空。")
         try:
-            from engines.trend_signals import classify_strength, compute_trend_markers
-            recent_df = compute_trend_markers(recent_df, _buy_th, _sell_th)
+            import engines.trend_signals as _ts_mod
+            if getattr(_ts_mod, "LOGIC_VERSION", 0) < 66:
+                import importlib as _il_ts
+                _il_ts.reload(_ts_mod)
+            classify_strength = _ts_mod.classify_strength
+            # v2.9.66：先以完整歷史計算波段標記再截取區間，波段切分
+            # 不受顯示視窗起點影響；定義為波段最高分，門檻單調。
+            _marked_full = _ts_mod.compute_trend_markers(_full_trend_df, _buy_th, _sell_th)
+            recent_df["marker"] = _marked_full["marker"].tail(_range_days).values
             _strength = classify_strength(recent_df)
             _nb = int((recent_df["marker"] == "B").sum())
             _ns = int((recent_df["marker"] == "S").sum())
             st.caption(f"趨勢狀態：{_strength}｜區間內 B 標記 {_nb} 個（門檻 {_buy_th}）、"
-                       f"S 標記 {_ns} 個（門檻 {_sell_th}；遲滯狀態機，每波段至多一個）。"
+                       f"S 標記 {_ns} 個（門檻 {_sell_th}；波段最高分定義，每波段至多一個，門檻提高標記不增）。"
                        "連續同向標記代表趨勢延續，單一標記可能是雜訊；"
                        "震盪盤容易反覆觸發，適合波段觀察、不適合當沖短線。標記為狀態描述，非買賣建議。")
         except Exception:
@@ -3768,7 +3802,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
 
 if mode == "🤖 自動資料更新":
     st.markdown("""<section class='tqai-page-hero'>
-      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.65</div>
+      <div class='tqai-eyebrow'>AUTOMATED DATA PIPELINE · v2.9.66</div>
       <h1>自動資料更新</h1>
       <p>把官方名錄、輪替式歷史日 K、加權指數、到期的 TDCC 集保持股與 ETF 事件分類串成可追蹤資料管線。每次執行都會記錄結果並重新檢查資料品質。</p>
       <div class='tqai-hero-steps'><span>1 選擇來源</span><span>2 分批調取</span><span>3 寫入 SQLite</span><span>4 品質驗收</span></div>
