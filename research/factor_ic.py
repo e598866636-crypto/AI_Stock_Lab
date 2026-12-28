@@ -97,7 +97,7 @@ def build_panel(db_path: str) -> pd.DataFrame:
 
 
 def main():
-    db_path = sys.argv[1] if len(sys.argv) > 1 else "data/tqai.db"
+    db_path = sys.argv[1] if len(sys.argv) > 1 else __import__("engines.config",fromlist=["DEFAULT_DB_PATH"]).DEFAULT_DB_PATH
     panel = build_panel(db_path)
     print(f"觀測 {len(panel)}，股票 {panel['ticker'].nunique()} 檔")
     print("IC 為逐日橫截面 Spearman；NO=非重疊樣本（每 horizon 日取一日）")

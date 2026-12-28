@@ -30,3 +30,4 @@ Thumbs.db
 .idea/
 .vscode/
 data/notice_disposal_cache.json
+!data/tqai_seed.db  # 種子DB（無使用者紀錄）隨包發佈

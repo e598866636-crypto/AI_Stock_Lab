@@ -7,7 +7,7 @@ ImportError。v2.9.73 另加排行結果條件簽章提示（舊數字不冒充�
 """
 import plotly.graph_objects as fgo
 
-LOGIC_VERSION = 86
+LOGIC_VERSION = 87
 
 
 def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
@@ -83,7 +83,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
         st.caption("依官方產業分類彙總本機快取成分股；色階＝相對指標（強勢占比/平均趨勢強度指數/交集占比/平均60日漲幅，紅=相對高、綠=相對低），絕對檔數僅格內標註不著色。成分為快取子集（排除指數/ETF/K線不足），覆蓋對帳見下方；檔數少的產業代表性有限。")
         try:
             import sqlite3 as _sq2
-            _conn2 = _sq2.connect("data/tqai.db")
+            _conn2 = _sq2.connect(__import__("engines.config",fromlist=["DEFAULT_DB_PATH"]).DEFAULT_DB_PATH)
             _dir = __import__("pandas").read_sql("SELECT code, industry, is_etf FROM stock_directory", _conn2)
             _cache2 = __import__("pandas").read_sql("SELECT ticker, COUNT(*) AS bars FROM stock_prices GROUP BY ticker", _conn2)
             _conn2.close()

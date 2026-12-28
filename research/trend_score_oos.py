@@ -120,7 +120,7 @@ def quarterly_schedule(cutoff: str = DEFAULT_CUTOFF, oos_trading_days: int = 0) 
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="trend_score 季度 OOS 驗證")
-    parser.add_argument("--db", default="data/tqai.db")
+    parser.add_argument("--db", default=__import__("engines.config",fromlist=["DEFAULT_DB_PATH"]).DEFAULT_DB_PATH)
     parser.add_argument("--cutoff", default=DEFAULT_CUTOFF)
     parser.add_argument("--out", default=None, help="JSON 輸出路徑（選填）")
     parser.add_argument("--check-schedule", action="store_true",

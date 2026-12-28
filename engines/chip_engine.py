@@ -825,7 +825,7 @@ class ChipEngine:
     # 董監事／大股東持股與設質分析（v2.9 新增，資料源：證交所董監持股開放資料）
     # ==========================================
     @staticmethod
-    def _fetch_insider_holdings_full(use_cache: bool = True, max_age_hours: float = 20) -> pd.DataFrame:
+    def _fetch_insider_holdings_full(use_cache: bool = True, max_age_hours: float = 20, db_path: str = None) -> pd.DataFrame:
         """
         抓取證交所「上市公司董監事持股餘額明細資料」全市場單一CSV快照
         （每月更新）。同一份資料涵蓋全部上市公司的每一位董監事/經理人/
@@ -841,8 +841,8 @@ class ChipEngine:
             if cached is not None:
                 try:
                     return pd.DataFrame(cached["payload"]["records"])
-                except Exception:
-                    logger.exception('suppressed exception in %s', __name__)
+                except (KeyError, TypeError, ValueError):
+                    logger.exception('insider cache parse failed; refetching')
 
         try:
             resp = ChipEngine._get_with_retry(ChipEngine.TWSE_INSIDER_HOLDINGS_URL, timeout=30)
@@ -892,7 +892,7 @@ class ChipEngine:
         return df
 
     @staticmethod
-    def get_insider_holdings(stock_code: str, use_cache: bool = True) -> dict:
+    def get_insider_holdings(stock_code: str, use_cache: bool = True, db_path: str = None) -> dict:
         """
         🏛️ 董監事／大股東持股與設質分析 (Insider Holdings & Pledge Analysis)
 
@@ -913,7 +913,7 @@ class ChipEngine:
              需要搭配財報、產業狀況等其他資訊綜合判斷，不構成投資建議。
         """
         stock_code_clean = str(stock_code).split(".")[0].strip()
-        full_df = ChipEngine._fetch_insider_holdings_full(use_cache=use_cache)
+        full_df = ChipEngine._fetch_insider_holdings_full(use_cache=use_cache, db_path=db_path)
         if full_df.empty:
             detail = ChipEngine._last_fetch_error.get("insider", "未知原因")
             return {

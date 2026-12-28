@@ -36,7 +36,7 @@ def fetch(symbol, end):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--write", action="store_true")
-    ap.add_argument("--db", default="data/tqai.db")
+    ap.add_argument("--db", default=__import__("engines.config",fromlist=["DEFAULT_DB_PATH"]).DEFAULT_DB_PATH)
     ap.add_argument("--end", default="2026-12-25", help="exclusive end date")
     args = ap.parse_args()
     conn = sqlite3.connect(args.db)

@@ -43,10 +43,8 @@ class DatabaseEngine:
     搞不清楚是誰做的決定）。
     """
 
-    # TQAI_DB_PATH：測試或特殊部署可改寫資料庫位置（預設為專案根目錄下的 data/tqai.db）
-    DEFAULT_DB_PATH = os.environ.get("TQAI_DB_PATH") or os.path.join(
-        os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "tqai.db"
-    )
+    # v2.9.87：路徑集中於 engines.config（TQAI_DB_PATH 可覆寫）
+    from engines.config import DEFAULT_DB_PATH
 
     # ==========================================
     # 連線與資料表初始化
@@ -200,6 +198,20 @@ class DatabaseEngine:
         """)
         # v2.9.82：每日筆記（儀表板吸收）——本機 DB 保存；Streamlit Cloud
         # 檔案系統不持久，重啟/重新部署可能遺失，UI 明示並提供下載備份。
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS signal_ledger (
+                signal_date TEXT NOT NULL,
+                code TEXT NOT NULL,
+                signal_name TEXT NOT NULL,
+                score REAL,
+                close_price REAL,
+                frozen_at TEXT NOT NULL,
+                ret_5d REAL,
+                ret_20d REAL,
+                reconciled_at TEXT,
+                PRIMARY KEY (signal_date, code, signal_name)
+            )
+        """)
         cur.execute("""
             CREATE TABLE IF NOT EXISTS daily_notes (
                 note_date TEXT PRIMARY KEY,

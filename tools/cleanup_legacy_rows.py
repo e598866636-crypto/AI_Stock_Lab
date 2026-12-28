@@ -20,7 +20,7 @@ from engines.legacy_cleanup import apply_cleanup, scan_legacy_rows  # noqa: E402
 
 def main():
     ap = argparse.ArgumentParser(description="舊資料列清理（預設 dry-run）")
-    ap.add_argument("--db", default="data/tqai.db")
+    ap.add_argument("--db", default=__import__("engines.config",fromlist=["DEFAULT_DB_PATH"]).DEFAULT_DB_PATH)
     ap.add_argument("--apply", action="store_true", help="實際刪除（先備份）")
     ap.add_argument("--include-zero-volume", action="store_true")
     args = ap.parse_args()

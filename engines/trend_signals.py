@@ -101,7 +101,9 @@ def classify_strength(df: pd.DataFrame) -> str:
     return "中性"
 
 
-def scan_cached_strength(db_path: str = "data/tqai.db", min_bars: int = 80, exclude_etf: bool = True):
+def scan_cached_strength(db_path: str = None, min_bars: int = 80, exclude_etf: bool = True):
+    from engines.config import resolve_db_path
+    db_path = resolve_db_path(db_path)
     """篩選本機快取股票的趨勢強弱（條件交集基礎資料）。
 
     回傳 DataFrame：代號, 名稱, 收盤, trend_score, 60日漲幅%, 狀態, 日期，
