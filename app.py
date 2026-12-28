@@ -8,6 +8,7 @@ import plotly.graph_objects as fgo
 from engines.logging_config import get_logger
 logger = get_logger(__name__)
 from engines.ui_search_helpers import _resolve_stock_search, _resolve_custom_scan_list
+from engines.ui_format_helpers import format_metric_value, format_stars, trend_state_label, EXPERIMENTAL_SCORE_WARNING
 from engines.data_engine import DataEngine
 from engines.indicator_engine import IndicatorEngine
 from engines.structure_engine import StructureEngine
@@ -439,7 +440,7 @@ with st.sidebar:
     st.caption("先確認資料，再做分析；分數不等於機率。")
     # v2.9.52 功能審計：日常看盤在前、研究實驗降級在後、維護最後
     mode_options = ["🏠 操作總覽", "🎯 Anna 股票操作區", "🔍 個股深度分析", "🏆 全市場排行榜", "📊 籌碼戰情室", "📰 盤後籌碼快報", "🔁 連買連賣統計",
-                    "📡 全台股掃描", "🌍 總經戰情室", "📰 自選股新聞中心",
+                    "📡 自訂清單掃描", "🌍 總經戰情室", "📰 自選股新聞中心",
                     "🔬 事件研究實驗室", "🚀 百倍股研究室", "🤖 自動資料更新", "🧰 資料修復中心"]
     st.markdown("**🧭 工作區**")
     mode = st.radio("選擇工作區", mode_options, key="navigation_mode",
@@ -500,15 +501,15 @@ with st.sidebar:
         macro_btn = False
         news_center_btn = False
         research_btn = False
-    elif mode == "📡 全台股掃描":
-        st.caption("預設使用台股常見權值股／熱門股觀察名單，也可以自行輸入想掃描的股票代碼。")
+    elif mode == "📡 自訂清單掃描":
+        st.caption(f"自訂清單掃描（非全市場）：留空使用預設觀察名單 {len(ScannerEngine.DEFAULT_WATCHLIST)} 檔，也可以自行輸入想掃描的股票代碼。")
         custom_list = st.text_area(
             "自訂股票清單（逗號分隔，可混用代碼與中文名稱，留空則使用預設清單）",
             value="", placeholder="例如：2330,鴻海,00631L"
         )
         top_n = st.slider("顯示前 N 名", min_value=5, max_value=30, value=10)
         use_cache_scan = st.checkbox("🗄️ 使用資料庫快取 (建議開啟)", value=True, key="scan_cache")
-        scan_btn = st.button("📡 啟動全台股掃描", width="stretch", type="primary")
+        scan_btn = st.button("📡 啟動自訂清單掃描", width="stretch", type="primary")
         run_btn = False
         force_refresh = False
         rank_btn = False
@@ -904,13 +905,17 @@ if mode == "🏠 操作總覽":
     _focus[2].markdown(f'<div class="tqai-home-card"><h3>⚠️ 待處理異常</h3><p>目前 {_home_issue_count:,} 項資料提醒；異常先修再看訊號，詳見資料修復中心。</p></div>', unsafe_allow_html=True)
     _render_intraday()
     _render_wantgoo_links()
+    st.markdown("### 📰 自選股新聞")
+    st.caption("彙總交易日誌標記過的自選股新聞篇數與情緒（規則式情緒、非大盤新聞）；完整明細在新聞中心。")
+    st.button("開啟自選股新聞中心 →", key="home_news_center", use_container_width=True,
+              on_click=_set_navigation_mode, args=("📰 自選股新聞中心",))
     st.markdown("### 選擇工作流程")
     hcols = st.columns(3)
     home_cards = [
         ("🔍 個股深度分析", "K-Zone 多子圖、法人子圖、B/S 標記、技術條件清單。", "🔍 個股深度分析"),
         ("🏆 全市場排行榜", "趨勢交集榜、產業地圖、法人排行，先看全市場強弱。", "🏆 全市場排行榜"),
-        ("📊 籌碼戰情室", "籌碼日報、大戶持股、法人連續買賣。", "📊 籌碼戰情室"),
-        ("📡 全台股掃描", "條件篩選候選清單，結果需個股複核。", "📡 全台股掃描"),
+        ("📊 籌碼戰情室", "籌碼日報、大戶持股、融資融券與借券連續增減；法人連買連賣請看連買連賣統計。", "📊 籌碼戰情室"),
+        ("📡 自訂清單掃描", f"自訂清單條件篩選（預設 {len(ScannerEngine.DEFAULT_WATCHLIST)} 檔，非全市場），結果需個股複核。", "📡 自訂清單掃描"),
         ("🌍 總經戰情室", "總經與市場環境輔助資訊。", "🌍 總經戰情室"),
         ("📰 自選股新聞中心", "追蹤股新聞彙整。", "📰 自選股新聞中心"),
         ("🔬 事件研究實驗室", "研究工具，結果需樣本外驗證。", "🔬 事件研究實驗室"),
@@ -1181,7 +1186,7 @@ if mode == "🔍 個股深度分析" and force_refresh and ticker:
         logger.exception('suppressed exception in %s', __name__)
 
 # ==========================================
-# 📡 全台股掃描模式
+# 📡 自訂清單掃描模式
 # ==========================================
 # ⚠️ 修正說明：原本整個結果顯示區塊都包在 `if scan_btn:` 底下。st.button() 的
 # True 狀態只維持「按下當下觸發的那一次 rerun」，使用者接下來只要跟頁面上
@@ -1190,7 +1195,7 @@ if mode == "🔍 個股深度分析" and force_refresh and ticker:
 # 依賴的資料）就不會被渲染，導致「切換產業看不到結果」。
 # 修正做法：按下按鈕時把掃描結果寫進 st.session_state，顯示邏輯改成
 # 「只要 session_state 裡有資料就渲染」，不再綁定按鈕的瞬間狀態。
-if mode == "📡 全台股掃描":
+if mode == "📡 自訂清單掃描":
     if scan_btn:
         if custom_list.strip():
             scan_tickers, resolve_warnings = _resolve_custom_scan_list(custom_list)
@@ -1235,7 +1240,7 @@ if mode == "📡 全台股掃描":
             result_df = result_df.copy()
             result_df["產業"] = result_df["代碼"].apply(lambda code: IndustryEngine.get_industry(code))
 
-        st.markdown(f"## 📡 全台股掃描戰情室 (共 {st.session_state['scan_ticker_count']} 檔)")
+        st.markdown(f"## 📡 自訂清單掃描 (共 {st.session_state['scan_ticker_count']} 檔，非全市場)")
 
         if result_df.empty:
             st.error("掃描失敗，所有股票皆無法取得資料，請確認代碼是否正確或網路連線。")
@@ -1533,7 +1538,7 @@ if mode == "📡 全台股掃描":
                 with st.expander(f"⚠️ 掃描失敗清單 ({len(error_df)} 檔)"):
                     st.dataframe(error_df, width="stretch", hide_index=True)
     else:
-        st.info("👈 請在左側設定掃描清單，然後點擊「📡 啟動全台股掃描」。")
+        st.info("👈 請在左側設定掃描清單，然後點擊「📡 啟動自訂清單掃描」。")
 
 # ==========================================
 # 🏆 全市場排行榜模式（v2.8 新增，對應選股學院「排行榜選股法」）
@@ -1721,16 +1726,9 @@ if mode == "📊 籌碼戰情室":
             cf_tab1, cf_tab2, cf_tab4, cf_tab3 = st.tabs(["🏛️ 三大法人連續買賣", "💰 融資融券連續增減", "📦 借券餘額連續增減", "🏆 綜合 Chip Score"])
 
             with cf_tab1:
-                inst_category = st.selectbox("選擇法人類別", ["三大法人合計", "外資", "投信", "自營商"], key="cf_inst_category")
-                inst_rankings = cf_result["institutional_rankings"].get(inst_category, {})
-                ic1, ic2 = st.columns(2)
-                with ic1:
-                    st.markdown(f"#### 🟢 {inst_category} 連買前 N 名")
-                    st.dataframe(inst_rankings.get("連買前N名", pd.DataFrame()), width="stretch", hide_index=True)
-                with ic2:
-                    st.markdown(f"#### 🔴 {inst_category} 連賣前 N 名")
-                    st.dataframe(inst_rankings.get("連賣前N名", pd.DataFrame()), width="stretch", hide_index=True)
-                st.caption("💡 「連續天數」是從最新交易日往回數、方向一致未中斷的天數；累積張數只是同分時的參考，不是排序主鍵。")
+                st.info("法人連買連賣已統一至「🔁 連買連賣統計」工作區（上市＋上櫃、40 日回補、分天數篩選），此頁不再重複顯示僅上市的法人連續榜，避免口徑混淆。本頁保留融資融券、借券與 Chip Score 獨有內容。")
+                st.button("前往連買連賣統計 →", key="chip_to_streak", type="primary",
+                          on_click=_set_navigation_mode, args=("🔁 連買連賣統計",), use_container_width=True)
 
             with cf_tab2:
                 margin_rankings = cf_result.get("margin_rankings", {})
@@ -2061,7 +2059,7 @@ if mode == "🔬 事件研究實驗室":
 # ==========================================
 # 🔍 個股深度分析模式
 # ==========================================
-# ⚠️ 修正說明：比照上面「📡 全台股掃描模式」已經修過的同一種問題。
+# ⚠️ 修正說明：比照上面「📡 自訂清單掃描模式」已經修過的同一種問題。
 # run_btn 的 True 只在按下當下觸發的那一次 rerun 有效；這個分析頁面底下
 # 的大戶持股／董監持股／季節循環分析都是額外的按鈕，點擊後會觸發新的
 # rerun，這時候 run_btn 已經變回 False。如果直接用 run_btn 當作整個
@@ -2426,10 +2424,15 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
         raw_close = latest['close']
         latest_close = float(raw_close.iloc[0] if isinstance(raw_close, (np.ndarray, list, pd.Series)) else raw_close)
         
+        from engines.trend_score import add_trend_score as _add_trend_top
+        _trend_df = _add_trend_top(df)
+        _trend_latest = float(_trend_df["trend_score"].iloc[-1]) if len(_trend_df) else float("nan")
         r1.metric("即時收盤價", f"{latest_close:.2f}")
         r2.metric("🌍 市場狀態 (Market Regime)", f"{latest['market_regime']}")
-        r3.metric("🤖 綜合 AI 評分 (趨勢狀態分數)", f"{latest['ai_score']:.1f} / 100")
+        r3.metric("📈 trend_score 趨勢狀態", f"{_trend_latest:.1f} / 100" if pd.notna(_trend_latest) else "資料不足",
+                  help="中期趨勢狀態描述（季線位置、60日動能、季線乖離）；權重先驗、樣本外驗證中，非買賣訊號。")
         r4.metric("🛡️ 決策信心 (Confidence)", f"{latest['confidence']}")
+        st.caption(f"趨勢狀態：{trend_state_label(_trend_latest)}。預設只突出 trend_score＋證據＋14 條件；ai_score 等五套 100 分評分已收進下方「實驗評分」expander。")
         
         st.info(f"**⚖️ 主審裁決 (Judge Action Guide)：** {latest['action_guide']}")
 
@@ -2448,7 +2451,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
         st.markdown("### 🧾 證據與信心模型 (Evidence & Confidence Engine)")
         
         e1, e2, e3 = st.columns([1, 1, 2])
-        e1.metric("🤖 趨勢狀態分數", f"{latest['ai_score']:.1f}")
+        e1.metric("📈 trend_score 趨勢狀態", f"{_trend_latest:.1f}" if pd.notna(_trend_latest) else "資料不足")
         e2.metric("📊 資料品質 (Data Quality)", f"{latest['data_quality_pct']:.0f}%")
         e3.metric("🧠 信心程度 (Confidence)", f"{latest['confidence_pct']:.0f}%  ·  {latest['confidence_label']}")
         
@@ -2465,7 +2468,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
                     if not items:
                         st.caption(empty_msg)
                     for item in items:
-                        stars = "★" * item['stars'] + "☆" * (5 - item['stars'])
+                        stars = format_stars(item['stars'])
                         detail = f"　_{item['detail']}_" if item.get('detail') else ""
                         st.markdown(f"- {item['label']}　`{stars}`{detail}")
             
@@ -2474,7 +2477,18 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
             render_evidence(ev_col3, "🛡️ 風險證據", risk_ev, "目前無異常風險證據")
         else:
             st.caption("⚠️ 尚無足夠資料生成證據清單。")
-        
+
+        st.markdown("#### ✅ 14 技術條件（最新一日狀態）")
+        try:
+            from engines.signal_conditions import latest_status as _latest_conds_top
+            _cond_status = _latest_conds_top(_trend_df)
+            _cond_cols = st.columns(4)
+            for _ci, (_cname, _cok) in enumerate(_cond_status.items()):
+                _cond_cols[_ci % 4].markdown(f"{'🟢' if _cok else '⚪'} {_cname}")
+            st.caption(f"成立 {sum(_cond_status.values())} / {len(_cond_status)} 項；條件為狀態篩選，多數短期預測力弱，非買賣建議。K-Zone 區可勾選條件看歷史成立日。")
+        except Exception:
+            st.caption("⚠️ 14 條件暫無法計算（資料不足）。")
+
         st.markdown("---")
 
         # --- 經典技術指標：MTM 動量指標／寶塔線 (v2.8 新增) ---
@@ -2618,9 +2632,7 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
             snap = fundamental_report["snapshot"]
 
             def _fmt(val, suffix="", multiplier=1, decimals=1):
-                if pd.isna(val):
-                    return "資料不足"
-                return f"{val * multiplier:.{decimals}f}{suffix}"
+                return format_metric_value(val, suffix=suffix, multiplier=multiplier, decimals=decimals)
 
             fd1, fd2, fd3, fd4 = st.columns(4)
             fd1.metric("💰 EPS (近四季, TTM)", _fmt(snap["eps_ttm"], decimals=2))
@@ -2720,260 +2732,265 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
 
         st.markdown("---")
 
-        # --- 選股大師五維度評分 (Stock Academy Engine) ---
-        st.markdown("### 🎓 選股大師 (五維度評分：市場面／基本面／技術面／籌碼面／財務面)")
-
-        if academy_report:
-            comp = academy_report.get("綜合評級", {})
-            ac1, ac2, ac3 = st.columns([1, 1, 2])
-            ac1.metric("🎓 綜合評分", f"{comp.get('總分', 0)} / 100")
-            ac2.metric("🏅 學級", f"{comp.get('學級', 'F')}")
-            ac3.metric("💬 評語", f"{comp.get('評語', '')}")
-
-            st.caption(academy_report.get("資料完整度提示", ""))
-
-            dims = academy_report.get("五維度明細", {})
-            dim_cols = st.columns(5)
-            dim_order = ["市場面", "基本面", "技術面", "籌碼面", "財務面"]
-            for col, dim_name in zip(dim_cols, dim_order):
-                data = dims.get(dim_name, {"分數": 0, "分析": []})
-                with col:
-                    st.markdown(f"**{dim_name}**　`{data['分數']}/20`")
-                    for point in data.get("分析", []):
-                        st.caption(point)
-
-            st.markdown("**🎯 關鍵提示：**")
-            for tip in academy_report.get("關鍵提示", []):
-                st.markdown(f"- {tip}")
-
-            st.caption("⚠️ 選股大師評級是「中長期體質」視角，跟上方 趨勢狀態分數（短期波段）、飆股評分（動能結構）是三套獨立、互不加權混合的評分系統，刻意分開呈現，避免同一組事實被重複計分。三者請並參，不應只依賴其中一項下單。")
-        else:
-            st.caption("⚠️ 選股大師評分計算失敗，請確認 stock_academy_engine.py 是否已正確放入 engines 資料夾。")
-
         st.markdown("---")
+        with st.expander("🧪 實驗評分（未驗證）：ai_score／選股大師五維／Breakout 七層／CAN SLIM", expanded=False):
+            st.warning(EXPERIMENTAL_SCORE_WARNING)
+            st.metric("🤖 ai_score 趨勢狀態分數（實驗）", f"{latest['ai_score']:.1f} / 100")
+            st.caption("ai_score 短線 IC 接近零、70/45 門檻回測 6/7 虧損（2026-12-16 研究），只作研究對照。")
+            # --- 選股大師五維度評分 (Stock Academy Engine) ---
+            st.markdown("### 🎓 選股大師 (五維度評分：市場面／基本面／技術面／籌碼面／財務面)")
 
-        # ==========================================
-        # v2.9.5 新增：波段交易核心 (VCP/Breakout + RS Rating + CAN SLIM)
-        # ==========================================
-        # ⚠️ 這三個區塊組合起來，對應原本專案評估報告指出的最大缺口——
-        # 「有很多分析能力，但沒有真正的波段交易核心」。BreakoutEngine 其實
-        # 早就寫好（七層飆股評分，邏輯上等同 VCP/Darvas Box 的箱型收斂+突破
-        # 確認），只是從未被 app.py import；PatternEngine 同樣如此。這裡正式
-        # 把兩者接上，並新增 RS Rating（跨股票排名）與 CAN SLIM 量化評分
-        # （原本完全沒有的兩塊）。
-        st.markdown("### 🚀 波段交易核心 (VCP/Breakout · RS Rating · CAN SLIM · Stage Analysis)")
+            if academy_report:
+                comp = academy_report.get("綜合評級", {})
+                ac1, ac2, ac3 = st.columns([1, 1, 2])
+                ac1.metric("🎓 綜合評分", f"{comp.get('總分', 0)} / 100")
+                ac2.metric("🏅 學級", f"{comp.get('學級', 'F')}")
+                ac3.metric("💬 評語", f"{comp.get('評語', '')}")
 
-        # ==========================================
-        # v2.9.6 新增：決策共識儀表板 (Decision Consensus)
-        # v2.9.7 擴充：接入籌碼面/產業輪動/流動性/總經背景，見 decision_engine.py
-        # v2.9.9 擴充：接入公司治理（董監設質比例），見 decision_engine.py
-        # ==========================================
-        # ⚠️ 規則式共識彙整，不是機器學習/LLM決策系統，詳見 decision_engine.py 說明。
-        try:
-            # 產業輪動訊號：需要使用者先在「🏭 產業分析」頁面按下計算按鈕，
-            # 這裡才讀得到 st.session_state["rotation_report"]；沒有計算過時
-            # sector_signal 保持 None，DecisionEngine 會如實顯示「資料不足」，
-            # 不會為了「看起來完整」而硬湊一個假訊號。
-            sector_signal = None
-            _rotation_report = st.session_state.get("rotation_report")
-            if _rotation_report and _rotation_report.get("status") == "ok":
-                try:
-                    _stock_industry = IndustryEngine.get_industry(ticker)
-                    _rtable = _rotation_report.get("rotation_table")
-                    if _rtable is not None and not _rtable.empty and _stock_industry in _rtable["產業"].values:
-                        _row = _rtable[_rtable["產業"] == _stock_industry].iloc[0]
-                        sector_signal = {"status": "ok", "signal": _row["輪動訊號"], "industry": _stock_industry}
-                except Exception:
-                    sector_signal = None
+                st.caption(academy_report.get("資料完整度提示", ""))
 
-            # 總經背景：需要使用者先在「🌍 總經戰情室」頁面按下抓取按鈕，
-            # 同樣沒有值時就原樣傳 None，不計入投票（見 decision_engine.py 說明）。
-            _macro_flags = st.session_state.get("macro_flags")
+                dims = academy_report.get("五維度明細", {})
+                dim_cols = st.columns(5)
+                dim_order = ["市場面", "基本面", "技術面", "籌碼面", "財務面"]
+                for col, dim_name in zip(dim_cols, dim_order):
+                    data = dims.get(dim_name, {"分數": 0, "分析": []})
+                    with col:
+                        st.markdown(f"**{dim_name}**　`{data['分數']}/20`")
+                        for point in data.get("分析", []):
+                            st.caption(point)
 
-            # 公司治理（董監設質）：需要使用者先在下方「董監事持股與設質分析」
-            # 展開區按下查詢按鈕，才會有 ticker-scoped 的 insider_report；
-            # 沒有值時原樣傳 None，DecisionEngine 會顯示「資料不足」。
-            _insider_report = _get_ticker_scoped_state("insider_report", ticker)
+                st.markdown("**🎯 關鍵提示：**")
+                for tip in academy_report.get("關鍵提示", []):
+                    st.markdown(f"- {tip}")
 
-            # 新聞面：需要使用者已在下方「📰 新聞情緒中心」展開區按過
-            # 「抓取最新相關新聞並分析情緒」，才會有 ticker-scoped 的
-            # news_report；沒有值時原樣傳 None，DecisionEngine 會顯示
-            # 「資料不足」。
-            _news_report_for_consensus = _get_ticker_scoped_state("news_report", ticker)
-
-            # 籌碼連續動能（v2.9.14 新增）：需要使用者已在下方「📊 籌碼連續動能」
-            # 展開區按過查詢按鈕，才會有 ticker-scoped 的 chip_flow_report；沒有值
-            # 時原樣傳 None，DecisionEngine 會顯示「資料不足」（跟 insider_report／
-            # news_report 是同一套「選用、預設不觸發全市場逐日抓取」的設計）。
-            _chip_flow_report_for_consensus = _get_ticker_scoped_state("chip_flow_report", ticker)
-            if _chip_flow_report_for_consensus and _chip_flow_report_for_consensus.get("status") != "ok":
-                _chip_flow_report_for_consensus = None
-
-            consensus = DecisionEngine.build_consensus(
-                latest, canslim_report=canslim_report, breakout_report=breakout_report,
-                rs_rating=rs_info.get('rs_rating'), risk_level=risk_report.get('risk_level'),
-                chip_report=chip_report, sector_signal=sector_signal, macro_flags=_macro_flags,
-                liquidity_level=risk_report.get('liquidity_level'), insider_report=_insider_report,
-                news_report=_news_report_for_consensus, chip_flow_report=_chip_flow_report_for_consensus,
-                market_data_date=latest.get("date"),
-                market_data_is_intraday_estimate=latest.get("is_intraday_estimate", False),
-            )
-            st.markdown(f"#### 🧭 共識儀表板：{consensus['decision']}")
-            cd1, cd2, cd3, cd4 = st.columns(4)
-            cd1.metric("偏多維度", f"{consensus['bullish_count']} / {consensus['total_dims']}")
-            cd2.metric("偏空維度", f"{consensus['bearish_count']} / {consensus['total_dims']}")
-            cd3.metric("一致度", f"{consensus['agreement_pct']:.0f}%")
-            cd4.metric("有效資料覆蓋率", f"{consensus.get('data_coverage_pct', 0):.0f}%")
-            _freshness = consensus.get("market_data_freshness", "unknown")
-            if _freshness != "fresh":
-                st.warning(
-                    f"行情時間閘門：{consensus.get('market_data_freshness_note', '無法確認行情日期')}。"
-                    "本次共識只能作為觀察，不代表可執行交易。"
-                )
+                st.caption("⚠️ 選股大師評級是「中長期體質」視角，跟上方 趨勢狀態分數（短期波段）、飆股評分（動能結構）是三套獨立、互不加權混合的評分系統，刻意分開呈現，避免同一組事實被重複計分。三者請並參，不應只依賴其中一項下單。")
             else:
-                st.caption(
-                    f"行情日期：{consensus.get('market_data_date')}，"
-                    f"距檢查日 {consensus.get('market_data_age_days')} 個曆日。"
-                )
-            if consensus.get("unavailable_dims"):
-                st.caption("資料不足的方向維度：" + "、".join(consensus["unavailable_dims"]))
-            vote_cols = st.columns(len(consensus['votes']))
-            for col, (dim, (label, _)) in zip(vote_cols, consensus['votes'].items()):
-                col.markdown(f"**{dim}**\n\n{label}")
-            if consensus.get('macro_context'):
-                with st.expander("🌍 總經背景（僅供參考，不計入偏多/偏空票數）"):
-                    for m in consensus['macro_context']:
-                        st.caption(m)
-            st.caption(consensus['disclosure'])
-            if consensus.get("decision_reasons"):
-                with st.expander("為什麼得到這個結論？查看理由與未通過閘門"):
-                    st.markdown("**決策理由**")
-                    for _reason in consensus["decision_reasons"]:
-                        st.markdown(f"- {_reason}")
-                    if consensus.get("failed_gates"):
-                        st.markdown("**未通過的硬性閘門**")
-                        for _gate in consensus["failed_gates"]:
-                            st.markdown(f"- `{_gate['code']}`：{_gate['message']}")
-                    else:
-                        st.caption("本次沒有觸發已實作的硬性閘門；這不代表訊號已被證明具有預測能力。")
+                st.caption("⚠️ 選股大師評分計算失敗，請確認 stock_academy_engine.py 是否已正確放入 engines 資料夾。")
 
-            # v2.9.14：使用者明確按下按鈕才保存快照，避免 Streamlit 每次 rerun
-            # 都把同一個畫面記成新的決策事件。日誌採 JSONL + SHA-256 hash chain。
-            with st.expander("🧾 決策 DNA：保存可追溯快照"):
-                st.caption(
-                    "只有按下保存才會新增紀錄。快照包含當下票數、閘門、行情日期與有限的特徵欄位；"
-                    "不會送出網路，也不會下單。雜湊鏈可偵測一般性修改，但不是防止檔案管理者重寫整份日誌的不可變儲存。"
+            st.markdown("---")
+
+            # ==========================================
+            # v2.9.5 新增：波段交易核心 (VCP/Breakout + RS Rating + CAN SLIM)
+            # ==========================================
+            # ⚠️ 這三個區塊組合起來，對應原本專案評估報告指出的最大缺口——
+            # 「有很多分析能力，但沒有真正的波段交易核心」。BreakoutEngine 其實
+            # 早就寫好（七層飆股評分，邏輯上等同 VCP/Darvas Box 的箱型收斂+突破
+            # 確認），只是從未被 app.py import；PatternEngine 同樣如此。這裡正式
+            # 把兩者接上，並新增 RS Rating（跨股票排名）與 CAN SLIM 量化評分
+            # （原本完全沒有的兩塊）。
+            st.markdown("### 🚀 波段交易核心 (VCP/Breakout · RS Rating · CAN SLIM · Stage Analysis)")
+
+            # ==========================================
+            # v2.9.6 新增：決策共識儀表板 (Decision Consensus)
+            # v2.9.7 擴充：接入籌碼面/產業輪動/流動性/總經背景，見 decision_engine.py
+            # v2.9.9 擴充：接入公司治理（董監設質比例），見 decision_engine.py
+            # ==========================================
+            # ⚠️ 規則式共識彙整，不是機器學習/LLM決策系統，詳見 decision_engine.py 說明。
+            try:
+                # 產業輪動訊號：需要使用者先在「🏭 產業分析」頁面按下計算按鈕，
+                # 這裡才讀得到 st.session_state["rotation_report"]；沒有計算過時
+                # sector_signal 保持 None，DecisionEngine 會如實顯示「資料不足」，
+                # 不會為了「看起來完整」而硬湊一個假訊號。
+                sector_signal = None
+                _rotation_report = st.session_state.get("rotation_report")
+                if _rotation_report and _rotation_report.get("status") == "ok":
+                    try:
+                        _stock_industry = IndustryEngine.get_industry(ticker)
+                        _rtable = _rotation_report.get("rotation_table")
+                        if _rtable is not None and not _rtable.empty and _stock_industry in _rtable["產業"].values:
+                            _row = _rtable[_rtable["產業"] == _stock_industry].iloc[0]
+                            sector_signal = {"status": "ok", "signal": _row["輪動訊號"], "industry": _stock_industry}
+                    except Exception:
+                        sector_signal = None
+
+                # 總經背景：需要使用者先在「🌍 總經戰情室」頁面按下抓取按鈕，
+                # 同樣沒有值時就原樣傳 None，不計入投票（見 decision_engine.py 說明）。
+                _macro_flags = st.session_state.get("macro_flags")
+
+                # 公司治理（董監設質）：需要使用者先在下方「董監事持股與設質分析」
+                # 展開區按下查詢按鈕，才會有 ticker-scoped 的 insider_report；
+                # 沒有值時原樣傳 None，DecisionEngine 會顯示「資料不足」。
+                _insider_report = _get_ticker_scoped_state("insider_report", ticker)
+
+                # 新聞面：需要使用者已在下方「📰 新聞情緒中心」展開區按過
+                # 「抓取最新相關新聞並分析情緒」，才會有 ticker-scoped 的
+                # news_report；沒有值時原樣傳 None，DecisionEngine 會顯示
+                # 「資料不足」。
+                _news_report_for_consensus = _get_ticker_scoped_state("news_report", ticker)
+
+                # 籌碼連續動能（v2.9.14 新增）：需要使用者已在下方「📊 籌碼連續動能」
+                # 展開區按過查詢按鈕，才會有 ticker-scoped 的 chip_flow_report；沒有值
+                # 時原樣傳 None，DecisionEngine 會顯示「資料不足」（跟 insider_report／
+                # news_report 是同一套「選用、預設不觸發全市場逐日抓取」的設計）。
+                _chip_flow_report_for_consensus = _get_ticker_scoped_state("chip_flow_report", ticker)
+                if _chip_flow_report_for_consensus and _chip_flow_report_for_consensus.get("status") != "ok":
+                    _chip_flow_report_for_consensus = None
+
+                consensus = DecisionEngine.build_consensus(
+                    latest, canslim_report=canslim_report, breakout_report=breakout_report,
+                    rs_rating=rs_info.get('rs_rating'), risk_level=risk_report.get('risk_level'),
+                    chip_report=chip_report, sector_signal=sector_signal, macro_flags=_macro_flags,
+                    liquidity_level=risk_report.get('liquidity_level'), insider_report=_insider_report,
+                    news_report=_news_report_for_consensus, chip_flow_report=_chip_flow_report_for_consensus,
+                    market_data_date=latest.get("date"),
+                    market_data_is_intraday_estimate=latest.get("is_intraday_estimate", False),
                 )
-                _audit_col1, _audit_col2 = st.columns(2)
-                with _audit_col1:
-                    if st.button("保存本次決策快照", key=f"decision_audit_save_{ticker}"):
-                        try:
-                            _saved_audit = DecisionAuditEngine.append_snapshot(
-                                ticker=ticker, latest=latest, consensus=consensus,
-                                extra_context={"screen": "individual_stock_analysis"},
-                            )
-                            st.success(
-                                f"已保存第 {_saved_audit['sequence']} 筆決策快照。"
-                                f"雜湊：{_saved_audit['record_hash'][:16]}…"
-                            )
-                        except Exception as _audit_exc:
-                            st.error(f"決策快照保存失敗：{type(_audit_exc).__name__}: {_audit_exc}")
-                with _audit_col2:
-                    if st.button("驗證決策紀錄鏈", key=f"decision_audit_verify_{ticker}"):
-                        _verification = DecisionAuditEngine.verify_journal()
-                        if _verification["valid"]:
-                            st.success(f"驗證通過：{_verification['records_checked']} 筆紀錄，雜湊鏈完整。")
-                        else:
-                            st.error(f"驗證失敗：{_verification.get('error')}")
-                _recent_audit = DecisionAuditEngine.read_recent(limit=10)
-                _verification = _recent_audit.get("verification", {})
-                if not _verification.get("valid", False):
-                    st.error("本機決策紀錄目前無法通過雜湊鏈驗證；請先保留檔案並調查，系統不會自動覆寫修復。")
-                elif _verification.get("records_checked", 0):
-                    st.caption(f"本機目前有 {_verification['records_checked']} 筆快照；最新 10 筆如下。")
-                    _audit_rows = []
-                    for _record in _recent_audit.get("records", []):
-                        _audit_rows.append({
-                            "序號": _record.get("sequence"),
-                            "紀錄時間": _record.get("recorded_at"),
-                            "股票": _record.get("ticker"),
-                            "決策": _record.get("decision"),
-                            "行情新鮮度": (_record.get("market_data") or {}).get("market_data_freshness"),
-                            "資料覆蓋率%": (_record.get("counts") or {}).get("data_coverage_pct"),
-                            "雜湊前綴": str(_record.get("record_hash", ""))[:16],
-                        })
-                    st.dataframe(pd.DataFrame(_audit_rows), use_container_width=True, hide_index=True)
+                st.markdown(f"#### 🧭 共識儀表板：{consensus['decision']}")
+                cd1, cd2, cd3, cd4 = st.columns(4)
+                cd1.metric("偏多維度", f"{consensus['bullish_count']} / {consensus['total_dims']}")
+                cd2.metric("偏空維度", f"{consensus['bearish_count']} / {consensus['total_dims']}")
+                cd3.metric("一致度", f"{consensus['agreement_pct']:.0f}%")
+                cd4.metric("有效資料覆蓋率", f"{consensus.get('data_coverage_pct', 0):.0f}%")
+                _freshness = consensus.get("market_data_freshness", "unknown")
+                if _freshness != "fresh":
+                    st.warning(
+                        f"行情時間閘門：{consensus.get('market_data_freshness_note', '無法確認行情日期')}。"
+                        "本次共識只能作為觀察，不代表可執行交易。"
+                    )
                 else:
-                    st.caption("尚無決策快照。為避免在每次畫面刷新時重複記錄，請在需要留存判斷時手動保存。")
-        except Exception as e:
-            st.caption(f"⚠️ 共識儀表板計算失敗：{e}")
+                    st.caption(
+                        f"行情日期：{consensus.get('market_data_date')}，"
+                        f"距檢查日 {consensus.get('market_data_age_days')} 個曆日。"
+                    )
+                if consensus.get("unavailable_dims"):
+                    st.caption("資料不足的方向維度：" + "、".join(consensus["unavailable_dims"]))
+                vote_cols = st.columns(len(consensus['votes']))
+                for col, (dim, (label, _)) in zip(vote_cols, consensus['votes'].items()):
+                    col.markdown(f"**{dim}**\n\n{label}")
+                if consensus.get('macro_context'):
+                    with st.expander("🌍 總經背景（僅供參考，不計入偏多/偏空票數）"):
+                        for m in consensus['macro_context']:
+                            st.caption(m)
+                st.caption(consensus['disclosure'])
+                if consensus.get("decision_reasons"):
+                    with st.expander("為什麼得到這個結論？查看理由與未通過閘門"):
+                        st.markdown("**決策理由**")
+                        for _reason in consensus["decision_reasons"]:
+                            st.markdown(f"- {_reason}")
+                        if consensus.get("failed_gates"):
+                            st.markdown("**未通過的硬性閘門**")
+                            for _gate in consensus["failed_gates"]:
+                                st.markdown(f"- `{_gate['code']}`：{_gate['message']}")
+                        else:
+                            st.caption("本次沒有觸發已實作的硬性閘門；這不代表訊號已被證明具有預測能力。")
 
-        st.markdown("---")
+                # v2.9.14：使用者明確按下按鈕才保存快照，避免 Streamlit 每次 rerun
+                # 都把同一個畫面記成新的決策事件。日誌採 JSONL + SHA-256 hash chain。
+                with st.expander("🧾 決策 DNA：保存可追溯快照"):
+                    st.caption(
+                        "只有按下保存才會新增紀錄。快照包含當下票數、閘門、行情日期與有限的特徵欄位；"
+                        "不會送出網路，也不會下單。雜湊鏈可偵測一般性修改，但不是防止檔案管理者重寫整份日誌的不可變儲存。"
+                    )
+                    _audit_col1, _audit_col2 = st.columns(2)
+                    with _audit_col1:
+                        if st.button("保存本次決策快照", key=f"decision_audit_save_{ticker}"):
+                            try:
+                                _saved_audit = DecisionAuditEngine.append_snapshot(
+                                    ticker=ticker, latest=latest, consensus=consensus,
+                                    extra_context={"screen": "individual_stock_analysis"},
+                                )
+                                st.success(
+                                    f"已保存第 {_saved_audit['sequence']} 筆決策快照。"
+                                    f"雜湊：{_saved_audit['record_hash'][:16]}…"
+                                )
+                            except Exception as _audit_exc:
+                                st.error(f"決策快照保存失敗：{type(_audit_exc).__name__}: {_audit_exc}")
+                    with _audit_col2:
+                        if st.button("驗證決策紀錄鏈", key=f"decision_audit_verify_{ticker}"):
+                            _verification = DecisionAuditEngine.verify_journal()
+                            if _verification["valid"]:
+                                st.success(f"驗證通過：{_verification['records_checked']} 筆紀錄，雜湊鏈完整。")
+                            else:
+                                st.error(f"驗證失敗：{_verification.get('error')}")
+                    _recent_audit = DecisionAuditEngine.read_recent(limit=10)
+                    _verification = _recent_audit.get("verification", {})
+                    if not _verification.get("valid", False):
+                        st.error("本機決策紀錄目前無法通過雜湊鏈驗證；請先保留檔案並調查，系統不會自動覆寫修復。")
+                    elif _verification.get("records_checked", 0):
+                        st.caption(f"本機目前有 {_verification['records_checked']} 筆快照；最新 10 筆如下。")
+                        _audit_rows = []
+                        for _record in _recent_audit.get("records", []):
+                            _audit_rows.append({
+                                "序號": _record.get("sequence"),
+                                "紀錄時間": _record.get("recorded_at"),
+                                "股票": _record.get("ticker"),
+                                "決策": _record.get("decision"),
+                                "行情新鮮度": (_record.get("market_data") or {}).get("market_data_freshness"),
+                                "資料覆蓋率%": (_record.get("counts") or {}).get("data_coverage_pct"),
+                                "雜湊前綴": str(_record.get("record_hash", ""))[:16],
+                            })
+                        st.dataframe(pd.DataFrame(_audit_rows), use_container_width=True, hide_index=True)
+                    else:
+                        st.caption("尚無決策快照。為避免在每次畫面刷新時重複記錄，請在需要留存判斷時手動保存。")
+            except Exception as e:
+                st.caption(f"⚠️ 共識儀表板計算失敗：{e}")
 
-        # v2.9.6 新增：Weinstein 四階段分析
-        stage_summary = StageEngine.get_stage_summary(df)
-        st.markdown("**📊 Stage Analysis (Weinstein 四階段)**")
-        st_col1, st_col2 = st.columns([1, 3])
-        st_col1.metric("目前階段", stage_summary['stage_label'])
-        with st_col2:
-            st.caption(stage_summary['stage_note'] or "資料不足，無法判斷階段。")
-            st.caption("⚠️ 簡化版判斷（僅用均線位置與斜率），未納入成交量型態與相對大盤強弱，"
-                       "適合當第一層濾網，不建議單獨依賴。")
+            st.markdown("---")
 
-        bo_col, rs_col = st.columns([2, 1])
+            # v2.9.6 新增：Weinstein 四階段分析
+            stage_summary = StageEngine.get_stage_summary(df)
+            st.markdown("**📊 Stage Analysis (Weinstein 四階段)**")
+            st_col1, st_col2 = st.columns([1, 3])
+            st_col1.metric("目前階段", stage_summary['stage_label'])
+            with st_col2:
+                st.caption(stage_summary['stage_note'] or "資料不足，無法判斷階段。")
+                st.caption("⚠️ 簡化版判斷（僅用均線位置與斜率），未納入成交量型態與相對大盤強弱，"
+                           "適合當第一層濾網，不建議單獨依賴。")
 
-        with bo_col:
-            st.markdown("**🚀 飆股七層評分 (BreakoutEngine — 概念對應 VCP/Darvas Box)**")
-            if breakout_report and 'error' not in breakout_report:
-                bo1, bo2 = st.columns(2)
-                bo1.metric("總分", f"{breakout_report['total_score']:.1f} / {breakout_report['max_possible_score']}")
-                bo2.metric("等級", breakout_report['grade'])
-                if breakout_report.get('baiting_alert'):
-                    st.warning(breakout_report['baiting_alert'])
-                yl = breakout_report.get('year_line_filter', {})
-                st.caption(f"年線濾網：{yl.get('reason', 'N/A')}")
-                with st.expander("查看七層評分明細"):
-                    for name, item in breakout_report.get('score_breakdown', {}).items():
-                        st.markdown(f"- **{name}**：{item['score']} / {item['max']}"
-                                    + (f"　_{item.get('source', '')}_" if item.get('source') else ""))
-                st.caption("⚠️ 「產業題材」與「基本面3新2益」兩項需要人工/新聞判定，本頁面預設輸入0分，"
-                           "代表這兩項『資料不足』而非『真的沒題材』，總分會因此系統性偏低，解讀時請把這點納入考量。")
+            bo_col, rs_col = st.columns([2, 1])
+
+            with bo_col:
+                st.markdown("**🚀 飆股七層評分 (BreakoutEngine — 概念對應 VCP/Darvas Box)**")
+                if breakout_report and 'error' not in breakout_report:
+                    bo1, bo2 = st.columns(2)
+                    bo1.metric("總分", f"{breakout_report['total_score']:.1f} / {breakout_report['max_possible_score']}")
+                    bo2.metric("等級", breakout_report['grade'])
+                    if breakout_report.get('baiting_alert'):
+                        st.warning(breakout_report['baiting_alert'])
+                    yl = breakout_report.get('year_line_filter', {})
+                    st.caption(f"年線濾網：{yl.get('reason', 'N/A')}")
+                    with st.expander("查看七層評分明細"):
+                        for name, item in breakout_report.get('score_breakdown', {}).items():
+                            st.markdown(f"- **{name}**：{item['score']} / {item['max']}"
+                                        + (f"　_{item.get('source', '')}_" if item.get('source') else ""))
+                    st.caption("⚠️ 「產業題材」與「基本面3新2益」兩項需要人工/新聞判定，本頁面預設輸入0分，"
+                               "代表這兩項『資料不足』而非『真的沒題材』，總分會因此系統性偏低，解讀時請把這點納入考量。")
+                else:
+                    st.caption(breakout_report.get('error', '⚠️ 飆股評分資料不足（建議至少30個交易日）。') if breakout_report else "⚠️ 資料不足")
+
+            with rs_col:
+                st.markdown("**🏆 RS Rating (相對強度排名)**")
+                rs_rating_val = rs_info.get('rs_rating')
+                if rs_rating_val is not None:
+                    st.metric("RS Rating", f"{rs_rating_val} / 99")
+                    st.caption(RSRatingEngine.grade_from_rating(rs_rating_val))
+                else:
+                    st.metric("RS Rating", "N/A")
+                    st.caption("⚠️ 排名母體不足，無法計算")
+                st.caption(f"ℹ️ 排名母體：本次觀察名單共 {rs_info.get('universe_size', 0)} 檔股票"
+                           "（**不是**全市場排名，母體越小統計意義越弱，僅供本觀察名單內部比較）。")
+
+            st.markdown("**📋 CAN SLIM 量化評分**")
+            if canslim_report:
+                cs1, cs2 = st.columns([1, 2])
+                cs1.metric("CAN SLIM 總分", f"{canslim_report['total_score']:.1f} / {canslim_report['max_score']} ({canslim_report['pct']:.0f}%)")
+                cs2.metric("評級", canslim_report['grade'])
+                letter_cols = st.columns(7)
+                for col, (letter, item) in zip(letter_cols, canslim_report['letters'].items()):
+                    with col:
+                        st.markdown(f"**{letter}**　`{item['score']}/{item['max']}`")
+                with st.expander("查看七項評分細節"):
+                    letter_names = {'C': 'Current Earnings（代理：營收年增率）', 'A': 'Annual Earnings（代理：ROE）',
+                                    'N': 'New High（新高）', 'S': 'Supply/Demand（量能）',
+                                    'L': 'Leader（RS Rating）', 'I': 'Institutional（法人認養）',
+                                    'M': 'Market Direction（大盤方向）'}
+                    for letter, item in canslim_report['letters'].items():
+                        st.markdown(f"- **{letter} — {letter_names.get(letter, '')}**：{item['note']}")
+                st.warning(canslim_report['disclosure'])
             else:
-                st.caption(breakout_report.get('error', '⚠️ 飆股評分資料不足（建議至少30個交易日）。') if breakout_report else "⚠️ 資料不足")
+                st.caption("⚠️ CAN SLIM 評分計算失敗。")
 
-        with rs_col:
-            st.markdown("**🏆 RS Rating (相對強度排名)**")
-            rs_rating_val = rs_info.get('rs_rating')
-            if rs_rating_val is not None:
-                st.metric("RS Rating", f"{rs_rating_val} / 99")
-                st.caption(RSRatingEngine.grade_from_rating(rs_rating_val))
-            else:
-                st.metric("RS Rating", "N/A")
-                st.caption("⚠️ 排名母體不足，無法計算")
-            st.caption(f"ℹ️ 排名母體：本次觀察名單共 {rs_info.get('universe_size', 0)} 檔股票"
-                       "（**不是**全市場排名，母體越小統計意義越弱，僅供本觀察名單內部比較）。")
-
-        st.markdown("**📋 CAN SLIM 量化評分**")
-        if canslim_report:
-            cs1, cs2 = st.columns([1, 2])
-            cs1.metric("CAN SLIM 總分", f"{canslim_report['total_score']:.1f} / {canslim_report['max_score']} ({canslim_report['pct']:.0f}%)")
-            cs2.metric("評級", canslim_report['grade'])
-            letter_cols = st.columns(7)
-            for col, (letter, item) in zip(letter_cols, canslim_report['letters'].items()):
-                with col:
-                    st.markdown(f"**{letter}**　`{item['score']}/{item['max']}`")
-            with st.expander("查看七項評分細節"):
-                letter_names = {'C': 'Current Earnings（代理：營收年增率）', 'A': 'Annual Earnings（代理：ROE）',
-                                'N': 'New High（新高）', 'S': 'Supply/Demand（量能）',
-                                'L': 'Leader（RS Rating）', 'I': 'Institutional（法人認養）',
-                                'M': 'Market Direction（大盤方向）'}
-                for letter, item in canslim_report['letters'].items():
-                    st.markdown(f"- **{letter} — {letter_names.get(letter, '')}**：{item['note']}")
-            st.warning(canslim_report['disclosure'])
-        else:
-            st.caption("⚠️ CAN SLIM 評分計算失敗。")
-
-        st.markdown("---")
+            st.markdown("---")
 
         # --- 動態部位配置 (Kelly / ATR Position Sizing) ---
         st.markdown("### 🎯 動態部位配置 (Kelly Criterion / ATR Position Sizing)")
@@ -3096,50 +3113,52 @@ if mode == "🔍 個股深度分析" and analysis_ticker:
 
         st.markdown("---")
 
-        # --- 飆股動能引擎 (Momentum Engine) ---
-        st.markdown("### 🚀 飆股動能引擎 (九層過濾 + 100分評分系統，含跨股票 RS Rank)")
-        mo1, mo2, mo3 = st.columns([1, 1, 2])
-        mo1.metric("🚀 飆股評分 (Momentum Score)", f"{float(latest['momentum_score']):.1f} / 100")
-        mo2.metric("🏅 飆股等級", f"{latest['momentum_grade']}")
-        if bool(latest.get('momentum_score_complete', False)):
-            st.caption("✅ 本評分已納入跨股票 RS Rank 與相對成交量排名（第⑦⑧層），為完整評分。")
-        else:
-            st.caption("⚠️ 本評分尚未納入跨股票 RS Rank/相對成交量排名（第⑦⑧層計0分），"
-                       "理論上限僅85分，非完整評分，請參考下方九層明細。")
-        with mo3:
-            # 修正：原本只要 trap_alert 為 True 就顯示「本層評分已扣分」，但
-            # trap_alert 也包含不影響本層分數的底部反轉觀察訊號（底背離/誘空
-            # 確認），會出現「顯示扣分警告，但分數其實是滿分」的矛盾。改用
-            # momentum_penalty_alert（真正造成扣分的誘多假突破/頂背離）判斷。
-            penalty_active = bool(latest.get('momentum_penalty_alert', latest.get('trap_alert', False)))
-            reversal_watch_active = bool(latest.get('reversal_watch', False))
-            if penalty_active:
-                st.error("🛡️ 誘多/背離防禦層：近期觸發誘多假突破/頂背離警報，本層評分已扣分")
-            elif reversal_watch_active:
-                st.info("👀 觀察：近期出現底背離/誘空反轉訊號（不影響飆股評分，僅供留意可能的底部訊號）")
+        with st.expander("🧪 實驗評分（未驗證）：飆股動能 momentum 100 分", expanded=False):
+            st.warning(EXPERIMENTAL_SCORE_WARNING)
+            # --- 飆股動能引擎 (Momentum Engine) ---
+            st.markdown("### 🚀 飆股動能引擎 (九層過濾 + 100分評分系統，含跨股票 RS Rank)")
+            mo1, mo2, mo3 = st.columns([1, 1, 2])
+            mo1.metric("🚀 飆股評分 (Momentum Score)", f"{float(latest['momentum_score']):.1f} / 100")
+            mo2.metric("🏅 飆股等級", f"{latest['momentum_grade']}")
+            if bool(latest.get('momentum_score_complete', False)):
+                st.caption("✅ 本評分已納入跨股票 RS Rank 與相對成交量排名（第⑦⑧層），為完整評分。")
             else:
-                st.success("🛡️ 誘多/背離防禦層：近期無警報，本層滿分")
+                st.caption("⚠️ 本評分尚未納入跨股票 RS Rank/相對成交量排名（第⑦⑧層計0分），"
+                           "理論上限僅85分，非完整評分，請參考下方九層明細。")
+            with mo3:
+                # 修正：原本只要 trap_alert 為 True 就顯示「本層評分已扣分」，但
+                # trap_alert 也包含不影響本層分數的底部反轉觀察訊號（底背離/誘空
+                # 確認），會出現「顯示扣分警告，但分數其實是滿分」的矛盾。改用
+                # momentum_penalty_alert（真正造成扣分的誘多假突破/頂背離）判斷。
+                penalty_active = bool(latest.get('momentum_penalty_alert', latest.get('trap_alert', False)))
+                reversal_watch_active = bool(latest.get('reversal_watch', False))
+                if penalty_active:
+                    st.error("🛡️ 誘多/背離防禦層：近期觸發誘多假突破/頂背離警報，本層評分已扣分")
+                elif reversal_watch_active:
+                    st.info("👀 觀察：近期出現底背離/誘空反轉訊號（不影響飆股評分，僅供留意可能的底部訊號）")
+                else:
+                    st.success("🛡️ 誘多/背離防禦層：近期無警報，本層滿分")
 
-        try:
-            breakdown = MomentumEngine.get_momentum_breakdown(
-                df, -1, rs_rating=rs_info.get('rs_rating'), relative_volume_percentile=rvol_info.get('percentile')
-            )
-        except Exception:
-            breakdown = []
+            try:
+                breakdown = MomentumEngine.get_momentum_breakdown(
+                    df, -1, rs_rating=rs_info.get('rs_rating'), relative_volume_percentile=rvol_info.get('percentile')
+                )
+            except Exception:
+                breakdown = []
 
-        if breakdown:
-            for layer in breakdown:
-                icon = "✅" if layer["passed"] else "⬜"
-                st.markdown(f"{icon} **{layer['layer']}**　_{layer['detail']}_")
-        else:
-            st.caption("⚠️ 尚無足夠資料生成飆股評分明細。")
+            if breakdown:
+                for layer in breakdown:
+                    icon = "✅" if layer["passed"] else "⬜"
+                    st.markdown(f"{icon} **{layer['layer']}**　_{layer['detail']}_")
+            else:
+                st.caption("⚠️ 尚無足夠資料生成飆股評分明細。")
 
-        st.caption("⚠️ 飆股評分與 趨勢狀態分數 是兩套獨立邏輯，刻意不互相加權平均：趨勢狀態分數 回答『值不值得操作』，飆股評分回答『技術結構像不像飆股』，請兩者並參，不應單獨依賴其中一項下單。")
+            st.caption("⚠️ 飆股評分與 趨勢狀態分數 是兩套獨立邏輯，刻意不互相加權平均：趨勢狀態分數 回答『值不值得操作』，飆股評分回答『技術結構像不像飆股』，請兩者並參，不應單獨依賴其中一項下單。")
 
-        st.markdown("---")
+            st.markdown("---")
         
-        # --- 數據面板：回測與風險預算 ---
-        # ⚠️ 修正說明：原標題「Walk-Forward 樣本內回測」用詞矛盾且誤導 ——
+            # --- 數據面板：回測與風險預算 ---
+            # ⚠️ 修正說明：原標題「Walk-Forward 樣本內回測」用詞矛盾且誤導 ——
         # Walk-Forward 指的是滾動式樣本外驗證，這裡實際上是全樣本內回測，
         # 進出場門檻與策略顯示邏輯相同，不構成獨立的樣本外驗證。已改用
         # 正確名稱，並把 BacktestEngine 回傳的 note／出場原因拆解／已扣費用
