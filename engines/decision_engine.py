@@ -1,6 +1,8 @@
 import pandas as pd
 from datetime import date, datetime
 
+from engines.signal_conditions import judge_at
+
 try:
     from zoneinfo import ZoneInfo
     _TAIPEI_TZ = ZoneInfo("Asia/Taipei")
@@ -81,7 +83,8 @@ class DecisionEngine:
                          liquidity_level: str = None, insider_report: dict = None,
                          news_report: dict = None, chip_flow_report: dict = None,
                          market_data_date=None, market_data_is_intraday_estimate: bool = False,
-                         as_of_date=None, max_market_data_age_days: int = 7) -> dict:
+                         as_of_date=None, max_market_data_age_days: int = 7,
+                         history_df=None) -> dict:
         """
         參數皆為既有引擎已經算好的輸出，這個方法不重新計算任何指標，
         純粹讀取與彙整：
@@ -453,8 +456,30 @@ class DecisionEngine:
         if not decision_reasons:
             decision_reasons.append("沒有足夠的單一方向證據，維持觀察")
 
+        # v2.9.70：KD 交叉/站上跌破季線年線不另做一套判定，引用
+        # signal_conditions.judge_at（與證據/13 條件/學院同源），僅附帶
+        # 顯示、不新增投票維度。無 history_df 時以 latest 單列判定：
+        # 均線位置可判，KD 交叉缺 prev 回 None（未知），不假裝未觸發。
+        try:
+            if history_df is not None and len(history_df):
+                _judged = judge_at(history_df, -1)
+            elif latest is not None:
+                _judged = judge_at(pd.DataFrame([latest]), -1)
+            else:
+                _judged = {}
+        except Exception:
+            _judged = {}
+        signal_judgement = {k: _judged.get(k) for k in
+                            ("KD黃金交叉", "KD死亡交叉", "站上季線", "跌破季線",
+                             "站上年線", "跌破年線")}
+
         return {
             'decision': decision,
+            'signal_judgement': signal_judgement,
+            'signal_judgement_note': (
+                "KD交叉/季線/年線判定與證據、13 條件、選股學院同源"
+                "（signal_conditions）；None＝資料不足無法判定，非未觸發。"
+                "年線＝SMA200，Breakout 年線濾網為 SMA240 另一口徑。"),
             'decision_reasons': decision_reasons,
             'failed_gates': failed_gates,
             'votes': votes,

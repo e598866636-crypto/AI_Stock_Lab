@@ -5,16 +5,28 @@
   普通股白名單排除 ETF/權證，分母恆等。
 - chip_flow_engine（籌碼分析頁）：僅上市（TWSE T86 快照），另含
   融資融券/借券連續增減與籌碼評分（實驗）。
-兩者「連續天數」定義共用本模組 signed_streak()：從最新一日往回數，
-同方向（正=買超、負=賣超）連續天數，遇反方向或零即中斷。
+兩者「連續天數」定義共用本模組：從最新一日往回數，同方向
+（正=買超、負=賣超）連續天數，遇反方向或零即中斷。
 同日同檔上市股票在兩頁的天數/累計必須一致（一致性測試鎖定）。
+
+v2.9.70 顯示口徑：對外天數一律正數，方向另以 direction 欄明示
+（買超/賣超/零方向），賣超不再以負天數呈現（負號易被誤讀為
+「-5 日」）。signed_streak() 保留有號天數供內部計算與相容；
+directional_streak() 為對外格式（正天數＋方向），streak_stats
+的 compute_streaks() 採此口徑，排序/篩選以天數絕對值運作、
+新舊（正/負天數）列皆相容。
 """
-LOGIC_VERSION = 69
+LOGIC_VERSION = 70
+
+DIRECTION_BUY = "買超"
+DIRECTION_SELL = "賣超"
+DIRECTION_FLAT = "零方向"
 
 
 def signed_streak(values) -> tuple[int, float]:
     """values 由舊到新（股）。回傳 (有號天數, 累計股數)：
-    正天數=連續買超、負天數=連續賣超、0=最新日為零或無資料。"""
+    正天數=連續買超、負天數=連續賣超、0=最新日為零或無資料。
+    內部計算/相容用；對外顯示請用 directional_streak()。"""
     vals = [float(v or 0) for v in (values or [])]
     if not vals or vals[-1] == 0:
         return 0, 0.0
@@ -29,9 +41,22 @@ def signed_streak(values) -> tuple[int, float]:
     return days, cum
 
 
-def streak_dict(values) -> dict:
-    """chip_flow 格式：direction/days/cumulative_shares。"""
+def directional_streak(values) -> tuple[int, str, float]:
+    """對外格式：回傳 (正天數, direction, 累計股數)。
+
+    direction 為「買超」/「賣超」/「零方向」；天數恆 >= 0，
+    賣超天數為正數（方向由 direction 欄表達），累計股數維持
+    有號（賣超為負），供金額/張數方向判讀。"""
     days, cum = signed_streak(values)
-    direction = "buy" if days > 0 else "sell" if days < 0 else "flat"
-    return {"direction": direction, "days": abs(days),
-            "cumulative_shares": int(cum)}
+    direction = (DIRECTION_BUY if days > 0
+                 else DIRECTION_SELL if days < 0 else DIRECTION_FLAT)
+    return abs(days), direction, cum
+
+
+def streak_dict(values) -> dict:
+    """chip_flow 格式：direction(buy/sell/flat)/days(正數)/cumulative_shares，
+    另附 direction_zh（買超/賣超/零方向）供中文顯示。"""
+    days, direction_zh, cum = directional_streak(values)
+    direction = {"買超": "buy", "賣超": "sell"}.get(direction_zh, "flat")
+    return {"direction": direction, "direction_zh": direction_zh,
+            "days": days, "cumulative_shares": int(cum)}

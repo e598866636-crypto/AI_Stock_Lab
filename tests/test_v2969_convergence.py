@@ -28,13 +28,20 @@ def test_scanner_default_sort_trend_and_ai_optional():
 
 
 def test_breakout_unscored_layers_effective_max():
+    # v2.9.70-D：法人主力籌碼無資料亦屬未評（20 分不計入分母），
+    # 無 chip 時實際滿分 45；有 chip 且題材/基本面未評時 65。
     r = BreakoutEngine.analyze(_df())
     assert r["max_possible_score"] == 100
-    assert r["effective_max_score"] == 65
-    assert r["unscored_max_score"] == 35
-    assert set(r["unscored_layers"]) == {"產業題材", "基本面3新2益"}
+    assert r["effective_max_score"] == 45
+    assert r["unscored_max_score"] == 55
+    assert set(r["unscored_layers"]) == {"產業題材", "基本面3新2益", "法人主力籌碼"}
     assert r["score_breakdown"]["產業題材"]["scored"] is False
-    r2 = BreakoutEngine.analyze(_df(), theme_score=10, fundamental_score=5)
+    chip = {"status": "ok", "institutional": {"foreign_net": 1},
+            "margin": {"margin_change": -1, "short_change": 1}}
+    r_chip = BreakoutEngine.analyze(_df(), chip_report=chip)
+    assert r_chip["effective_max_score"] == 65
+    r2 = BreakoutEngine.analyze(_df(), theme_score=10, fundamental_score=5,
+                                chip_report=chip)
     assert r2["effective_max_score"] == 100 and r2["unscored_layers"] == []
 
 

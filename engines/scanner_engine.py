@@ -17,6 +17,7 @@ from engines.canslim_engine import CanslimEngine
 from engines.stage_engine import StageEngine
 from engines.trend_score import add_trend_score
 from engines.logging_config import get_logger
+from engines.ui_display_sanitize import display_text
 logger = get_logger(__name__)
 
 class ScannerEngine:
@@ -204,6 +205,10 @@ class ScannerEngine:
             # momentum_grade 也會因此拿到更新後的完整版本。
             try:
                 df = MomentumEngine.add_momentum_score(df, rs_rating=rs_rating, relative_volume_percentile=rvol_percentile)
+                # v2.9.70-D：重算 momentum 後同步重算 evidence，
+                # 信心/品質以 _REQUIRED_COLS 全集扣分、信心受品質封頂，
+                # 不沿用第一輪可能過期的欄位。
+                df = EvidenceEngine.add_evidence(df)
                 df = StockAcademyEngine.add_academy_score(df)
                 latest = df.iloc[-1]
             except Exception:
@@ -223,28 +228,34 @@ class ScannerEngine:
                 "標的": NameEngine.get_tag(ticker),
                 "市場別": NameEngine.get_market_type(ticker),
                 "收盤價": round(float(close_val), 2),
-                "市場狀態": latest.get("market_regime", "N/A"),
+                "市場狀態": display_text(latest.get("market_regime"), missing="資料不足"),
                 "趨勢強度指數": round(float(latest.get("trend_score", 0)), 1),
                 "實驗評分（ai_score）": round(float(latest.get("ai_score", 0)), 1),
                 "動能強度評分（實驗）": round(float(latest.get("momentum_score", 0)), 1),
-                "動能等級（實驗）": latest.get("momentum_grade", "D"),
-                "買進訊號": latest.get("entry_signal", "⚪ 無明確買進訊號"),
-                "賣出訊號": latest.get("exit_signal", "⚪ 無明確賣出訊號"),
+                "動能等級（實驗）": display_text(latest.get("momentum_grade")),
+                "買進訊號": display_text(latest.get("entry_signal"), missing="⚪ 無明確買進訊號"),
+                "賣出訊號": display_text(latest.get("exit_signal"), missing="⚪ 無明確賣出訊號"),
                 "假突破警報": "⚠️ 是" if trap_flag else "—",
-                "信心度": round(float(latest.get("confidence_pct", 0)), 0),
-                "資料品質": round(float(latest.get("data_quality_pct", 0)), 0),
-                "操作建議": latest.get("action_guide", "N/A"),
-                "短線建議": tf_report.get("short_term", {}).get("view", "N/A"),
-                "波段建議": tf_report.get("swing", {}).get("view", "N/A"),
-                "長線建議": tf_report.get("long_term", {}).get("view", "N/A"),
-                "未來走向": tf_report.get("outlook", {}).get("bias", "N/A"),
+                # 缺值顯示缺項（None），不得以 0 冒充（v2.9.70-D）
+                "信心度": (round(float(latest["confidence_pct"]), 0)
+                           if pd.notna(latest.get("confidence_pct")) else None),
+                "資料品質": (round(float(latest["data_quality_pct"]), 0)
+                             if pd.notna(latest.get("data_quality_pct")) else None),
+                "資料品質缺欄": latest.get("data_quality_missing_cols", "") or "—",
+                "操作建議": display_text(latest.get("action_guide"), missing="資料不足"),
+                "短線建議": display_text((tf_report.get("short_term") or {}).get("view"), missing="資料不足"),
+                "波段建議": display_text((tf_report.get("swing") or {}).get("view"), missing="資料不足"),
+                "長線建議": display_text((tf_report.get("long_term") or {}).get("view"), missing="資料不足"),
+                "未來走向": display_text((tf_report.get("outlook") or {}).get("bias"), missing="資料不足"),
                 "年化波動率": round(float(latest.get("volatility_annualized", float("nan"))), 1)
                     if pd.notna(latest.get("volatility_annualized", float("nan"))) else None,
                 "60日回撤": round(float(latest.get("rolling_mdd_60d", float("nan"))), 1)
                     if pd.notna(latest.get("rolling_mdd_60d", float("nan"))) else None,
-                "綜合評級（實驗）": latest.get("academy_grade", "F"),
+                "綜合評級（實驗）": display_text(latest.get("academy_grade")),
                 "綜合評分（實驗）": int(latest.get("academy_total_score", 0)),
-                "評級標籤": latest.get("academy_label", ""),
+                "綜合實際滿分": latest.get("academy_effective_max_score"),
+                "綜合未評維度": latest.get("academy_unscored_dimensions", "") or "—",
+                "評級標籤": display_text(latest.get("academy_label"), missing="資料不足"),
                 "市場面評分": int(latest.get("academy_market_score", 0)),
                 "基本面評分": int(latest.get("academy_fundamental_score", 0)),
                 "技術面評分": int(latest.get("academy_technical_score", 0)),
@@ -255,17 +266,22 @@ class ScannerEngine:
                 "RS母體數": rs_info.get("universe_size", 0),
                 "相對成交量排名": round(rvol_percentile, 0) if rvol_percentile is not None else None,
                 "動能強度評分（實驗）完整": bool(latest.get("momentum_score_complete", False)),
+                "動能實際滿分": latest.get("momentum_effective_max_score"),
+                "動能未評層": latest.get("momentum_unscored_layers", "") or "—",
                 "CANSLIM評分": canslim_report.get("total_score") if canslim_report else None,
-                "CANSLIM等級": canslim_report.get("grade") if canslim_report else "N/A（計算失敗）",
+                "CANSLIM實際滿分": canslim_report.get("effective_max_score") if canslim_report else None,
+                "CANSLIM缺項": ("、".join(canslim_report.get("missing_letters") or []) or "—")
+                               if canslim_report else "—",
+                "CANSLIM等級": display_text(canslim_report.get("grade"), missing="資料不足（計算失敗）") if canslim_report else "資料不足（計算失敗）",
                 "頭肩型態": ("🔴 頭肩頂確認" if bool(latest.get("hs_top_confirmed", False))
                           else ("🟢 頭肩底確認" if bool(latest.get("hs_bottom_confirmed", False)) else "—")),
                 "雙頂雙底": ("🔴 M頭確認" if bool(latest.get("double_top_confirmed", False))
                           else ("🟢 W底確認" if bool(latest.get("double_bottom_confirmed", False)) else "—")),
                 "缺口類型": latest.get("gap_type_confirmed", "") or "—",
-                "階段分析": latest.get("stage_label", "N/A"),
+                "階段分析": display_text(latest.get("stage_label"), missing="資料不足"),
                 # v2.9.7 新增：流動性風險（見 risk_engine.py add_liquidity_metrics 說明），
                 # 只用既有 close/volume 計算，不增加額外外部請求。
-                "流動性": latest.get("liquidity_level", "資料不足"),
+                "流動性": display_text(latest.get("liquidity_level"), missing="資料不足"),
                 "日均成交值(百萬)": round(float(latest.get("avg_trading_value_20d", float("nan"))) / 1e6, 1)
                     if pd.notna(latest.get("avg_trading_value_20d", float("nan"))) else None,
             })
@@ -403,10 +419,18 @@ class ScannerEngine:
         if consensus.empty:
             return consensus
 
+        # v2.9.70-D：以各套實際滿分為分母（未評層不稀釋），
+        # 舊結果無實際滿分欄時退回設計滿分 100。
+        def _eff(col, default=100.0):
+            if col not in consensus.columns:
+                return default
+            vals = pd.to_numeric(consensus[col], errors="coerce")
+            return vals.where(vals > 0, default).fillna(default)
+
         consensus["一致性程度"] = (
             (consensus["趨勢強度指數"] / 100) * 0.35 +
-            (consensus["動能強度評分（實驗）"] / 100) * 0.30 +
-            (consensus["綜合評分（實驗）"] / 100) * 0.35
+            (consensus["動能強度評分（實驗）"] / _eff("動能實際滿分")) * 0.30 +
+            (consensus["綜合評分（實驗）"] / _eff("綜合實際滿分")) * 0.35
         ) * 100
 
         return consensus.sort_values("一致性程度", ascending=False).reset_index(drop=True)

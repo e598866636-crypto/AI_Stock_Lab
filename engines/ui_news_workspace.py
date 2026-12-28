@@ -5,6 +5,8 @@
 """
 import pandas as pd
 
+from engines.ui_display_sanitize import sanitize_dataframe_for_display
+
 LOGIC_VERSION = 69
 
 
@@ -52,4 +54,4 @@ def render_news_workspace(st, news_engine, news_center_btn: bool) -> None:
                 "code": "代碼", "name": "名稱", "total": "新聞篇數",
                 "overall_bias": "整體偏向", "stars": "星等",
             })
-            st.dataframe(overview_df, width="stretch", hide_index=True)
+            st.dataframe(sanitize_dataframe_for_display(overview_df), width="stretch", hide_index=True)

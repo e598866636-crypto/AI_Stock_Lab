@@ -63,8 +63,17 @@ class IndustryEngine:
             return IndustryEngine.THEME_MAP.get(code, IndustryEngine.INDUSTRY_MAP.get(code, "其他/未分類"))
         return IndustryEngine.INDUSTRY_MAP.get(code, "其他/未分類")
 
+    # v2.9.70 口徑明示：本表「強勢股數」是分數門檻口徑，與產業熱力圖的
+    # 狀態強勢（≥70 且站上季線）、趨勢交集（再加 60 日漲幅>0）都不同，
+    # 三者不可直接對帳比較；輸入若含狀態／60日漲幅% 欄，另列對照欄位。
+    STRONG_DEFINITION = "強勢股數＝趨勢強度指數≥70（僅分數門檻，未含站上季線／60日漲幅條件）"
+    WEAK_DEFINITION = "弱勢股數＝趨勢強度指數<45（與狀態分類門檻一致；舊版誤用 ≤45）"
+    SCORE_RANGE_NOTE = ("趨勢強度指數範圍 [0,100]（公式實際 5–95），平均不可能為負；"
+                        "NaN 或越界分數視為異常，排除於平均並計入分數異常股數")
+
     @staticmethod
     def _to_stars(score: float) -> str:
+        if score is None or pd.isna(score): return "—（分數缺項）"
         if score >= 75: return "★★★★★"
         elif score >= 65: return "★★★★☆"
         elif score >= 55: return "★★★☆☆"
@@ -80,35 +89,77 @@ class IndustryEngine:
         資金動能較強」。
         use_theme=True：用原本的跨界生醫題材標籤，適合觀察「特定敘事主題」，
         但請注意這不是嚴謹的產業分類，公司主業可能與標籤完全無關。
+
+        口徑（v2.9.70）：平均趨勢強度指數只平均 [0,100] 內有效分數，
+        異常分數（NaN／負值／>100）排除並以「分數異常股數」明示，不默默
+        clip；強勢／弱勢定義見 STRONG_DEFINITION／WEAK_DEFINITION，與
+        熱力圖狀態強勢、趨勢交集口徑不同。輸入含「狀態」欄時另列
+        「狀態強勢股數」，再含「60日漲幅%」時另列「趨勢交集股數」對照。
+        「平均AIScore」為舊欄名別名（值同平均趨勢強度指數），保留相容。
         """
-        if scan_result_df is None or scan_result_df.empty:
+        if scan_result_df is None or scan_result_df.empty \
+                or not {"代碼", "趨勢強度指數"} <= set(scan_result_df.columns):
             return pd.DataFrame()
 
         df = scan_result_df.copy()
         df["產業"] = df["代碼"].apply(lambda code: IndustryEngine.get_industry(code, use_theme=use_theme))
+        score = pd.to_numeric(df["趨勢強度指數"], errors="coerce")
+        df["_valid_score"] = score.where(score.between(0, 100))
+        df["_score_strong"] = df["_valid_score"] >= 70
+        df["_score_weak"] = df["_valid_score"] < 45
+        has_state = "狀態" in df.columns
+        has_mom60 = "60日漲幅%" in df.columns
+        if has_state:
+            df["_state_strong"] = df["狀態"].astype(str).str.strip() == "強勢"
+        if has_state and has_mom60:
+            df["_intersection"] = df["_state_strong"] & (
+                pd.to_numeric(df["60日漲幅%"], errors="coerce") > 0)
 
         grouped = df.groupby("產業").agg(
-            平均AIScore=("趨勢強度指數", "mean"),
+            平均趨勢強度指數=("_valid_score", "mean"),
             成分股數=("代碼", "count"),
-            強勢股數=("趨勢強度指數", lambda s: int((s >= 70).sum())),
-            弱勢股數=("趨勢強度指數", lambda s: int((s <= 45).sum())),
+            有效分數股數=("_valid_score", "count"),
+            強勢股數=("_score_strong", "sum"),
+            弱勢股數=("_score_weak", "sum"),
         ).reset_index()
-
+        if has_state:
+            grouped["狀態強勢股數"] = df.groupby("產業")["_state_strong"].sum().values
+        if has_state and has_mom60:
+            grouped["趨勢交集股數"] = df.groupby("產業")["_intersection"].sum().values
+        for col in ("成分股數", "有效分數股數", "強勢股數", "弱勢股數",
+                    "狀態強勢股數", "趨勢交集股數"):
+            if col in grouped.columns:
+                grouped[col] = grouped[col].astype(int)
+        grouped["分數異常股數"] = grouped["成分股數"] - grouped["有效分數股數"]
         grouped["強勢比例(%)"] = (grouped["強勢股數"] / grouped["成分股數"] * 100).round(1)
-        grouped["平均AIScore"] = grouped["平均AIScore"].round(1)
-        grouped["產業評級"] = grouped["平均AIScore"].apply(IndustryEngine._to_stars)
+        grouped["平均趨勢強度指數"] = grouped["平均趨勢強度指數"].round(1)
+        grouped["平均AIScore"] = grouped["平均趨勢強度指數"]  # 舊欄名別名
+        grouped["產業評級"] = grouped["平均趨勢強度指數"].apply(IndustryEngine._to_stars)
+        grouped["強勢定義"] = IndustryEngine.STRONG_DEFINITION
 
-        grouped = grouped.sort_values("平均AIScore", ascending=False).reset_index(drop=True)
+        grouped = grouped.sort_values("平均趨勢強度指數", ascending=False,
+                                      na_position="last").reset_index(drop=True)
         grouped.insert(0, "排名", range(1, len(grouped) + 1))
 
-        return grouped[["排名", "產業", "產業評級", "平均AIScore", "強勢比例(%)", "成分股數", "強勢股數", "弱勢股數"]]
+        cols = ["排名", "產業", "產業評級", "平均趨勢強度指數", "強勢比例(%)",
+                "成分股數", "有效分數股數", "分數異常股數", "強勢股數", "弱勢股數"]
+        if has_state:
+            cols.append("狀態強勢股數")
+        if has_state and has_mom60:
+            cols.append("趨勢交集股數")
+        cols += ["強勢定義", "平均AIScore"]
+        return grouped[cols]
 
     @staticmethod
     def get_industry_constituents(scan_result_df: pd.DataFrame, industry_name: str, use_theme: bool = False) -> pd.DataFrame:
-        if scan_result_df is None or scan_result_df.empty:
+        if scan_result_df is None or scan_result_df.empty or "代碼" not in scan_result_df.columns:
             return pd.DataFrame()
 
         df = scan_result_df.copy()
         df["產業"] = df["代碼"].apply(lambda code: IndustryEngine.get_industry(code, use_theme=use_theme))
-        result = df[df["產業"] == industry_name].sort_values("趨勢強度指數", ascending=False).reset_index(drop=True)
-        return result.drop(columns=["產業"])
+        result = df[df["產業"] == industry_name]
+        if "趨勢強度指數" in result.columns:
+            result = result.assign(
+                _sort=pd.to_numeric(result["趨勢強度指數"], errors="coerce")
+            ).sort_values("_sort", ascending=False, na_position="last").drop(columns=["_sort"])
+        return result.reset_index(drop=True).drop(columns=["產業"])

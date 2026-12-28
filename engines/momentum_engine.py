@@ -58,8 +58,8 @@ class MomentumEngine:
         納入跨股票比較的不完整評分」，回傳的 df 會有一個新欄位
         `momentum_score_complete`（bool）明確標示這件事，避免使用者誤把
         不完整評分當完整評分使用。
-      - 這代表在沒有 rs_rating 的情況下，理論最高分只有 85 分（100 -
-        15 - 10 的兩層跨股票分數），也就是「不提供跨股票排名的評分，
+      - 這代表在沒有 rs_rating 的情況下，理論最高分只有 75 分（100 - 15 - 10，
+        v2.9.70-D 修正舊文案誤寫的 85 分），也就是「不提供跨股票排名的評分，
         結構上就拿不到 A 級（>=85）的滿分區間，只能拿到 B 級上緣」——
         這是刻意的設計，不是 bug：沒有相對強度確認的強勢股，本來就不該被
         評為最高等級，這跟 Minervini 系統「RS Rating 不過標準直接淘汰」
@@ -145,6 +145,8 @@ class MomentumEngine:
             df['reversal_watch'] = pd.Series(dtype=bool)
             df['trap_alert'] = pd.Series(dtype=bool)
             df['momentum_score_complete'] = pd.Series(dtype=bool)
+            df['momentum_effective_max_score'] = pd.Series(dtype=float)
+            df['momentum_unscored_layers'] = pd.Series(dtype=object)
             return df
 
         close = df['close']
@@ -234,11 +236,32 @@ class MomentumEngine:
         df['is_a_grade_candidate'] = df['momentum_grade'] == "A"
 
         # ⚠️ v2.9.6 新增：明確標示最新一筆的評分是否納入了跨股票排名層
-        # （第⑦⑧層）。False 代表這是「不完整評分」，理論上限只有85分，
+        # （第⑦⑧層）。False 代表這是「不完整評分」，兩層皆未評時理論上限只有75分
+        # （100-15-10；只缺一層為85/90分，見 momentum_effective_max_score），
         # 不該被拿來跟「完整評分」的其他股票直接比較。
         complete_flag = pd.Series(False, index=df.index)
-        complete_flag.iloc[-1] = (rs_rating is not None) and (relative_volume_percentile is not None)
+        rs_scored = rs_rating is not None and pd.notna(rs_rating)
+        relvol_scored = (relative_volume_percentile is not None
+                         and pd.notna(relative_volume_percentile))
+        complete_flag.iloc[-1] = rs_scored and relvol_scored
         df['momentum_score_complete'] = complete_flag
+
+        # v2.9.70-D：實際滿分／未評層。歷史列沒有跨股票排名（第⑦⑧層
+        # 只套用最新一筆），實際滿分 75；最新一筆依實際傳入的排名層
+        # 計算（完整 100、只缺 RS 85、只缺相對量 90、兩層皆缺 75）。
+        # 顯示分數時必須以此為分母，不得一律寫 /100 誤導。
+        _unscored_both = "⑦ RS Rank（15分）、⑧ 相對成交量排名（10分）"
+        effective_max = pd.Series(75.0, index=df.index)
+        unscored = pd.Series([_unscored_both] * n, index=df.index, dtype=object)
+        _latest_unscored = []
+        if not rs_scored:
+            _latest_unscored.append("⑦ RS Rank（15分）")
+        if not relvol_scored:
+            _latest_unscored.append("⑧ 相對成交量排名（10分）")
+        effective_max.iloc[-1] = 100.0 - (0 if rs_scored else 15) - (0 if relvol_scored else 10)
+        unscored.iloc[-1] = "、".join(_latest_unscored)
+        df['momentum_effective_max_score'] = effective_max
+        df['momentum_unscored_layers'] = unscored
 
         # ⚠️ 修正說明：原本 trap_alert 把「會扣分的假突破警報」(bull_trap_recent /
         # bearish_div_recent) 跟「不影響本評分的底部反轉訊號」(bullish_div_recent /
@@ -323,23 +346,25 @@ class MomentumEngine:
         relvol_available = relative_volume_percentile is not None and pd.notna(relative_volume_percentile)
 
         breakdown = [
-            {"layer": "① 年線多頭濾網", "passed": bool(yearline_ok),
+            {"layer": "① 年線多頭濾網", "max": 15, "passed": bool(yearline_ok),
              "detail": f"收盤 {close:.2f} vs 年線 {sma200:.2f}" if pd.notna(close) and pd.notna(sma200) else "資料不足"},
-            {"layer": "② 均線多頭排列", "passed": bool(alignment_ok),
+            {"layer": "② 均線多頭排列", "max": 12, "passed": bool(alignment_ok),
              "detail": "close > 20MA > 60MA > 120MA" if alignment_ok else "均線排列尚未完全多頭"},
-            {"layer": "③ 價量齊揚(自身歷史)", "passed": pd.notna(rvol) and rvol >= 1.3,
+            {"layer": "③ 價量齊揚(自身歷史)", "max": 8, "passed": pd.notna(rvol) and rvol >= 1.3,
              "detail": f"RVOL={rvol:.2f}" if pd.notna(rvol) else "資料不足"},
-            {"layer": "④ MACD動能強度", "passed": pd.notna(macd_hist) and macd_hist > 0,
+            {"layer": "④ MACD動能強度", "max": 12, "passed": pd.notna(macd_hist) and macd_hist > 0,
              "detail": f"柱狀體={macd_hist:.3f}" if pd.notna(macd_hist) else "資料不足"},
-            {"layer": "⑤ 相對強度(自身歷史)未過熱", "passed": pd.notna(rsi) and 55 <= rsi <= 80,
+            {"layer": "⑤ 相對強度(自身歷史)未過熱", "max": 8, "passed": pd.notna(rsi) and 55 <= rsi <= 80,
              "detail": f"RSI={rsi:.1f}" if pd.notna(rsi) else "資料不足"},
-            {"layer": "⑥ 籌碼慣性(OBV代理)", "passed": bool(obv_ok),
+            {"layer": "⑥ 籌碼慣性(OBV代理)", "max": 5, "passed": bool(obv_ok),
              "detail": "OBV在均線之上" if obv_ok else "OBV在均線之下或資料不足"},
-            {"layer": "⑦ RS Rank(跨股票相對強度)", "passed": rs_available and rs_rating >= 70,
-             "detail": f"RS Rating={rs_rating:.0f}/99" if rs_available else "⚠️ 尚未計算（需先跑全市場條件篩選或個股頁面才有跨股票排名）"},
-            {"layer": "⑧ 相對成交量排名(跨股票)", "passed": relvol_available and relative_volume_percentile >= 75,
-             "detail": f"百分位={relative_volume_percentile:.0f}%" if relvol_available else "⚠️ 尚未計算（需先跑全市場條件篩選或個股頁面才有跨股票排名）"},
-            {"layer": "⑨ 假突破/背離防禦", "passed": not penalty_active,
+            {"layer": "⑦ RS Rank(跨股票相對強度)", "max": 15, "scored": bool(rs_available),
+             "passed": rs_available and rs_rating >= 70,
+             "detail": f"RS Rating={rs_rating:.0f}/99" if rs_available else "⚠️ 未評（需先跑全市場條件篩選或個股頁面才有跨股票排名，不計入實際滿分）"},
+            {"layer": "⑧ 相對成交量排名(跨股票)", "max": 10, "scored": bool(relvol_available),
+             "passed": relvol_available and relative_volume_percentile >= 75,
+             "detail": f"百分位={relative_volume_percentile:.0f}%" if relvol_available else "⚠️ 未評（需先跑全市場條件篩選或個股頁面才有跨股票排名，不計入實際滿分）"},
+            {"layer": "⑨ 假突破/背離防禦", "max": 15, "passed": not penalty_active,
              "detail": note},
         ]
         return breakdown
