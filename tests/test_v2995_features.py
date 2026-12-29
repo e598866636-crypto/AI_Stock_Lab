@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v2.9.95：估值分位累積/河流圖、股利品質卡、事件行事曆、六項體檢卡。"""
+"""v2.9.96：估值分位累積/河流圖、股利品質卡、事件行事曆、六項體檢卡。"""
 import pathlib
 from datetime import date, timedelta
 
@@ -168,7 +168,7 @@ def test_health_card_lights_and_missing():
 
 def test_v2995_wiring_and_guards():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.9.95"' in app
+    assert 'APP_VERSION = "v2.9.96"' in app
     assert "record_valuation_snapshot" in app
     assert "get_valuation_snapshot_all" in app
     assert app.count("min_logic_version=95") >= 2
@@ -188,7 +188,7 @@ def test_v2995_wiring_and_guards():
     assert callable(get_exdividend_all)
 
 
-# ---- v2.9.95 雲端 v2.9.94 驗證修復：隔離口徑/ETF落後/benchmark/running ----
+# ---- v2.9.96 雲端 v2.9.94 驗證修復：隔離口徑/ETF落後/benchmark/running ----
 
 def _make_repair_db(path):
     import sqlite3

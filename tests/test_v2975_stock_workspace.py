@@ -11,7 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 def test_stock_workspace_extracted_with_guard():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
     mod = (ROOT / "engines/ui_stock_workspace.py").read_text(encoding="utf-8")
-    assert LOGIC_VERSION == 94
+    assert LOGIC_VERSION == 96
     assert "engines.ui_stock_workspace" in app
     assert "min_logic_version=94" in app
     assert "def render_stock_workspace" in mod

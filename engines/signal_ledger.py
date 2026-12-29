@@ -14,6 +14,11 @@ logger = get_logger(__name__)
 
 def freeze_signals(rows, signal_date, signal_name="trend_score", db_path=None) -> dict:
     """rows: iterable of dict(code, score, close_price)。回傳凍結/略過數。"""
+    # v2.9.96 PIT：未來訊號日禁止凍結（防事後改寫）
+    from engines.pit_discipline import validate_signal_timing
+    _pit = validate_signal_timing(signal_date)
+    if not _pit["ok"]:
+        raise ValueError("；".join(_pit["problems"]))
     from engines.db_engine import DatabaseEngine
     conn = DatabaseEngine.get_connection(db_path)
     frozen = skipped = 0
@@ -101,7 +106,7 @@ def ledger_summary(rows=None, db_path=None) -> dict:
             "label": ("樣本不足（已對帳 <30 筆），僅累積證據、不作勝率結論"
                       if _stats("ret_20d")["n"] < 30 else "已對帳 ≥30 筆，可初步判讀")}
 
-LOGIC_VERSION = 94
+LOGIC_VERSION = 96
 DAILY_SIGNAL_NAME = "trend_strong_70"
 
 
