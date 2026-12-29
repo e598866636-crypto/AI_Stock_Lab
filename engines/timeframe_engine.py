@@ -134,7 +134,7 @@ class TimeframeEngine:
         )
         if defense_triggered:
             bear_pts += 1
-            notes.append(f"近{TimeframeEngine._SHORT_LOOKBACK}日內出現假突破假突破/頂背離警報")
+            notes.append(f"近{TimeframeEngine._SHORT_LOOKBACK}日內出現假突破/頂背離警報")
 
         if bull_pts - bear_pts >= 2:
             view = "偏多"

@@ -323,7 +323,7 @@ class MomentumEngine:
         obv_ok = pd.notna(obv) and pd.notna(obv_sma) and obv > obv_sma
 
         # ⚠️ 修正：第⑨層的「通過與否」改用 momentum_penalty_alert（只反映真的
-        # 會扣分的假突破假突破／頂背離），不再用籠統的 trap_alert（那個還包含
+        # 會扣分的假突破／頂背離），不再用籠統的 trap_alert（那個還包含
         # 不影響本層分數的底部反轉觀察訊號），避免顯示「未通過」但實際上
         # defense_score 是滿分的矛盾。
         penalty_active = bool(row.get('momentum_penalty_alert', row.get('trap_alert', False)))
@@ -336,7 +336,7 @@ class MomentumEngine:
             # trap_note/divergence_note 文字，往後幾天旗標仍為 True 但當天
             # 沒有新事件文字，這裡補一句通用說明，避免顯示「近期無警報」
             # 卻同時判定本層未過關的矛盾訊息。
-            note = f"近期（{MomentumEngine._DIVERGENCE_LOOKBACK}天內）曾觸發假突破假突破/頂背離警報，本層評分已扣分"
+            note = f"近期（{MomentumEngine._DIVERGENCE_LOOKBACK}天內）曾觸發假突破/頂背離警報，本層評分已扣分"
         elif not note and reversal_watch_active:
             note = f"近期（{MomentumEngine._DIVERGENCE_LOOKBACK}天內）出現底背離/假跌破反轉觀察訊號，不影響本層分數，僅供留意"
         elif not note:

@@ -7,7 +7,7 @@ ImportError。v2.9.73 另加排行結果條件簽章提示（舊數字不冒充�
 """
 import plotly.graph_objects as fgo
 
-LOGIC_VERSION = 101  # v2.10.1 型態掃描+排行快取
+LOGIC_VERSION = 102  # v2.10.2 RS線領先榜+文案統一
 
 
 def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
@@ -129,7 +129,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
             st.caption(f"產業地圖暫無法產生：{_e}")
     with st.expander("🚨 異常榜單（52週新高/新低・相對量・跳空）"):
         st.caption("概念借鏡 TradingView Hotlists 公開使用方式，原創實作："
-                   "只用本機快取日K，代表日非當日者排除並計數；"
+                   "只用本機快取日K，最新日非代表日（眾數日）者排除並計數；"
                    "異常僅為狀態描述、非買賣建議，催化劑請至 MOPS 查證。")
         try:
             from engines.anomaly_board import scan_anomaly_board as _scan_ab
@@ -138,7 +138,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                 return _scan_ab()
             _ab = _ab_cached(_db_mtime)
             st.caption(f"榜單代表日 {_ab['as_of'] or '無'}｜納入 {_ab['eligible']} 檔"
-                       f"（K線≥120根、排除ETF）｜日期落後排除 {_ab['excluded_stale']} 檔")
+                       f"（K線≥120根、排除ETF）｜非代表日排除 {_ab['excluded_stale']} 檔")
             _labels = {"new_high": "52週新高", "new_low": "52週新低",
                        "rel_volume": "相對量≥2倍", "gap_up": "跳空上漲≥3%",
                        "gap_down": "跳空下跌≤-3%"}
@@ -147,7 +147,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                 with _tab:
                     _b = _ab["boards"][_key]
                     if _b.empty:
-                        st.info(f"{_label}：今日無符合股票（明示缺項）。")
+                        st.info(f"{_label}：今日無符合股票（空結果、非資料缺項）。")
                     else:
                         st.dataframe(df_display(_b), width="stretch", hide_index=True)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
@@ -155,7 +155,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
     with st.expander("🧩 型態掃描（波動收縮・口袋樞紐・量縮回檔・樞紐突破）"):
         st.caption("概念借鏡公開選股工具 VCP/Pocket Pivot 使用方式，原創實作："
                    "只用本機快取日K、條件逐項列示不合成新分數，"
-                   "代表日非當日者排除並計數；狀態描述、非買賣建議。")
+                   "最新日非代表日（眾數日）者排除並計數；狀態描述、非買賣建議。")
         try:
             from engines import setup_scanner as _ss
             if getattr(_ss, "LOGIC_VERSION", 0) < 101:
@@ -165,7 +165,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                 return _ss.scan_setup_boards()
             _sb = _ss_cached(_db_mtime)
             st.caption(f"榜單代表日 {_sb['as_of'] or '無'}｜納入 {_sb['eligible']} 檔"
-                       f"（K線≥120根、排除ETF）｜日期落後排除 {_sb['excluded_stale']} 檔")
+                       f"（K線≥120根、排除ETF）｜非代表日排除 {_sb['excluded_stale']} 檔")
             _slabels = {"volatility_contraction": "波動收縮（距52週高≤15%・振幅比≤0.75・量縮）",
                         "pocket_pivot": "口袋樞紐（上漲量>前10日下跌最大量）",
                         "quiet_pullback": "量縮回檔（守MA60・貼MA20・量比≤0.7）",
@@ -175,11 +175,41 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                 with _tab:
                     _b2 = _sb["boards"][_key]
                     if _b2.empty:
-                        st.info(f"{_label}：今日無符合股票（明示缺項）。")
+                        st.info(f"{_label}：今日無符合股票（空結果、非資料缺項）。")
                     else:
                         st.dataframe(df_display(_b2), width="stretch", hide_index=True)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
             st.caption(f"型態掃描暫無法產生：{_e}")
+    with st.expander("📈 RS 線領先榜（RS創高先行・漲跌量比・低波動百分位）"):
+        st.caption("概念借鏡公開工具 RS Line／U/D Volume Ratio／歷史波動率百分位，"
+                   "原創實作：RS線=個股收盤÷加權指數，基準缺失明示不可算；"
+                   "HV百分位為歷史波動分位非隱含波動。狀態描述、非買賣建議。")
+        try:
+            from engines import rs_line_board as _rsb
+            if getattr(_rsb, "LOGIC_VERSION", 0) < 102:
+                import importlib; _rsb = importlib.reload(_rsb)
+            @st.cache_data(ttl=600, show_spinner=False)
+            def _rsb_cached(_mtime):
+                return _rsb.scan_rs_line_boards()
+            _rb = _rsb_cached(_db_mtime)
+            if not _rb["benchmark_ok"]:
+                st.info("加權指數基準缺失或代表日無基準值，RS 線不可算（明示缺項）。")
+            else:
+                st.caption(f"榜單代表日 {_rb['as_of'] or '無'}｜納入 {_rb['eligible']} 檔"
+                           f"（K線≥120根、排除ETF）｜非代表日排除 {_rb['excluded_nonrep']} 檔")
+                _rlabels = {"rs_leading": "RS先行（RS創250日高・股價距52週高>3%）",
+                            "ud_volume": "漲跌量比≥1.5且站上MA60",
+                            "low_vol_percentile": "低波動百分位≤20且站上MA60"}
+                _rtabs = st.tabs(list(_rlabels.values()))
+                for _tab, (_key, _label) in zip(_rtabs, _rlabels.items()):
+                    with _tab:
+                        _b3 = _rb["boards"][_key]
+                        if _b3.empty:
+                            st.info(f"{_label}：今日無符合股票（空結果、非資料缺項）。")
+                        else:
+                            st.dataframe(df_display(_b3), width="stretch", hide_index=True)
+        except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
+            st.caption(f"RS 線領先榜暫無法產生：{_e}")
     with st.expander("🧾 官方榜單（借券加空/回補・外資持股比變化・ETF折溢價・月營收加速）"):
         st.caption("TWSE/MIS 官方公開資料原創計算；借券淨額=賣出-還券（排除調整）、"
                    "外資持股比變化需每日快照累積兩日、ETF 為預估淨值折溢價、"
