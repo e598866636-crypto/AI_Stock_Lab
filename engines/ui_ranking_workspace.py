@@ -7,7 +7,7 @@ ImportError。v2.9.73 另加排行結果條件簽章提示（舊數字不冒充�
 """
 import plotly.graph_objects as fgo
 
-LOGIC_VERSION = 100  # v2.10.0 法人榜全0修復+創新板名稱
+LOGIC_VERSION = 101  # v2.10.1 型態掃描+排行快取
 
 
 def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
@@ -133,7 +133,10 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "異常僅為狀態描述、非買賣建議，催化劑請至 MOPS 查證。")
         try:
             from engines.anomaly_board import scan_anomaly_board as _scan_ab
-            _ab = _scan_ab()
+            @st.cache_data(ttl=600, show_spinner=False)
+            def _ab_cached(_mtime):
+                return _scan_ab()
+            _ab = _ab_cached(_db_mtime)
             st.caption(f"榜單代表日 {_ab['as_of'] or '無'}｜納入 {_ab['eligible']} 檔"
                        f"（K線≥120根、排除ETF）｜日期落後排除 {_ab['excluded_stale']} 檔")
             _labels = {"new_high": "52週新高", "new_low": "52週新低",
@@ -149,6 +152,34 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                         st.dataframe(df_display(_b), width="stretch", hide_index=True)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
             st.caption(f"異常榜單暫無法產生：{_e}")
+    with st.expander("🧩 型態掃描（波動收縮・口袋樞紐・量縮回檔・樞紐突破）"):
+        st.caption("概念借鏡公開選股工具 VCP/Pocket Pivot 使用方式，原創實作："
+                   "只用本機快取日K、條件逐項列示不合成新分數，"
+                   "代表日非當日者排除並計數；狀態描述、非買賣建議。")
+        try:
+            from engines import setup_scanner as _ss
+            if getattr(_ss, "LOGIC_VERSION", 0) < 101:
+                import importlib; _ss = importlib.reload(_ss)
+            @st.cache_data(ttl=600, show_spinner=False)
+            def _ss_cached(_mtime):
+                return _ss.scan_setup_boards()
+            _sb = _ss_cached(_db_mtime)
+            st.caption(f"榜單代表日 {_sb['as_of'] or '無'}｜納入 {_sb['eligible']} 檔"
+                       f"（K線≥120根、排除ETF）｜日期落後排除 {_sb['excluded_stale']} 檔")
+            _slabels = {"volatility_contraction": "波動收縮（距52週高≤15%・振幅比≤0.75・量縮）",
+                        "pocket_pivot": "口袋樞紐（上漲量>前10日下跌最大量）",
+                        "quiet_pullback": "量縮回檔（守MA60・貼MA20・量比≤0.7）",
+                        "pivot_breakout": "樞紐突破（收盤>20日高・相對量≥1.5）"}
+            _stabs = st.tabs(list(_slabels.values()))
+            for _tab, (_key, _label) in zip(_stabs, _slabels.items()):
+                with _tab:
+                    _b2 = _sb["boards"][_key]
+                    if _b2.empty:
+                        st.info(f"{_label}：今日無符合股票（明示缺項）。")
+                    else:
+                        st.dataframe(df_display(_b2), width="stretch", hide_index=True)
+        except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
+            st.caption(f"型態掃描暫無法產生：{_e}")
     with st.expander("🧾 官方榜單（借券加空/回補・外資持股比變化・ETF折溢價・月營收加速）"):
         st.caption("TWSE/MIS 官方公開資料原創計算；借券淨額=賣出-還券（排除調整）、"
                    "外資持股比變化需每日快照累積兩日、ETF 為預估淨值折溢價、"
