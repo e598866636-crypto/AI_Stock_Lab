@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v2.10.0 雲端 v99 驗證修復：法人榜全0 + 創新板名稱。"""
+"""v2.10.1 雲端 v99 驗證修復：法人榜全0 + 創新板名稱。"""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -78,9 +78,9 @@ def test_seed_directory_has_innovation():
 
 def test_version_2100():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.10.0"' in app
+    assert 'APP_VERSION = "v2.10.1"' in app
     assert (ROOT / "VERSION.txt").read_text(encoding="utf-8").strip() == \
-        "TQAI Pro Enterprise v2.10.0"
-    # LOGIC 整數 100 > 99，不受 "v2.10.0" < "v2.9.99" 字串排序影響
+        "TQAI Pro Enterprise v2.10.1"
+    # LOGIC 整數 100 > 99，不受 "v2.10.1" < "v2.9.99" 字串排序影響
     from engines.market_boards import LOGIC_VERSION
     assert LOGIC_VERSION == 100 > 99
