@@ -4,7 +4,7 @@
 大股東持股與設質 expander，行為不變；摘要指名最高設質來源列。
 """
 
-LOGIC_VERSION = 93
+LOGIC_VERSION = 94
 
 
 def render_insider_section(st, *, ticker, chip_engine, get_state, set_state,

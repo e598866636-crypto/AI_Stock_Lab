@@ -7,7 +7,7 @@ _ensure_fresh_module／LOGIC_VERSION 守衛載入，防雲端熱重載舊模組
 ImportError。
 """
 
-LOGIC_VERSION = 93
+LOGIC_VERSION = 94
 
 
 def render_strategy_workspace(st, *, _auto_update_snapshot, _intraday_cached,

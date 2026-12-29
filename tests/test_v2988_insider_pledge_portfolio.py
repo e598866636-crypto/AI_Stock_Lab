@@ -1,4 +1,4 @@
-"""v2.9.93：董監設質摘要來源一致、拆分第一步、組合風控。"""
+"""v2.9.94：董監設質摘要來源一致、拆分第一步、組合風控。"""
 import pathlib
 
 import pandas as pd
@@ -42,7 +42,7 @@ def test_insider_max_pledge_source_named_and_detail_sorted(monkeypatch):
 
 def test_stock_insider_extracted():
     mod = (ROOT / "engines/ui_stock_insider.py").read_text(encoding="utf-8")
-    assert "LOGIC_VERSION = 93" in mod
+    assert "LOGIC_VERSION = 94" in mod
     assert "render_insider_section" in mod
     ws = (ROOT / "engines/ui_stock_workspace.py").read_text(encoding="utf-8")
     assert "render_insider_section" in ws
@@ -75,5 +75,5 @@ def test_portfolio_risk_concentration_correlation_limit():
 
 def test_version_88():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.9.93"' in app
-    assert "v2.9.93" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.9.94"' in app
+    assert "v2.9.94" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")

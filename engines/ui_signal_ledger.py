@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
 """訊號追蹤帳本 UI 呈現（v2.9.93）：凍結訊號、5/20日對帳狀態。"""
-LOGIC_VERSION = 93
+LOGIC_VERSION = 94
 
 
 def render_signal_ledger(st, *, df_display):
     from engines.signal_ledger import ledger_summary, load_ledger, reconcile
     st.markdown("#### 📒 訊號追蹤帳本（凍結／對帳）")
-    st.caption("每日訊號凍結存檔不覆寫，5/20 個交易日後以收盤對帳；"
+    st.caption("每日自動凍結（趨勢強度≥70∩60日正報酬）存檔不覆寫，5/20 個交易日後以收盤對帳；"
                "未滿天數標待對帳，不估計。累積真實樣本外證據用。")
     if st.button("🔁 立即對帳（5/20日）", key="signal_ledger_reconcile"):
         try:
@@ -31,7 +31,7 @@ def render_signal_ledger(st, *, df_display):
                f"20日平均 {summary['ret_20d']['avg_ret_pct']}%／勝率 {summary['ret_20d']['win_rate_pct']}%｜"
                f"{summary['label']}")
     if not rows:
-        st.info("帳本目前 0 筆（明示缺項）；每日快照排程凍結後在此呈現。")
+        st.info("帳本目前 0 筆（明示缺項）；程式自動更新達應有收盤日後每日自動凍結多方交集訊號。")
     else:
         st.dataframe(df_display([{
             "訊號日": r["signal_date"], "代號": r["code"], "訊號": r["signal_name"],

@@ -18,7 +18,7 @@ def backfill_official_bars(rows, bar_date, db_path=None):
             written+=cur.rowcount; skipped+= 0 if cur.rowcount else 1
     return {"written":written,"skipped":skipped,"date":str(bar_date)[:10]}
 
-LOGIC_VERSION = 93
+LOGIC_VERSION = 94
 
 def fetch_and_backfill_official(day, db_path=None, session=None):
     """v2.9.93：自動更新實際串接——抓 TWSE/TPEx 官方收盤表（OHLCV）

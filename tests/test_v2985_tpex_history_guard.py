@@ -30,7 +30,7 @@ def test_ui_logic_versions_synced():
         s = f.read_text(encoding="utf-8")
         m = re.search(r"LOGIC_VERSION = (\d+)", s)
         assert m, f.name
-        assert int(m.group(1)) in (93, 711), f.name
+        assert int(m.group(1)) in (94, 711), f.name
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.9.93"' in app
-    assert "min_logic_version=93" in app and "min_logic_version=711" in app
+    assert 'APP_VERSION = "v2.9.94"' in app
+    assert "min_logic_version=94" in app and "min_logic_version=711" in app

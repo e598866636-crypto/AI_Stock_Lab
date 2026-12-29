@@ -58,11 +58,11 @@ def test_summarize_winrate_unvalidated_label():
 
 
 def test_strategy_workspace_extracted_with_guard():
-    assert 'APP_VERSION = "v2.9.93"' in APP
+    assert 'APP_VERSION = "v2.9.94"' in APP
     assert "engines.ui_strategy_workspace" in APP
-    assert "min_logic_version=93" in APP
+    assert "min_logic_version=94" in APP
     mod = (ROOT / "engines/ui_strategy_workspace.py").read_text(encoding="utf-8")
-    assert "LOGIC_VERSION = 93" in mod
+    assert "LOGIC_VERSION = 94" in mod
     assert "固定本次候選為驗證錨點" in mod
     assert "勝率" in mod and "未驗證" in mod
 
@@ -74,4 +74,4 @@ def test_readme_eleven_workspaces_professional_names():
                  "新聞監測（自選股）", "事件研究（實驗）",
                  "長期複利研究（實驗）", "資料管理"]:
         assert name in readme, name
-    assert "v2.9.93" in readme
+    assert "v2.9.94" in readme

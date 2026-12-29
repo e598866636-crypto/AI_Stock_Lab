@@ -42,7 +42,9 @@ def test_top_with_change_two_dates():
 
 
 def test_seed_expanded_50_tickers_to_2026_12_24():
-    conn = sqlite3.connect("data/tqai.db")
+    import os
+    _db = "data/tqai_seed.db" if os.path.exists("data/tqai_seed.db") else "data/tqai.db"
+    conn = sqlite3.connect(_db)
     tickers, dmin, dmax, rows = conn.execute(
         "SELECT COUNT(DISTINCT ticker), MIN(date), MAX(date), COUNT(*) "
         "FROM stock_prices").fetchone()
@@ -71,4 +73,4 @@ def test_oos_quarterly_schedule_insufficient():
 def test_macro_workspace_extracted():
     src = open("app.py", encoding="utf-8").read()
     assert "from engines.ui_macro_workspace import render_macro_workspace" in src
-    assert 'APP_VERSION = "v2.9.93"' in src
+    assert 'APP_VERSION = "v2.9.94"' in src

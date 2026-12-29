@@ -8,7 +8,7 @@ ImportError。結果存 session_state 的既有行為（互動 rerun 不消失�
 維持不變。
 """
 
-LOGIC_VERSION = 93
+LOGIC_VERSION = 94
 
 
 def render_scan_workspace(st, *, scan_btn, custom_list, top_n,
