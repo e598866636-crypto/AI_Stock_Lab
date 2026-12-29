@@ -203,8 +203,8 @@ def scan_freshness(scan, expected_date=None) -> dict:
     if scan is None or getattr(scan, "empty", True) or "日期" not in scan.columns:
         return {"status": "insufficient_data", "message": "無榜單日期可判讀"}
     dates = scan["日期"].astype(str).str[:10]
-    counts = dates.value_counts()
-    modal = str(counts.index[0]); modal_n = int(counts.iloc[0])
+    from engines.representative_date import modal_date
+    modal, modal_n = modal_date(dates)
     latest, earliest = str(dates.max()), str(dates.min())
     if expected_date is None:
         try:

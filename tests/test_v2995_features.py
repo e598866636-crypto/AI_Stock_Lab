@@ -168,7 +168,7 @@ def test_health_card_lights_and_missing():
 
 def test_v2995_wiring_and_guards():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.10.2"' in app
+    assert 'APP_VERSION = "v2.10.3"' in app
     assert "record_valuation_snapshot" in app
     assert "get_valuation_snapshot_all" in app
     assert app.count("min_logic_version=95") >= 2

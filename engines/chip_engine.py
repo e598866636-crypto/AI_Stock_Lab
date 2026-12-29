@@ -811,6 +811,9 @@ class ChipEngine:
                                  if large_holder_pct is not None else None),
             "large_holder_count": large_holder_count,
             "flags": flags,
+            "concentration": __import__(
+                "engines.shareholding_history", fromlist=["tier_concentration"]
+            ).tier_concentration(detail_tiers),
         }
 
     @staticmethod

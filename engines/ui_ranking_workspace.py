@@ -7,7 +7,7 @@ ImportError。v2.9.73 另加排行結果條件簽章提示（舊數字不冒充�
 """
 import plotly.graph_objects as fgo
 
-LOGIC_VERSION = 102  # v2.10.2 RS線領先榜+文案統一
+LOGIC_VERSION = 103  # v2.10.3 代表日統一+共用loader
 
 
 def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
