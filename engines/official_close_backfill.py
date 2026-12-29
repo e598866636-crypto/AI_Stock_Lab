@@ -16,9 +16,11 @@ def backfill_official_bars(rows, bar_date, db_path=None):
               "INSERT OR IGNORE INTO stock_prices(ticker,date,open,high,low,close,volume,is_intraday_estimate) VALUES(?,?,?,?,?,?,?,0)",
               (str(r["code"]),str(bar_date)[:10],o,h,l,c,r.get("volume") or 0))
             written+=cur.rowcount; skipped+= 0 if cur.rowcount else 1
+            if written and written % 200 == 0:
+                conn.commit()  # 分批落庫：中途逾時不整批回滾
     return {"written":written,"skipped":skipped,"date":str(bar_date)[:10]}
 
-LOGIC_VERSION = 97  # v2.9.97 隔離列官方替換
+LOGIC_VERSION = 103  # v2.10.3 TPEx逾時重試/分批寫入
 
 def fetch_and_backfill_official(day, db_path=None, session=None):
     """v2.9.93：自動更新實際串接——抓 TWSE/TPEx 官方收盤表（OHLCV）
@@ -41,12 +43,20 @@ def fetch_and_backfill_official(day, db_path=None, session=None):
     missing, dates = [], {}
     for market, url, params, parser in jobs:
         try:
-            try:
-                resp = sess.get(url, params=params, headers=HEADERS, timeout=30)
-            except Exception:
-                if market != "上櫃":
-                    raise
-                resp = sess.get(url, params=params, headers=HEADERS, timeout=30)
+            # v2.10.3：TPEx 逾時重試 3 次（20s/次、退避），避免單次
+            # 逾時整市場寫入 0、落後檔不清零；上市維持單次。
+            _attempts = 3 if market == "上櫃" else 1
+            resp = None
+            for _try in range(_attempts):
+                try:
+                    resp = sess.get(url, params=params, headers=HEADERS,
+                                    timeout=20)
+                    break
+                except Exception:
+                    if _try == _attempts - 1:
+                        raise
+                    import time as _time
+                    _time.sleep(1 + _try)
             if getattr(resp, "raise_for_status", None):
                 resp.raise_for_status()
             rows, meta = parser(resp.json(), day)

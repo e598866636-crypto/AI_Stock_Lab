@@ -1660,49 +1660,16 @@ def render_stock_workspace(st, *, analysis_ticker, use_cache,
                 st.dataframe(_df_display(_hits[["date", "close"]].tail(20)), width="stretch", hide_index=True)
 
         st.markdown("---")
-        with st.expander("🏦 大戶持股／千張大戶分析 — 資料源：TDCC集保戶股權分散表，點擊展開後執行"):
-            st.caption(
-                "⚠️ 每週更新一次（反映集保帳戶而非實質受益人，非即時資料），"
-                "「大戶」採業界慣例定義：持股1,000張以上；歷史趨勢是本系統自己逐週累積的記錄，"
-                "剛開始使用時筆數會很少，屬正常現象。"
-            )
-            if st.button("🏦 查詢大戶持股分布（抓取TDCC開放資料）", key="shareholding_btn"):
-                with st.spinner("下載並解析集保戶股權分散表中（全市場單一檔案，第一次查詢較慢）..."):
-                    try:
-                        _set_ticker_scoped_state("shareholding_report", ticker, ChipEngine.get_shareholding_distribution(ticker))
-                    except Exception as e:
-                        _set_ticker_scoped_state("shareholding_report", ticker, {"status": "unavailable", "message": f"⚠️ 大戶持股資料查詢時發生錯誤：{e}"})
-
-            shareholding_report = _get_ticker_scoped_state("shareholding_report", ticker)
-            if shareholding_report:
-                if shareholding_report.get("status") != "ok":
-                    st.warning(shareholding_report.get("message", "⚠️ 大戶持股資料暫時無法使用。"))
-                else:
-                    sh_col1, sh_col2, sh_col3 = st.columns(3)
-                    sh_col1.metric("資料日期", shareholding_report["date"])
-                    sh_col2.metric("千張大戶持股佔比",
-                                   format_percent_value(shareholding_report.get('large_holder_pct'),
-                                                        missing="缺項（級距缺列或佔比缺值）"))
-                    sh_col3.metric("千張大戶人數", f"{shareholding_report['large_holder_count']:,}")
-
-                    st.dataframe(_df_display(shareholding_report["tiers"]), width="stretch", hide_index=True)
-                    for f in shareholding_report["flags"]:
-                        st.markdown(f"- {f}")
-
-                    trend = ChipEngine.get_shareholding_trend(ticker)
-                    from engines.shareholding_history import summarize_change as _sh_sum
-                    _sh = _sh_sum(trend)
-                    st.caption(f"ℹ️ {_sh['message']}")
-                    if len(trend) >= 2:
-                        st.markdown("**大戶持股佔比歷史趨勢（本系統累積記錄）**")
-                        _c1, _c2 = st.columns(2)
-                        _c1.metric("較前期變化（pp）", _sh["change_prev_pp"],
-                                   f"前期 {_sh['prev_date']}")
-                        if _sh["change_4snap_pp"] is not None:
-                            _c2.metric("較 4 期前變化（pp）", _sh["change_4snap_pp"],
-                                       f"基準 {_sh['change_4snap_date']}")
-                        st.line_chart(trend.set_index("date")["large_holder_pct"])
-
+        _chip_sec = _ensure_fresh_module(
+            "engines.ui_stock_chip_sections",
+            ("render_shareholding_section", "render_chip_flow_section",
+             "render_volume_profile_section"), min_logic_version=103)
+        _chip_sec.render_volume_profile_section(st, df=df)
+        _chip_sec.render_shareholding_section(
+            st, ticker=ticker, chip_engine=ChipEngine,
+            get_state=_get_ticker_scoped_state,
+            set_state=_set_ticker_scoped_state, df_display=_df_display,
+            format_percent_value=format_percent_value)
         # v2.9.88 拆分第一步：董監區塊抽至 ui_stock_insider
         from engines.ui_stock_insider import render_insider_section as _render_insider
         _render_insider(st, ticker=ticker, chip_engine=ChipEngine,
@@ -1711,50 +1678,10 @@ def render_stock_workspace(st, *, analysis_ticker, use_cache,
                         df_display=_df_display,
                         format_metric_value=format_metric_value)
 
-        with st.expander("📊 籌碼連續動能（選用）— 需要全市場逐日累積資料，點擊展開後執行"):
-            st.caption(
-                "⚠️ 這裡直接複用籌碼中心・連續動能頁籤的全市場計算結果（同一份30天回溯資料，"
-                "不會為了單一股票重新對 TWSE 逐日發送請求）。如果還沒在該頁面按過"
-                "「計算全市場籌碼連續動能」，這裡會先幫你算一次（第一次查詢較慢）。"
-            )
-            if st.button("📊 查詢本股票的連續買賣天數（複用/計算全市場籌碼資料）", key="chip_flow_ticker_btn"):
-                with st.spinner("取得全市場籌碼連續動能資料中..."):
-                    try:
-                        _cf = st.session_state.get("chip_flow_result")
-                        if not _cf or _cf.get("status") != "ok":
-                            _cf = ChipFlowEngine.build_chip_flow_dashboard(lookback_days=30, top_n=20, use_cache=True)
-                            st.session_state["chip_flow_result"] = _cf
-                        if _cf.get("status") == "ok":
-                            _inst = _cf.get("institutional_streaks_raw", {}).get(ticker)
-                            _score = _cf.get("chip_score_raw", {}).get(ticker)
-                            _set_ticker_scoped_state("chip_flow_report", ticker,
-                                                      {"status": "ok", "as_of_date": _cf["as_of_date"],
-                                                       **(_inst or {}), "chip_score": _score.get("chip_score") if _score else None,
-                                                       "chip_score_breakdown": _score.get("breakdown") if _score else None})
-                        else:
-                            _set_ticker_scoped_state("chip_flow_report", ticker,
-                                                      {"status": "unavailable", "message": _cf.get("message", "⚠️ 籌碼資料暫時無法取得。")})
-                    except Exception as e:
-                        _set_ticker_scoped_state("chip_flow_report", ticker, {"status": "unavailable", "message": f"⚠️ 查詢時發生錯誤：{e}"})
-
-            _chip_flow_report = _get_ticker_scoped_state("chip_flow_report", ticker)
-            if _chip_flow_report:
-                if _chip_flow_report.get("status") != "ok":
-                    st.warning(_chip_flow_report.get("message", "⚠️ 籌碼連續動能資料暫時無法使用。"))
-                elif not _chip_flow_report.get("total"):
-                    st.info(f"「{ticker}」近期沒有三大法人買賣超的連續天數資料（可能是資料日內掛零或未上市股票）。")
-                else:
-                    cf_c1, cf_c2, cf_c3, cf_c4 = st.columns(4)
-                    for col, label, key in zip(
-                        [cf_c1, cf_c2, cf_c3, cf_c4], ["外資", "投信", "自營商", "三大法人合計"],
-                        ["foreign", "trust", "dealer", "total"]
-                    ):
-                        info = _chip_flow_report.get(key, {})
-                        direction_label = {"buy": "連買", "sell": "連賣", "flat": "無連續"}.get(info.get("direction"), "無連續")
-                        col.metric(label, f"{direction_label} {info.get('days', 0)}天")
-                    if _chip_flow_report.get("chip_score") is not None:
-                        st.caption(f"⚠️ 籌碼評分（實驗） {_chip_flow_report['chip_score']}（主觀指定、未經回測驗證，僅供參考，不構成投資建議）")
-
+        _chip_sec.render_chip_flow_section(
+            st, ticker=ticker, chip_flow_engine=ChipFlowEngine,
+            get_state=_get_ticker_scoped_state,
+            set_state=_set_ticker_scoped_state)
         # v2.9.98 拆分：季節循環＋新聞情緒尾段抽至 ui_stock_tail，
         # 熱重載守衛比照 _ensure_fresh_module 模式（缺名/版舊 reload）。
         _tail_mod = _ensure_fresh_module(

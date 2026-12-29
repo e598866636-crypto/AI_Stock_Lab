@@ -3,7 +3,7 @@
 吸收、原創實作。只用本機快取日K計算 52 週新高/新低、相對成交量、
 跳空缺口榜；最新日非榜單代表日（眾數日）的股票排除並計數明示，
 不把舊資料冒充今日異常。狀態描述，非買賣建議。"""
-LOGIC_VERSION = 94
+LOGIC_VERSION = 103
 
 
 def build_anomaly_board(prices, names=None, min_bars=120, top_n=20):
@@ -23,7 +23,8 @@ def build_anomaly_board(prices, names=None, min_bars=120, top_n=20):
         df[c] = pd.to_numeric(df[c], errors="coerce")
     df = df.dropna(subset=["close"]).sort_values(["ticker", "date"])
     latest = df.groupby("ticker")["date"].max()
-    as_of = str(latest.value_counts().index[0])  # 眾數日=代表日
+    from engines.representative_date import modal_date
+    as_of, _ = modal_date(latest)  # 眾數日=代表日（全站統一口徑）
     rows, excluded = [], 0
     for ticker, grp in df.groupby("ticker"):
         if str(ticker).startswith("^") or len(grp) < min_bars:
@@ -70,26 +71,8 @@ def build_anomaly_board(prices, names=None, min_bars=120, top_n=20):
 
 
 def scan_anomaly_board(db_path=None, top_n=20):
-    """由本機 DB 快取計算異常榜單；ETF 以名錄 is_etf/00 開頭排除。"""
-    import re
-    import sqlite3
-    import pandas as pd
-    from engines.config import resolve_db_path
-    conn = sqlite3.connect(resolve_db_path(db_path))
-    try:
-        prices = pd.read_sql(
-            "SELECT ticker,date,open,high,low,close,volume FROM stock_prices", conn)
-        try:
-            directory = pd.read_sql("SELECT code,name,is_etf FROM stock_directory", conn)
-        except Exception:
-            directory = pd.DataFrame(columns=["code", "name", "is_etf"])
-    finally:
-        conn.close()
-    names = dict(zip(directory["code"].astype(str), directory["name"])) \
-        if len(directory) else {}
-    etf = {str(c) for c, v in zip(directory.get("code", []), directory.get("is_etf", []))
-           if str(v).strip() in ("1", "1.0", "True", "true")}
-    keep = [t for t in prices["ticker"].astype(str).unique()
-            if t not in etf and not re.match(r"^00\d{2,4}[A-Za-z]{0,2}$", t)]
-    return build_anomaly_board(prices[prices["ticker"].astype(str).isin(keep)],
+    """由本機 DB 快取尾端計算異常榜單（共用 loader，v2.10.3）。"""
+    from engines.price_tail_loader import load_price_tail, filter_non_etf
+    prices, names, etf = load_price_tail(db_path)
+    return build_anomaly_board(filter_non_etf(prices, etf),
                                names=names, top_n=top_n)

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v2.10.2 RS線領先榜/漲跌量比/HV百分位/月營收快照/文案統一。"""
+"""v2.10.3 RS線領先榜/漲跌量比/HV百分位/月營收快照/文案統一。"""
 import pathlib
 
 import pandas as pd
@@ -55,8 +55,8 @@ def test_revenue_snapshot_idempotent(tmp_path):
 def test_wording_and_version():
     ui = (ROOT / "engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
     assert "非代表日排除" in ui and "日期落後排除" not in ui
-    assert "LOGIC_VERSION = 102" in ui
+    assert "LOGIC_VERSION = 103" in ui
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.10.2"' in app
+    assert 'APP_VERSION = "v2.10.3"' in app
     for f in ("engines/momentum_engine.py", "engines/strategy_engine.py"):
         assert "假突破假突破" not in (ROOT / f).read_text(encoding="utf-8")

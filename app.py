@@ -259,7 +259,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.10.2"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.10.3"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -340,8 +340,20 @@ def _expected_close_date_str():
 def _daily_ledger_and_quarantine(expected_date, latest_date):
     """v2.9.95 每日閉環（v2.9.94 起）：無效 OHLCV 自動隔離（可逆封存）＋訊號帳本
     每日凍結/對帳。同一 session 只跑一次；資料未達應有收盤日不凍結。"""
+    # v2.10.3：估值快照落後應有收盤日時不鎖 session，盤後官方表
+    # 更新後下次互動重試（30 分鐘節流，避免每次互動重抓全表）。
     if st.session_state.get("daily_ledger_done"):
-        return
+        if str(st.session_state.get("valuation_record_date") or "") >= \
+                str(expected_date)[:10]:
+            return  # 估值快照已達應有收盤日，不重抓
+        import time as _t
+        _last_v = st.session_state.get("valuation_retry_at", 0)
+        if _t.time() - _last_v < 1800:
+            return
+        st.session_state["valuation_retry_at"] = _t.time()
+        _valuation_only = True
+    else:
+        _valuation_only = False
     st.session_state["daily_ledger_done"] = True
     try:
         _dme_mod = _ensure_fresh_module(
@@ -373,8 +385,12 @@ def _daily_ledger_and_quarantine(expected_date, latest_date):
     except Exception as _qe:
         st.caption(f"無效列自動隔離未完成（{type(_qe).__name__}），"
                    "可到資料管理・品質頁籤手動修復。")
-    if not latest_date or str(latest_date)[:10] < str(expected_date)[:10]:
-        return
+    if _valuation_only:
+        pass  # 隔離/凍結皆冪等自守衛，重點是下方估值重試
+    elif not latest_date or str(latest_date)[:10] < str(expected_date)[:10]:
+        # 資料未達應有收盤日：帳本不凍結，但估值快照依自身日期
+        # 仍應記錄（v2.10.3 盤後觸發），故不 return、跳至估值區塊。
+        st.session_state["_skip_ledger_freeze"] = True
     try:
         _sl_mod = _ensure_fresh_module(
             "engines.signal_ledger", ("freeze_daily_trend_signals",),
@@ -429,6 +445,7 @@ def _daily_ledger_and_quarantine(expected_date, latest_date):
             _vr = _vh_mod.record_valuation_snapshot(
                 _rows, _record_date, db_path=DatabaseEngine.DEFAULT_DB_PATH)
             st.session_state["daily_valuation_result"] = _vr
+            st.session_state["valuation_record_date"] = _record_date
             if _vr.get("written"):
                 st.caption(f"📐 估值快照已累積 {_record_date} 全市場 "
                            f"{_vr['written']} 檔（PE/PB/殖利率），"
@@ -470,10 +487,20 @@ def _run_program_auto_update():
             # v2.9.93 官方收盤表補K實際串接：先以官方 OHLCV 補齊應有
             # 收盤日缺K（只補缺日），落後檔數變化明示；失敗分列不冒充。
             _lag_before = int(_stats.get("lagging_count") or 0)
+            # v2.10.3 基準優先：^TWII 先同步，RS 線榜不因基準未補齊
+            # 整榜不可算；失敗明示不擋後續補齊。
+            try:
+                _bm = AutoDataSyncEngine.sync_benchmarks(
+                    db_path=DatabaseEngine.DEFAULT_DB_PATH)
+                st.write(f"基準 ^TWII 優先同步：{_bm.get('status')}"
+                         f"（最新 {_bm.get('latest_data_date', '未知')}）")
+            except Exception as _bm_e:
+                st.write(f"基準 ^TWII 同步未完成（{type(_bm_e).__name__}），"
+                         "RS 榜可能明示不可算，續行其他補齊。")
             try:
                 _bf_mod = _ensure_fresh_module(
                     "engines.official_close_backfill",
-                    ("fetch_and_backfill_official",), min_logic_version=94)
+                    ("fetch_and_backfill_official",), min_logic_version=103)
                 _bf = _bf_mod.fetch_and_backfill_official(
                     _decision["expected_date"],
                     db_path=DatabaseEngine.DEFAULT_DB_PATH)
@@ -1502,7 +1529,7 @@ if mode == "🏆 市場排行":
     # 熱重載守衛比照 _ensure_fresh_module/LOGIC_VERSION，避免雲端 ImportError
     _rank_mod = _ensure_fresh_module(
         "engines.ui_ranking_workspace", ("render_ranking_workspace",),
-        min_logic_version=102)
+        min_logic_version=103)
     _rank_mod.render_ranking_workspace(
         st, rank_btn=rank_btn, rank_top_n=rank_top_n, chip_engine=ChipEngine,
         stale_guard=_stale_guard, stale_done=_stale_done,

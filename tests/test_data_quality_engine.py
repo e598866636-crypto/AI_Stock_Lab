@@ -185,7 +185,7 @@ def test_fresh_global_max_does_not_hide_stale_individual_ticker(tmp_path):
     issue_codes = {item["code"] for item in report["issues"]}
     assert report["prices"]["age_days"] == 1
     assert report["prices"]["stale_ticker_count"] == 1
-    # v2.10.2 分級：0050 為 ETF 且不在名錄，分列 info 不永久 DEGRADED
+    # v2.10.3 分級：0050 為 ETF 且不在名錄，分列 info 不永久 DEGRADED
     assert report["prices"]["stale_etf_count"] == 1
     assert "stale_etf_tickers" in issue_codes
     assert report["status"] == "ok"

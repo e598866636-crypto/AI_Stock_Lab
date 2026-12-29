@@ -6,7 +6,7 @@ TDCC 開放資料只給最新一週快照，歷史由本系統逐週累積
 """
 import pandas as pd
 
-LOGIC_VERSION = 71
+LOGIC_VERSION = 103
 
 
 def summarize_change(history: pd.DataFrame) -> dict:
@@ -62,3 +62,46 @@ def top_with_change(snapshots: pd.DataFrame, top_n: int = 20) -> pd.DataFrame:
             axis=1)
         latest["前期日期"] = prev_date
     return latest.sort_values("large_holder_pct", ascending=False).head(top_n)
+
+
+def tier_concentration(tiers) -> dict:
+    """級距表（占集保庫存數比例%）→ 集中度深化（v2.10.3）。
+
+    HHI（比例平方和）、前三大級距累計、散戶級距（1-5級）合計；
+    級距缺列/比例缺值明示，不以 0 冒充。
+    """
+    if tiers is None or len(tiers) == 0:
+        return {"status": "empty", "message": "無級距資料，集中度不可算。"}
+    pct_col = "占集保庫存數比例%"
+    if pct_col not in tiers.columns:
+        return {"status": "empty", "message": "級距表缺比例欄，集中度不可算。"}
+    pct = pd.to_numeric(tiers[pct_col], errors="coerce").dropna()
+    pct = pct[(pct >= 0) & (pct <= 100)]
+    if pct.empty:
+        return {"status": "empty", "message": "級距比例全缺值，集中度不可算。"}
+    shares = pct / 100.0
+    top3 = float(pct.nlargest(3).sum())
+    retail = None
+    if "持股分級" in tiers.columns:
+        lv = pd.to_numeric(tiers["持股分級"], errors="coerce")
+        m = lv.between(1, 5)
+        if m.any():
+            retail = round(float(pd.to_numeric(
+                tiers.loc[m, pct_col], errors="coerce").fillna(0).sum()), 2)
+    return {"status": "ok", "tiers_n": int(len(pct)),
+            "hhi": round(float((shares ** 2).sum()), 4),
+            "top3_tier_pct": round(top3, 2),
+            "retail_tier_pct": retail,
+            "message": "HHI 為級距占比平方和（0-1，越高越集中於少數級距）；"
+                       "散戶級距=1-5級合計。集保帳戶口徑，非實質受益人。"}
+
+
+def days_to_cover(short_balance_lots, avg_daily_volume_lots):
+    """借券/融券回補天數 = 餘額 / 日均量（張）；缺值回 None 不編造。"""
+    try:
+        bal = float(short_balance_lots); avg = float(avg_daily_volume_lots)
+    except (TypeError, ValueError):
+        return None
+    if bal < 0 or avg <= 0:
+        return None
+    return round(bal / avg, 2)

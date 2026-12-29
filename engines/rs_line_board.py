@@ -6,7 +6,7 @@ U/D Volume Ratio、歷史波動率百分位使用方式，原創實作。
 只用本機快取日K與 ^TWII；基準缺失明示不可算，不以舊值冒充。
 條件逐項列示、不合成新分數；狀態描述，非買賣建議。
 """
-LOGIC_VERSION = 102
+LOGIC_VERSION = 103
 
 BOARDS = ("rs_leading", "ud_volume", "low_vol_percentile")
 
@@ -48,7 +48,8 @@ def build_rs_line_boards(prices, names=None, min_bars=120, top_n=20):
     if stocks.empty:
         return empty
     latest = stocks.groupby("ticker")["date"].max()
-    as_of = str(latest.value_counts().index[0])
+    from engines.representative_date import modal_date
+    as_of, _ = modal_date(latest)
     if as_of not in bench_close:
         empty.update({"as_of": as_of})
         return empty
@@ -116,31 +117,9 @@ def build_rs_line_boards(prices, names=None, min_bars=120, top_n=20):
 
 
 def scan_rs_line_boards(db_path=None, top_n=20):
-    """由本機 DB 快取計算；ETF 以名錄 is_etf/00 開頭排除，保留 ^TWII。"""
-    import re
-    import sqlite3
-    import pandas as pd
-    from engines.config import resolve_db_path
-    conn = sqlite3.connect(resolve_db_path(db_path))
-    try:
-        prices = pd.read_sql(
-            "SELECT ticker,date,open,high,low,close,volume FROM stock_prices",
-            conn)
-        try:
-            directory = pd.read_sql(
-                "SELECT code,name,is_etf FROM stock_directory", conn)
-        except Exception:
-            directory = pd.DataFrame(columns=["code", "name", "is_etf"])
-    finally:
-        conn.close()
-    names = dict(zip(directory["code"].astype(str), directory["name"])) \
-        if len(directory) else {}
-    etf = {str(c) for c, v in zip(directory.get("code", []),
-                                  directory.get("is_etf", []))
-           if str(v).strip() in ("1", "1.0", "True", "true")}
-    keep = [t for t in prices["ticker"].astype(str).unique()
-            if t == "^TWII" or (t not in etf
-                                and not re.match(r"^00\d{2,4}[A-Za-z]{0,2}$", t))]
+    """由本機 DB 快取尾端計算（共用 loader，保留 ^TWII，v2.10.3）。"""
+    from engines.price_tail_loader import load_price_tail, filter_non_etf
+    prices, names, etf = load_price_tail(db_path)
     return build_rs_line_boards(
-        prices[prices["ticker"].astype(str).isin(keep)],
+        filter_non_etf(prices, etf, keep_benchmark=True),
         names=names, top_n=top_n)
