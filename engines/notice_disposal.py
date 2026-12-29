@@ -31,7 +31,7 @@ from datetime import date, timedelta
 import requests
 
 logger = logging.getLogger(__name__)
-LOGIC_VERSION = 94  # v2.9.80 上次成功快取備援，防熱重載舊模組
+LOGIC_VERSION = 97  # v2.9.97 處置出關倒數（v2.9.80 快取備援）
 HEADERS = {"User-Agent": "Mozilla/5.0"}
 # v2.9.79：TPEx 端點雲端曾 HTTPError/ReadTimeout。帶 Referer（比照
 # chip_report/streak_stats 的 TPEx 慣例）、連線/讀取分開逾時、失敗
@@ -395,6 +395,50 @@ def notice_disposal_caption(data: dict | None) -> str:
     return text + "。燈號為公告狀態描述，非買賣建議。"
 
 
+
+def trading_days_remaining(end, today=None):
+    """處置迄日距今交易日數（本程式計算，非公告原文）。
+
+    迄日當天回 0（今日最後一日）；已過迄日回負數（出關後天數）；
+    以 market_calendar 交易日計，假日表外年份退化為平日計並由
+    呼叫端標示口徑。end 無法解析回 None。
+    """
+    if end is None:
+        return None
+    today = today or date.today()
+    try:
+        from engines.market_calendar import is_trading_day
+    except ImportError:  # pragma: no cover
+        is_trading_day = lambda d: d.weekday() < 5  # noqa: E731
+    if end == today:
+        return 0
+    step = 1 if end > today else -1
+    count, cur = 0, today
+    while cur != end:
+        cur += timedelta(days=step)
+        if is_trading_day(cur):
+            count += step
+        if abs((cur - today).days) > 370:  # 防呆：異常迄日不無限迴圈
+            return None
+    return count
+
+
+def disposal_countdown_label(row, today=None):
+    """單筆處置倒數標籤：處置中剩N交易日/今日最後一日/將開始/已出關。"""
+    today = today or date.today()
+    start, end = row.get("period_start"), row.get("period_end")
+    if start and start > today:
+        n = trading_days_remaining(start, today)
+        return f"處置將開始（{start} 起" + (f"，{n} 交易日後）" if n is not None else "）")
+    if end and end < today:
+        return f"已出關（迄 {end}）"
+    n = trading_days_remaining(end, today)
+    if n is None:
+        return "處置迄日缺項（公告未解析，不推算）"
+    if n == 0:
+        return "今日處置最後一日"
+    return f"處置中，剩 {n} 交易日（迄 {end}，本程式計算）"
+
 def badge_for(code, data: dict | None, today: date | None = None) -> str:
     """單檔燈號：處置中 > 處置將開始 > 近期注意 > 無；資料全缺回「缺項」。"""
     if not data or (not data.get("attention") and not data.get("disposal")
@@ -416,7 +460,9 @@ def badge_for(code, data: dict | None, today: date | None = None) -> str:
     for row in disposal_rows:
         start, end = row.get("period_start"), row.get("period_end")
         if start and end and start <= today <= end:
-            return "🔴 處置中"
+            n = trading_days_remaining(end, today)
+            return "🔴 處置中（今日最後一日）" if n == 0 else \
+                (f"🔴 處置中（剩{n}交易日）" if n is not None else "🔴 處置中")
     for row in disposal_rows:
         start = row.get("period_start")
         if start and start > today:

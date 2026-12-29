@@ -14,7 +14,7 @@
 """
 import math
 
-LOGIC_VERSION = 95
+LOGIC_VERSION = 97  # v2.9.97 股利分派官方補源
 
 _FILL_HISTORY_NOTE = "歷史填息天數：無官方歷史來源，不編造。"
 
@@ -56,9 +56,21 @@ def build_dividend_card(official, close) -> dict:
                    if _num((e or {}).get("cash_dividend")) is not None),
                   forecast[0] if forecast else {})
     cash = _num(official.get("cash_dividend"))
+    cash_basis = "除權息預告現金股利" if cash is not None else None
     if cash is None:
         cash = _num((chosen or {}).get("cash_dividend"))
-    ex_date = official.get("ex_date") or (chosen or {}).get("ex_date")
+        if cash is not None:
+            cash_basis = "除權息預告現金股利（TWSE TWT48U_ALL）"
+    if cash is None:
+        # v2.9.97：預告窗外以官方股利分派情形補（標年度/期別）
+        cash = _num(official.get("cash_dividend_policy"))
+        if cash is not None:
+            cash_basis = (f"官方股利分派情形 t187ap45（股利年度 "
+                          f"{official.get('dividend_year') or '缺項'}"
+                          f"{official.get('dividend_period') or ''}，"
+                          "非除息預告，填息推算僅供參考）")
+    ex_date = (official.get("ex_date") or (chosen or {}).get("ex_date")
+               or official.get("ex_date_policy"))
     # 官方預告日期為民國 yyyymmdd，另給西元 ISO 供顯示（解析失敗留 None）
     try:
         from engines.event_calendar import parse_event_date as _parse_date
@@ -101,6 +113,7 @@ def build_dividend_card(official, close) -> dict:
         "dividend_yield_pct": yield_pct,
         "yield_basis": yield_basis,
         "cash_dividend": cash,
+        "cash_dividend_basis": cash_basis,
         "ex_date": ex_date,
         "ex_date_iso": ex_date_iso,
         "kind": kind,

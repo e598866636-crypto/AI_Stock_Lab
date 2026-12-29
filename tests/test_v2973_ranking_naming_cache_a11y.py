@@ -11,11 +11,11 @@ CHIP = (ROOT / "engines/ui_chip_workspace.py").read_text(encoding="utf-8")  # v2
 
 
 def test_version_v2973_everywhere():
-    assert 'APP_VERSION = "v2.9.96"' in APP
+    assert 'APP_VERSION = "v2.9.97"' in APP
     assert "ENTERPRISE · {APP_VERSION}" in APP  # v2.9.85 副標統一 APP_VERSION
     assert "v2.9.72" not in APP.split("APP_VERSION")[1].split("def _stale_guard")[0]
     assert (ROOT / "VERSION.txt").read_text(encoding="utf-8").strip() == \
-        "TQAI Pro Enterprise v2.9.96"
+        "TQAI Pro Enterprise v2.9.97"
 
 
 def test_ranking_extracted_with_hot_reload_guard():

@@ -202,7 +202,7 @@ def _notice_disposal_caption(_nd):
     # v2.9.70：去重口徑明示（檔數去重、筆數原始），委派模組單一實作
     try:
         import engines.notice_disposal as _nd_mod
-        if getattr(_nd_mod, "LOGIC_VERSION", 0) < 89:
+        if getattr(_nd_mod, "LOGIC_VERSION", 0) < 97:
             import importlib as _il_nd; _il_nd.reload(_nd_mod)
         return _nd_mod.notice_disposal_caption(_nd)
     except Exception:
@@ -259,7 +259,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.96"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.97"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -354,6 +354,22 @@ def _daily_ledger_and_quarantine(expected_date, latest_date):
             st.caption(f"🧹 無效 OHLCV 已自動隔離 {_q['quarantined_rows']} 列"
                        "（原始列封存於隔離表、可逆，未推測補值）。")
             st.cache_data.clear()
+        # v2.9.97：隔離列以官方收盤表自動替換（只補缺、驗證後標記）
+        try:
+            _bfq_mod = _ensure_fresh_module(
+                "engines.official_close_backfill",
+                ("replace_quarantined_with_official",), min_logic_version=97)
+            _rep = _bfq_mod.replace_quarantined_with_official(
+                db_path=DatabaseEngine.DEFAULT_DB_PATH)
+            if _rep.get("replaced"):
+                st.caption(f"✅ 隔離列已以官方收盤表替換 {_rep['replaced']} 筆。")
+                st.cache_data.clear()
+            elif _rep.get("awaiting"):
+                st.caption(f"隔離列 {_rep['awaiting']} 筆待官方替換"
+                           f"（無法對應 {_rep.get('unmatchable', 0)} 筆明示，"
+                           "已移出有效表不影響計算）。")
+        except Exception as _re:
+            st.caption(f"隔離列官方替換未完成（{type(_re).__name__}），下次開啟再試。")
     except Exception as _qe:
         st.caption(f"無效列自動隔離未完成（{type(_qe).__name__}），"
                    "可到資料管理・品質頁籤手動修復。")
@@ -1073,7 +1089,7 @@ with st.sidebar:
 if mode == "📋 TQAI 儀表板":
     _dash_mod = _ensure_fresh_module(
         "engines.ui_dashboard_workspace", ("render_dashboard_workspace",),
-        min_logic_version=95)
+        min_logic_version=97)
     _dash_mod.render_dashboard_workspace(
         st, app_version=APP_VERSION,
         auto_update_snapshot=_auto_update_snapshot,

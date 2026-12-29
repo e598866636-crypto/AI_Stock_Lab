@@ -87,7 +87,8 @@ def _render_dividend_valuation(st, *, code, snap, official, close,
                   if card["dividend_yield_pct"] is not None else "資料不足",
                   help=card["yield_basis"] or "官方快照缺項")
         d2.metric("現金股利（元）", f"{card['cash_dividend']:.2f}"
-                  if card["cash_dividend"] is not None else "資料不足")
+                  if card["cash_dividend"] is not None else "資料不足",
+                  help=card.get("cash_dividend_basis") or "官方預告/分派皆缺項")
         d3.metric("除息日（預告）", str(card.get("ex_date_iso")
                   or card["ex_date"] or "資料不足"))
         d4.metric("填息所需漲幅", f"{card['fill_gain_pct']:.2f}%"
