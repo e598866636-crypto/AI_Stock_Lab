@@ -489,7 +489,7 @@ def test_benchmark_sync_rejects_provider_date_regression(tmp_path, monkeypatch):
                                 index=pd.to_datetime(["2026-10-12", "2026-10-13"]))
 
     monkeypatch.setattr("engines.auto_data_sync_engine.yf", OlderBenchmarkProvider())
-    # v2.9.95：來源較舊拒絕覆寫屬正常保護，記 skipped_stale_source
+    # v2.9.96：來源較舊拒絕覆寫屬正常保護，記 skipped_stale_source
     # 跳過而非同步失敗；chart 補列以 stub 隔離網路。
     monkeypatch.setattr(AutoDataSyncEngine, "_benchmark_chart_fallback",
                         classmethod(lambda cls, after: pd.DataFrame()))

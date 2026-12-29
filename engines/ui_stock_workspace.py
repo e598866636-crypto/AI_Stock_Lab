@@ -8,7 +8,7 @@ ImportError。v2.9.75 另加載入效能快取：RS/相對量宇宙、基準、�
 基本面報告 cache_data 10 分鐘，鍵含 DB 簽章，同步後自動失效。
 """
 
-LOGIC_VERSION = 95
+LOGIC_VERSION = 96
 
 
 from engines.ui_stock_helpers import close_date_notice, compute_rs_universe  # noqa: F401
@@ -18,7 +18,7 @@ def _fresh95(module_name, required_names):
     """v2.9.95 熱重載守衛：新模組缺名或 LOGIC_VERSION<95 就 reload 磁碟版。"""
     import importlib as _il
     mod = _il.import_module(module_name)
-    if (getattr(mod, "LOGIC_VERSION", 0) < 95
+    if (getattr(mod, "LOGIC_VERSION", 0) < 96
             or any(not hasattr(mod, n) for n in required_names)):
         mod = _il.reload(mod)
     return mod
@@ -1435,6 +1435,22 @@ def render_stock_workspace(st, *, analysis_ticker, use_cache,
                 st.caption(liq_check['note'])
             if 'note' in report:
                 st.caption(report['note'])
+            # v2.9.96 回測報告五卡
+            try:
+                import importlib as _il_br
+                import engines.backtest_report as _br_mod
+                if getattr(_br_mod, "LOGIC_VERSION", 0) < 96:
+                    _il_br.reload(_br_mod)
+                with st.expander("🃏 回測報告五卡（報酬/風險/交易品質/成本執行/可信度）"):
+                    for _card in _br_mod.build_report_cards(report):
+                        st.markdown(f"**{_card['title']}**")
+                        st.dataframe(_df_display(pd.DataFrame(
+                            [{"項目": k, "值": v} for k, v in _card["items"]])),
+                            width="stretch", hide_index=True)
+                        if _card.get("note"):
+                            st.caption(_card["note"])
+            except Exception as _e:
+                st.caption(f"⚠️ 回測五卡暫不可用：{_e}")
 
         with col_bt2:
             st.markdown("#### 🎯 風險預算試算 (基於 ATR 動能)")
@@ -1573,6 +1589,39 @@ def render_stock_workspace(st, *, analysis_ticker, use_cache,
         st.plotly_chart(fig, width="stretch")
         _stale_done(_kz_ph, _kz_label)
         st.caption("分數子圖：實驗評分（ai_score）為狀態描述、趨勢強度指數驗證中，皆非買賣訊號（見因子 IC 報告）。")
+        # v2.9.96 Bar Replay 回放訓練（PIT：只揭露游標以前）
+        with st.expander("⏪ Bar Replay 回放訓練（逐根揭露、未來不顯示）"):
+            try:
+                import importlib as _il_rp
+                import engines.bar_replay as _rp_mod
+                if getattr(_rp_mod, "LOGIC_VERSION", 0) < 96:
+                    _il_rp.reload(_rp_mod)
+                _rp_df = _full_trend_df.tail(250).reset_index(drop=True)
+                _rp_cursor = st.slider(
+                    "回放游標（第幾根 K 棒）", 0, max(len(_rp_df) - 1, 0),
+                    max(len(_rp_df) - 21, 0), key="bar_replay_cursor")
+                _rp_stats = _rp_mod.replay_stats(_rp_df, _rp_cursor)
+                _rp_vis = _rp_mod.replay_slice(_rp_df, _rp_cursor)
+                if _rp_stats.get("status") == "ok":
+                    _rc = st.columns(4)
+                    _rc[0].metric("回放日期", _rp_stats["date"] or "—")
+                    _rc[1].metric("收盤", f"{_rp_stats['close']:.2f}")
+                    _rc[2].metric("相對起點", f"{_rp_stats['change_from_start_pct']}%")
+                    _rc[3].metric("可見 K 棒", f"{_rp_stats['visible_bars']}/{_rp_stats['total_bars']}")
+                    st.caption(f"MA20 {_rp_stats['ma20'] or '資料不足'}・MA60 "
+                               f"{_rp_stats['ma60'] or '資料不足'}・量比(20日) "
+                               f"{_rp_stats['volume_ratio_20d'] or '資料不足'}・"
+                               f"可見區間高低 {_rp_stats['visible_high']:.2f}/"
+                               f"{_rp_stats['visible_low']:.2f}。{_rp_stats['note']}")
+                    st.line_chart(_rp_vis.set_index("date")["close"])
+                    st.dataframe(_df_display(_rp_vis.tail(10)[
+                        [c for c in ["date", "open", "high", "low", "close", "volume"]
+                         if c in _rp_vis.columns]]),
+                        width="stretch", hide_index=True)
+                else:
+                    st.caption(_rp_stats.get("note", "無資料可回放。"))
+            except Exception as _e:
+                st.caption(f"⚠️ 回放訓練暫不可用：{_e}")
         st.markdown("#### ✅ 技術條件清單（全部成立才計入）")
         from engines.signal_conditions import CONDITIONS as _CONDS, evaluate_conditions as _eval_conds, latest_status as _latest_conds
         _sel = st.multiselect("條件", list(_CONDS), default=["站上季線", "均線多頭排列"],

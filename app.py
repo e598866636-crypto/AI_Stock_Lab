@@ -259,7 +259,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.95"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.96"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -1463,7 +1463,7 @@ if mode == "📡 條件篩選（自訂清單）":
     # v2.9.79 app.py 拆分第九步：渲染抽至 engines/ui_scan_workspace.py
     _scan_mod = _ensure_fresh_module(
         "engines.ui_scan_workspace", ("render_scan_workspace",),
-        min_logic_version=94)
+        min_logic_version=96)
     _scan_mod.render_scan_workspace(
         st, scan_btn=scan_btn, custom_list=custom_list, top_n=top_n,
         use_cache_scan=use_cache_scan,
@@ -1752,7 +1752,7 @@ if mode == "🔍 個股分析" and analysis_ticker:
     # 熱重載守衛比照 _ensure_fresh_module/LOGIC_VERSION，避免雲端 ImportError
     _stock_mod = _ensure_fresh_module(
         "engines.ui_stock_workspace", ("render_stock_workspace",),
-        min_logic_version=95)
+        min_logic_version=96)
     _stock_mod.render_stock_workspace(
         st, analysis_ticker=analysis_ticker, use_cache=use_cache,
         db_cache_signature=_db_cache_signature,

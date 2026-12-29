@@ -8,7 +8,7 @@ ImportError。結果存 session_state 的既有行為（互動 rerun 不消失�
 維持不變。
 """
 
-LOGIC_VERSION = 94
+LOGIC_VERSION = 96
 
 
 def render_scan_workspace(st, *, scan_btn, custom_list, top_n,
@@ -137,6 +137,64 @@ def render_scan_workspace(st, *, scan_btn, custom_list, top_n,
                 if not gate_result["rejected"].empty:
                     reject_show_cols = [c for c in ["代碼", "標的", "淘汰關卡"] if c in gate_result["rejected"].columns]
                     st.dataframe(_df_display(gate_result["rejected"][reject_show_cols]), width="stretch", hide_index=True)
+
+            st.markdown("---")
+            st.markdown("### 💾 選股策略保存與名單變化（diff）")
+            st.caption("保存本次硬性篩選通過名單與參數；之後重跑可比對新增/移除/續留。"
+                       "同名保存＝更新為最新一次（diff 對象為上次保存 vs 本次）。"
+                       "雲端檔案系統不持久，保存可能隨重啟清空。")
+            try:
+                import importlib as _il_ss
+                import engines.strategy_store as _ss_mod
+                if getattr(_ss_mod, "LOGIC_VERSION", 0) < 96:
+                    _il_ss.reload(_ss_mod)
+                _gate_codes = (gate_result["passed"]["代碼"].astype(str).tolist()
+                               if not gate_result["passed"].empty else [])
+                _ss_name = st.text_input("策略名稱", key="saved_strategy_name",
+                                         placeholder="例如：強勢股五關")
+                _ss_c1, _ss_c2 = st.columns(2)
+                if _ss_c1.button("💾 保存本次名單", key="saved_strategy_save"):
+                    from datetime import date as _date_ss
+                    try:
+                        _saved = _ss_mod.save_strategy(
+                            _ss_name,
+                            {"gate_bullish": bool(gate_bullish),
+                             "gate_liquid": bool(gate_liquid),
+                             "min_canslim": int(gate_canslim),
+                             "min_rs": int(gate_rs),
+                             "min_momentum_grade": str(gate_grade),
+                             "sort_by": _scan_sort_by},
+                            _gate_codes, _date_ss.today().isoformat())
+                        st.success(f"已保存「{_saved['name']}」{_saved['count']} 檔"
+                                   f"（執行日 {_saved['run_date']}）")
+                    except (ValueError, OSError, RuntimeError) as _e:
+                        st.warning(f"保存失敗：{_e}")
+                _strategies = _ss_mod.list_strategies()
+                if _strategies:
+                    _sel_name = st.selectbox(
+                        "已保存策略", [x["name"] for x in _strategies],
+                        key="saved_strategy_select")
+                    _sel = next(x for x in _strategies if x["name"] == _sel_name)
+                    st.caption(f"上次保存：{_sel['run_date']}・{_sel['count']} 檔・"
+                               f"參數 {_sel['params']}")
+                    _diff = _ss_mod.diff_tickers(_sel["tickers"], _gate_codes)
+                    _dc = st.columns(4)
+                    _dc[0].metric("新增", _diff["added_count"])
+                    _dc[1].metric("移除", _diff["removed_count"])
+                    _dc[2].metric("續留", _diff["kept_count"])
+                    _dc[3].metric("名單週轉率", f"{_diff['turnover_pct']}%")
+                    st.dataframe(_df_display(pd.DataFrame([
+                        {"變化": "新增", "代碼": ", ".join(_diff["added"]) or "—"},
+                        {"變化": "移除", "代碼": ", ".join(_diff["removed"]) or "—"},
+                        {"變化": "續留", "代碼": ", ".join(_diff["kept"]) or "—"},
+                    ])), width="stretch", hide_index=True)
+                    if _ss_c2.button("🗑️ 刪除所選策略", key="saved_strategy_delete"):
+                        _ss_mod.delete_strategy(_sel_name)
+                        st.rerun()
+                else:
+                    st.caption("尚無保存策略。")
+            except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
+                st.caption(f"⚠️ 策略保存功能暫不可用：{_e}")
 
             st.markdown("---")
             st.markdown("### 🚀 A 級強勢股候選（實驗） (Momentum A-Grade Candidates)")
