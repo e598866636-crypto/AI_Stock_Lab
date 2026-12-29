@@ -20,7 +20,56 @@ def backfill_official_bars(rows, bar_date, db_path=None):
                 conn.commit()  # 分批落庫：中途逾時不整批回滾
     return {"written":written,"skipped":skipped,"date":str(bar_date)[:10]}
 
-LOGIC_VERSION = 103  # v2.10.3 TPEx逾時重試/分批寫入
+LOGIC_VERSION = 104  # v2.10.4 TPEx OpenAPI 替代來源＋失敗分類清單
+
+TPEX_OPENAPI_DAILY_CLOSE_URL = (
+    "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes")
+
+
+def _roc_or_iso_date(value):
+    """TPEx OpenAPI Date 為民國 7 碼（1151229）或 ISO；轉 ISO 或 None。"""
+    s = str(value or "").strip().replace("/", "").replace("-", "")
+    if len(s) == 7 and s.isdigit():
+        return f"{int(s[:3]) + 1911}-{s[3:5]}-{s[5:7]}"
+    if len(s) == 8 and s.isdigit():
+        return f"{s[:4]}-{s[4:6]}-{s[6:8]}"
+    return None
+
+
+def parse_tpex_openapi_daily_rows(payload, day):
+    """TPEx OpenAPI 上櫃每日收盤（最新一期快照）→ 補K列。
+
+    快照日期必須等於應有收盤日才回列，否則回空＋原因（不以
+    前一日快照冒充當日）。OHLC 缺值列略過計數，不推測補值。
+    """
+    if not isinstance(payload, list) or not payload:
+        return [], {"date": None, "rows": 0, "invalid": 0,
+                    "reason": "TPEx OpenAPI 回空或格式異常"}
+    dates = [d for d in (_roc_or_iso_date(r.get("Date"))
+                         for r in payload if isinstance(r, dict)) if d]
+    actual = max(set(dates), key=dates.count) if dates else None
+    if actual != str(day)[:10]:
+        return [], {"date": actual, "rows": 0, "invalid": 0,
+                    "reason": f"TPEx OpenAPI 快照日期 {actual} 非應有收盤日 {day}"}
+    def _num(v):
+        try:
+            return float(str(v).replace(",", ""))
+        except (TypeError, ValueError):
+            return None
+    rows, invalid = [], 0
+    for r in payload:
+        if not isinstance(r, dict):
+            continue
+        code = str(r.get("SecuritiesCompanyCode") or "").strip().upper()
+        o, h, l, c = (_num(r.get("Open")), _num(r.get("High")),
+                      _num(r.get("Low")), _num(r.get("Close")))
+        if not code or None in (o, h, l, c):
+            invalid += 1
+            continue
+        rows.append({"code": code, "open": o, "high": h, "low": l,
+                     "close": c, "volume": _num(r.get("TradingShares")) or 0})
+    return rows, {"date": actual, "rows": len(rows), "invalid": invalid,
+                  "reason": None}
 
 def fetch_and_backfill_official(day, db_path=None, session=None):
     """v2.9.93：自動更新實際串接——抓 TWSE/TPEx 官方收盤表（OHLCV）
@@ -41,6 +90,7 @@ def fetch_and_backfill_official(day, db_path=None, session=None):
              parse_tpex_daily_rows))
     total_written = total_skipped = 0
     missing, dates = [], {}
+    fallback_used = []
     for market, url, params, parser in jobs:
         try:
             # v2.10.3：TPEx 逾時重試 3 次（20s/次、退避），避免單次
@@ -62,14 +112,53 @@ def fetch_and_backfill_official(day, db_path=None, session=None):
             rows, meta = parser(resp.json(), day)
             dates[market] = meta["date"]
             if meta["date"] != day.isoformat():
-                missing.append(f"{market}官方表日期 {meta['date']} 非應有收盤日 {day}，不補寫")
-                continue
+                raise ValueError(
+                    f"官方表日期 {meta['date']} 非應有收盤日 {day}，不補寫")
             res = backfill_official_bars(rows, meta["date"], db_path=db_path)
             total_written += res["written"]; total_skipped += res["skipped"]
         except Exception as exc:
+            # v2.10.4：上櫃主來源 525/逾時/日期不符時，改抓 TPEx
+            # OpenAPI 每日收盤快照替代（日期須等於應有收盤日）；
+            # 替代也失敗才列缺項，兩來源失敗原因合併明示。
+            if market == "上櫃":
+                try:
+                    _r2 = sess.get(TPEX_OPENAPI_DAILY_CLOSE_URL,
+                                   headers=HEADERS, timeout=40)
+                    if getattr(_r2, "raise_for_status", None):
+                        _r2.raise_for_status()
+                    _rows2, _meta2 = parse_tpex_openapi_daily_rows(
+                        _r2.json(), day)
+                    if _meta2["reason"]:
+                        raise ValueError(_meta2["reason"])
+                    dates[market] = _meta2["date"]
+                    _res2 = backfill_official_bars(
+                        _rows2, _meta2["date"], db_path=db_path)
+                    total_written += _res2["written"]
+                    total_skipped += _res2["skipped"] + _meta2["invalid"]
+                    fallback_used.append(
+                        f"上櫃主來源失敗（{type(exc).__name__}），"
+                        f"已改用 TPEx OpenAPI 替代寫入 {_res2['written']} 列")
+                    continue
+                except Exception as exc2:
+                    missing.append(
+                        f"上櫃官方收盤表缺項（主來源 {type(exc).__name__}: "
+                        f"{str(exc)[:80]}；OpenAPI 替代 "
+                        f"{type(exc2).__name__}: {str(exc2)[:80]}）")
+                    continue
             missing.append(f"{market}官方收盤表缺項（{type(exc).__name__}: {str(exc)[:100]}）")
+    # 失敗分類清單：補K後仍落後的 actionable 檔逐檔明示（上限 60）
+    still_lagging = []
+    try:
+        from engines.auto_update import classify_lagging
+        _cl = classify_lagging(db_path or DEFAULT_DB_PATH, day.isoformat())
+        still_lagging = _cl.get("actionable", [])[:60]
+    except Exception:
+        still_lagging = []
     return {"written": total_written, "skipped": total_skipped,
-            "date": day.isoformat(), "dates": dates, "missing_reasons": missing}
+            "date": day.isoformat(), "dates": dates,
+            "missing_reasons": missing, "fallback_used": fallback_used,
+            "still_lagging": still_lagging,
+            "still_lagging_count": len(still_lagging)}
 
 
 def replace_quarantined_with_official(db_path=None, session=None,

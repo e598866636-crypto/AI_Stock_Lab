@@ -259,7 +259,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.10.3"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.10.4"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -446,6 +446,8 @@ def _daily_ledger_and_quarantine(expected_date, latest_date):
                 _rows, _record_date, db_path=DatabaseEngine.DEFAULT_DB_PATH)
             st.session_state["daily_valuation_result"] = _vr
             st.session_state["valuation_record_date"] = _record_date
+            import time as _t_v
+            st.session_state["valuation_retry_at"] = _t_v.time()
             if _vr.get("written"):
                 st.caption(f"📐 估值快照已累積 {_record_date} 全市場 "
                            f"{_vr['written']} 檔（PE/PB/殖利率），"
@@ -461,6 +463,13 @@ def _run_program_auto_update():
     if os.environ.get("TQAI_DISABLE_AUTO_UPDATE") == "1":
         return
     if st.session_state.get("auto_update_attempted"):
+        # v2.10.4：session 已鎖定仍須給每日閉環重試機會（估值快照
+        # 落後應有收盤日時，_daily_ledger_and_quarantine 自帶
+        # 30 分鐘節流與達標不重抓）；舊版直接 return 使盤後
+        # 估值重試在同一 session 永遠不可達，快照停在前一日。
+        _exp = _expected_close_date_str()
+        if _exp:
+            _daily_ledger_and_quarantine(_exp, None)
         return
     try:
         _au_mod = _ensure_fresh_module("engines.auto_update",
@@ -500,7 +509,7 @@ def _run_program_auto_update():
             try:
                 _bf_mod = _ensure_fresh_module(
                     "engines.official_close_backfill",
-                    ("fetch_and_backfill_official",), min_logic_version=103)
+                    ("fetch_and_backfill_official",), min_logic_version=104)
                 _bf = _bf_mod.fetch_and_backfill_official(
                     _decision["expected_date"],
                     db_path=DatabaseEngine.DEFAULT_DB_PATH)
@@ -509,7 +518,12 @@ def _run_program_auto_update():
                          f"略過 {_bf.get('skipped', 0)} 列；落後檔數 "
                          f"{_lag_before} → {int(_stats.get('lagging_count') or 0)}"
                          + (f"；缺項：{'；'.join(_bf.get('missing_reasons') or [])}"
-                            if _bf.get("missing_reasons") else ""))
+                            if _bf.get("missing_reasons") else "")
+                         + (f"；{'；'.join(_bf.get('fallback_used') or [])}"
+                            if _bf.get("fallback_used") else "")
+                         + (f"；補K後仍落後 {_bf.get('still_lagging_count', 0)} 檔："
+                            f"{'、'.join(_bf.get('still_lagging') or [])}"
+                            if _bf.get("still_lagging") else ""))
                 _prev_cached = max(_prev_cached, int(_stats.get("cached_tickers") or 0))
             except Exception as _bf_e:
                 st.write(f"官方收盤表補K未完成（{type(_bf_e).__name__}: {_bf_e}），"
