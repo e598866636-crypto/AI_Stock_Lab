@@ -27,7 +27,7 @@ class StrategyEngine:
        pipeline 也確實把 DivergenceEngine 排在 StrategyEngine 之前執行。
        但舊版 generate_signals() 完全沒有讀取這些欄位 —— 等於這組算出來的
        防禦訊號從未真正影響過 ai_score 或買賣建議。實務後果：一檔股票即使
-       近期才剛確認「假突破假突破」或「頂背離」，只要均線/MACD/量能等其他
+       近期才剛確認「假突破」或「頂背離」，只要均線/MACD/量能等其他
        條件仍然亮眼，ai_score 依然可能高達 80~90 並顯示「🎯 積極作多」，
        跟 MomentumEngine 那邊「假突破/背離防禦扣分」的結論互相矛盾，構成
        系統內部對同一組事實的不一致判斷。現在把這些防禦訊號正式導入
@@ -116,7 +116,7 @@ class StrategyEngine:
         recent_bull_trap = _recent_defense_flag('bull_trap_confirmed')
         cond_defense_bear = recent_bearish_div | recent_bull_trap
 
-        # 假突破假突破/頂背離剛確認時，加重風控懲罰（+30），確保 ai_score
+        # 假突破/頂背離剛確認時，加重風控懲罰（+30），確保 ai_score
         # 不會在防禦訊號亮起的當下仍顯示「積極作多」。
         defense_risk_add = np.where(cond_defense_bear, 30, 0)
 
@@ -131,7 +131,7 @@ class StrategyEngine:
         df['defense_risk_flag'] = cond_defense_bear
         df['risk_reason'] = np.select(
             [cond_defense_bear, risk_score >= 70, risk_score >= 45],
-            ["🚨 防禦示警：近期確認假突破假突破或頂背離，動能可能已經或即將失效，風控分數已加重懲罰。",
+            ["🚨 防禦示警：近期確認假突破或頂背離，動能可能已經或即將失效，風控分數已加重懲罰。",
              "🚨 系統性風險高：結構性超買/超賣，或處於年線之下，隨時有重整或重挫風險。",
              "⚠️ 波動放大：市場情緒較為激動，高波動族群建議嚴守風險預算點位。"],
             default="✅ 風險可控：波動率與乖離率處於健康成長區，安全邊際合理。"

@@ -343,6 +343,7 @@ def get_official_fundamentals(code: str) -> dict:
                 for k, v in parse_revenue_rows(_fetch_json(url)).items():
                     merged.setdefault(k, v)
             except Exception:
+                logger.exception("月營收官方表抓取失敗：%s", url)
                 continue
         return merged
 
@@ -351,14 +352,14 @@ def get_official_fundamentals(code: str) -> dict:
         try:
             merged.update(parse_eps_rows(_fetch_json(f"{_TWSE}/opendata/t187ap06_L_ci")))
         except Exception:
-            pass
+            logger.exception("官方基本面表抓取失敗（EPS/重大訊息）")
         try:
             for k, v in parse_eps_rows(
                     _fetch_json(f"{_TPEX}/mopsfin_t187ap06_O_ci"),
                     code_key="SecuritiesCompanyCode").items():
                 merged.setdefault(k, v)
         except Exception:
-            pass
+            logger.exception("官方基本面表抓取失敗（EPS/重大訊息）")
         return merged
 
     def _material():
@@ -367,7 +368,7 @@ def get_official_fundamentals(code: str) -> dict:
             merged.update(parse_material_info_rows(
                 _fetch_json(f"{_TWSE}/opendata/t187ap04_L")))
         except Exception:
-            pass
+            logger.exception("官方基本面表抓取失敗（EPS/重大訊息）")
         try:
             for k, v in parse_material_info_rows(
                     _fetch_json(f"{_TPEX}/mopsfin_t187ap04_O"),
@@ -375,7 +376,7 @@ def get_official_fundamentals(code: str) -> dict:
                     name_key="CompanyName").items():
                 merged.setdefault(k, v)
         except Exception:
-            pass
+            logger.exception("官方基本面表抓取失敗（EPS/重大訊息）")
         return merged
 
     _exdiv = _load_exdividend_all

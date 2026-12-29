@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v2.10.1 雲端 v98 驗證修復測試。"""
+"""v2.10.2 雲端 v98 驗證修復測試。"""
 from datetime import datetime
 from pathlib import Path
 
@@ -68,7 +68,7 @@ def test_revenue_names():
 
 def test_version_and_status_labels():
     app=(ROOT/"app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.10.1"' in app
+    assert 'APP_VERSION = "v2.10.2"' in app
     assert "最近執行狀態（該次執行）" in app
     assert "目前資料健康狀態" in app
     assert "應有收盤日：" in app

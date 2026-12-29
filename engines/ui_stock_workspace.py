@@ -1595,7 +1595,7 @@ def render_stock_workspace(st, *, analysis_ticker, use_cache,
             ('bearish_divergence', '🔴 頂背離', 'high', 'triangle-down', '#ff4d4d'),
             ('bullish_divergence', '🟢 底背離', 'low', 'triangle-up', '#33cc33'),
             ('bull_trap_confirmed', '⚠️ 假突破', 'high', 'x', '#ffcc00'),
-            ('bear_trap_confirmed', '⚠️ 假跌破假跌破', 'low', 'x', '#ff9933'),
+            ('bear_trap_confirmed', '⚠️ 假跌破', 'low', 'x', '#ff9933'),
         ]:
             if col in recent_df.columns:
                 hits = recent_df[recent_df[col] == True]

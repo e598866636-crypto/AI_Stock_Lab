@@ -24,7 +24,7 @@ import requests
 from engines.logging_config import get_logger
 logger = get_logger(__name__)
 
-LOGIC_VERSION = 98
+LOGIC_VERSION = 102
 
 # chip 回補上限（交易日）：官方各區塊可得範圍不一（VIX 月檔僅近約
 # 3 個月，見 chip_report 註記），逾窗區塊列 missing 明示、不補造；
@@ -616,6 +616,64 @@ def _step_signal_ledger(db_path):
     return freeze, reconcile_result
 
 
+_REVENUE_SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS revenue_snapshots ("
+    "revenue_month TEXT NOT NULL, code TEXT NOT NULL, name TEXT,"
+    " monthly_revenue_thousand REAL, revenue_mom_pct REAL,"
+    " revenue_yoy_pct REAL, revenue_cum_yoy_pct REAL,"
+    " recorded_date TEXT, source TEXT,"
+    " PRIMARY KEY (revenue_month, code))")
+
+
+def record_revenue_snapshot(rows, db_path=None, source="official"):
+    """月營收快照入 revenue_snapshots（v2.10.2 埋表）。
+
+    rows: parse_revenue_rows 輸出 {code: {...}}；以資料年月落庫、
+    同月冪等不覆寫，供日後營收驚喜/連續成長計算累積歷史。
+    官方端點只有最新一期，不回補編造。
+    """
+    conn = _connect(db_path)
+    try:
+        conn.execute(_REVENUE_SCHEMA)
+        n = 0
+        for code, r in (rows or {}).items():
+            month = (r or {}).get("revenue_month")
+            if not month:
+                continue
+            cur = conn.execute(
+                "INSERT OR IGNORE INTO revenue_snapshots VALUES "
+                "(?,?,?,?,?,?,?,?,?)",
+                (str(month), str(code), r.get("name"),
+                 r.get("monthly_revenue_thousand"),
+                 r.get("revenue_mom_pct"), r.get("revenue_yoy_pct"),
+                 r.get("revenue_cum_yoy_pct"),
+                 date.today().isoformat(), source))
+            n += cur.rowcount
+        conn.commit()
+        months = conn.execute(
+            "SELECT COUNT(DISTINCT revenue_month) FROM revenue_snapshots"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    return {"status": "ok", "inserted": n, "months_accumulated": months}
+
+
+def _step_revenue_snapshot(db_path=None):
+    from engines.official_fundamentals import (_fetch_json, _TPEX, _TWSE,
+                                              parse_revenue_rows)
+    merged = {}
+    for url in (f"{_TWSE}/opendata/t187ap05_L",
+                f"{_TPEX}/mopsfin_t187ap05_O"):
+        try:
+            for k, v in parse_revenue_rows(_fetch_json(url)).items():
+                merged.setdefault(k, v)
+        except _STEP_ERRORS:
+            logger.exception("月營收快照抓取失敗：%s", url)
+    if not merged:
+        return {"status": "unavailable", "detail": "月營收官方表無資料"}
+    return record_revenue_snapshot(merged, db_path=db_path)
+
+
 def run_daily_snapshots(db_path=None,
                         chip_backfill_days=DEFAULT_CHIP_BACKFILL_DAYS) -> dict:
     """每日快照統一入口：各步驟獨立成敗，結果逐鍵明示。
@@ -653,6 +711,7 @@ def run_daily_snapshots(db_path=None,
         ("valuation", lambda: _step_valuation(db_path)),
         ("qfii_snapshots", lambda: _step_board_snapshot("qfii", db_path)),
         ("sbl_snapshots", lambda: _step_board_snapshot("sbl", db_path)),
+        ("revenue_snapshots", lambda: _step_revenue_snapshot(db_path)),
     )
     for key, step in steps:
         try:

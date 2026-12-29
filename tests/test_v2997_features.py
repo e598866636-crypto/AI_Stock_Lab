@@ -99,12 +99,12 @@ def test_disposal_countdown_trading_days():
 
 def test_version_and_dashboard_wiring():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.10.1"' in app
+    assert 'APP_VERSION = "v2.10.2"' in app
     dash = (ROOT / "engines/ui_dashboard_workspace.py").read_text(
         encoding="utf-8")
     assert "_render_breadth_rs" in dash and "LOGIC_VERSION = 97" in dash
     assert (ROOT / "VERSION.txt").read_text(encoding="utf-8").strip() == \
-        "TQAI Pro Enterprise v2.10.1"
+        "TQAI Pro Enterprise v2.10.2"
 
 
 def test_quarantine_grading_info_not_degraded(tmp_path):

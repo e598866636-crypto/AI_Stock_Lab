@@ -286,7 +286,7 @@ class StockAcademyEngine:
           - KD 多頭排列（K>D，含今日黃金交叉）且在強勢區 +5分
           （交叉判定與 13 條件/證據同源：signal_conditions.judge_at；
             K>D 只是狀態，非今日交叉不得標黃金交叉）
-          - 無頂背離或假突破假突破警報       +5分
+          - 無頂背離或假突破警報       +5分
         """
         if df.empty:
             return 0, ["⚠️ 無K線資料，無法評分"]
@@ -356,7 +356,7 @@ class StockAcademyEngine:
         bull_trap = _flag("bull_trap_confirmed")
 
         if bearish_div or bull_trap:
-            details.append("⚠️ 近期確認頂背離或假突破假突破（動能可能減弱）")
+            details.append("⚠️ 近期確認頂背離或假突破（動能可能減弱）")
         else:
             score += 5
             details.append("✅ 無背離或假突破警報（動能延續機率高）")

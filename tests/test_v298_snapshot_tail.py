@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v2.10.1：每日快照統一入口（chip/估值/qfii/sbl/回補）＋ ui_stock 尾段拆分。"""
+"""v2.10.2：每日快照統一入口（chip/估值/qfii/sbl/回補）＋ ui_stock 尾段拆分。"""
 import contextlib
 import logging
 import sqlite3
@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def test_board_snapshot_record_aliases_update_and_changes(tmp_path):
     db = str(tmp_path / "t.db")
-    assert snap.LOGIC_VERSION == 98
+    assert snap.LOGIC_VERSION == 102
     r1 = snap.record_qfii_snapshot(
         [{"證券代號": "2330.TW", "證券名稱": "台積電",
           "外資持股股數": "1,000,000", "外資持股比率": "70.5%"},

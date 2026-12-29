@@ -119,7 +119,7 @@ def build_health_card(*, trend_score=None, close=None, sma60=None,
                  "賣超": "連賣"}.get(streak_direction, "無連續方向")
         basis = f"法人{label} {int(streak_days)} 日（近5日合計缺項）"
     else:
-        light, basis = "資料不足", "法人近5日/連買連賣缺項（本機尚無累積）"
+        light, basis = "資料不足", "法人近5日/法人連續買賣超缺項（本機尚無累積）"
     items.append(_item("chip", "籌碼", light, basis))
 
     # 5 營收

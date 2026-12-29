@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v2.10.1 型態掃描：波動收縮/口袋樞紐/量縮回檔/樞紐突破。"""
+"""v2.10.2 型態掃描：波動收縮/口袋樞紐/量縮回檔/樞紐突破。"""
 from pathlib import Path
 
 import pandas as pd
@@ -23,8 +23,8 @@ def _series(ticker, closes, vols=None, spread=0.02, start="2025-01-01"):
 def test_logic_and_version():
     assert LOGIC_VERSION == 101
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.10.1"' in app
-    assert "min_logic_version=101" in app
+    assert 'APP_VERSION = "v2.10.2"' in app
+    assert "min_logic_version=102" in app
 
 
 def test_pocket_pivot_and_breakout():
