@@ -153,7 +153,7 @@ class StockDirectoryEngine:
                 if raw_cell and not cls._COMBINED_RE.match(raw_cell) and len(raw_cell) <= 20:
                     section = raw_cell
                     continue
-                if section and not any(k in section for k in ("股票", "ETF", "受益證券", "存託憑證")):
+                if section and not any(k in section for k in ("股票", "ETF", "受益證券", "存託憑證", "創新板")):  # v2.10.0 臺灣創新板區段
                     continue
                 if combined_col is not None:
                     code, name = cls._parse_code_name_cell(row.get(combined_col))
@@ -183,7 +183,7 @@ class StockDirectoryEngine:
                     sec_is_etf, sec_status, sec_source = True, "official", "TWSE ISIN section"
                 elif "存託憑證" in section:
                     sec_is_etf, sec_status, sec_source = False, "official", "TWSE ISIN section（存託憑證 TDR）"
-                elif "股票" in section:
+                elif "股票" in section or "創新板" in section:
                     sec_is_etf, sec_status, sec_source = False, "official", "TWSE ISIN section"
                 else:
                     sec_is_etf, sec_status, sec_source = None, "unknown", None

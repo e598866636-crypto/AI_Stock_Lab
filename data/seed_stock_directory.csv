@@ -2732,3 +2732,6 @@ code,market,name,industry,is_etf,yf_suffix,etf_classification_status,etf_source
 9951,otc,皇田,電機機械,0,.TWO,official,TWSE ISIN
 9960,otc,邁達康,運動休閒,0,.TWO,official,TWSE ISIN
 9962,otc,有益,鋼鐵工業,0,.TWO,official,TWSE ISIN
+7803,listed,雲象科技-創,生技醫療業,0,.TW,official,TWSE ISIN 創新板
+2258,listed,鴻華先進-創,汽車工業,0,.TW,official,TWSE ISIN 創新板
+7730,listed,暉盛-創,半導體業,0,.TW,official,TWSE ISIN 創新板

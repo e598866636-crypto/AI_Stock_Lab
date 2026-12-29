@@ -61,10 +61,10 @@ from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
 
-LOGIC_VERSION = 99  # v2.9.99 借券榜未公布回退前一交易日+營收榜名稱
+LOGIC_VERSION = 100  # v2.10.0 營收榜名稱 clean_name 備援（創新板）
 
 _TAIPEI = timezone(timedelta(hours=8))
-_UA = {"User-Agent": "TQAI/2.9.99 (official open data)"}
+_UA = {"User-Agent": "TQAI/2.10.0 (official open data)"}
 
 SBL_URL = ("https://www.twse.com.tw/rwd/zh/marginTrading/TWT93U"
            "?response=json&date={date}")
@@ -403,6 +403,15 @@ def etf_premium_board(rows, top_n=20):
     }
 
 
+def _fallback_name(code):
+    """名稱備援：name_fixes 對照（創新板等名錄/官方月營收未涵蓋者）。"""
+    try:
+        from engines.name_fixes import NAME_FIXES
+        return NAME_FIXES.get(str(code).strip().upper())
+    except ImportError:
+        return None
+
+
 # ------------------------------------------------------------ 月營收加速
 def revenue_acceleration_board(rev_dict, top_n=20, names=None):
     """純函數：parse_revenue_rows 的 {code: {...}} -> 月營收加速榜。
@@ -423,7 +432,8 @@ def revenue_acceleration_board(rev_dict, top_n=20, names=None):
             continue
         rows.append({
             "code": str(code).strip(),
-            "name": names.get(str(code).strip()) or info.get("name"),
+            "name": (names.get(str(code).strip()) or info.get("name")
+                     or _fallback_name(str(code).strip())),
             "revenue_month": info.get("revenue_month"),
             "monthly_revenue_thousand": _num(
                 info.get("monthly_revenue_thousand")),

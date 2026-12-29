@@ -17,8 +17,8 @@ OFFICIAL_2330 = {
 
 
 def test_version_synced():
-    assert 'APP_VERSION = "v2.9.99"' in APP
-    assert "v2.9.99" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.10.0"' in APP
+    assert "v2.10.0" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
     assert (ROOT / "CHANGELOG_v2.9.78.md").exists()
 
 

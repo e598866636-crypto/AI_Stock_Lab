@@ -10,6 +10,8 @@ from engines.logging_config import get_logger
 
 logger = get_logger(__name__)
 
+LOGIC_VERSION = 100  # v2.10.0 _to_int 浮點字串修復（T86 全0根因）
+
 
 class ChipEngine:
     """
@@ -156,9 +158,14 @@ class ChipEngine:
     # ==========================================
     @staticmethod
     def _to_int(value):
+        # v2.10.0：T86 解析值為 float（如 12345.0），舊版 int("12345.0")
+        # 拋 ValueError 回 0，導致法人榜全0、買賣榜列序相同。改走 float。
         try:
-            return int(str(value).replace(",", "").replace(" ", "").replace("+", ""))
-        except Exception:
+            if value is None:
+                return 0
+            return int(float(str(value).replace(",", "").replace(" ", "")
+                             .replace("+", "").strip() or 0))
+        except (TypeError, ValueError):
             return 0
 
     @staticmethod
@@ -450,7 +457,7 @@ class ChipEngine:
         """
         from engines.db_engine import DatabaseEngine
 
-        cache_key = "chip_market_wide_institutional_raw_v2"  # v2: 統一 T86 口徑
+        cache_key = "chip_market_wide_institutional_raw_v3"  # v3: v2.10.0 全0快取失效
         work = None
         date_str = None
 
