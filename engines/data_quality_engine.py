@@ -326,12 +326,41 @@ class DataQualityEngine:
                             "last_success_at": row[3], "record_count": row[4], "source_data_date": row[5], "message": row[6]}
                             for row in source_rows}
                         for source_key, source_meta in report["data_sources"].items():
-                            if str(source_meta.get("status", "")).lower() == "error":
+                            _sync_status = str(source_meta.get("status", "")).lower()
+                            if _sync_status in {"running", "pending"}:
+                                # inspect 不改 DB：逾時 running 在報告中虛擬
+                                # 標記 interrupted（info，不永久 DEGRADED）；
+                                # 實際寫回由同步引擎讀取/啟動回收負責。
+                                # last_attempt_at 為系統本地 naive 時間，
+                                # 以同一時鐘比較年齡。
+                                _attempt_dt = None
+                                try:
+                                    _attempt_text = str(source_meta.get("last_attempt_at") or "").strip()
+                                    if _attempt_text and _attempt_text.lower() not in {"none", "nan", "nat"}:
+                                        _attempt_dt = datetime.fromisoformat(
+                                            _attempt_text.replace("Z", "+00:00"))
+                                        if _attempt_dt.tzinfo is not None:
+                                            _attempt_dt = _attempt_dt.astimezone().replace(tzinfo=None)
+                                except (TypeError, ValueError):
+                                    _attempt_dt = None
+                                _age_min = ((datetime.now() - _attempt_dt).total_seconds() / 60
+                                            if _attempt_dt is not None else None)
+                                if _age_min is None or _age_min > 30:
+                                    source_meta["status"] = "interrupted"
+                                    source_meta["recovered_from"] = _sync_status
+                                    _sync_status = "interrupted"
+                            if _sync_status == "error":
                                 issue("data_source_sync_failed", "warning",
                                       f"資料源 {source_key} 最近一次同步失敗：{source_meta.get('message') or '未提供錯誤細節'}")
-                            elif str(source_meta.get("status", "")).lower() in {"running", "pending"}:
+                            elif _sync_status in {"running", "pending"}:
                                 issue("data_source_sync_incomplete", "warning",
                                       f"資料源 {source_key} 狀態為 {source_meta.get('status')}；可能曾中斷，請確認最後成功時間")
+                            elif _sync_status == "interrupted":
+                                issue("data_source_sync_interrupted", "info",
+                                      f"資料源 {source_key} 上次同步中斷（interrupted，已回收逾時 running 殘留）；"
+                                      "請重新同步確認，本項不觸發 DEGRADED")
+                            # skipped_stale_source：來源較舊、本機較新而跳過
+                            # 覆寫，屬正常保護，不列為品質問題。
                 finally:
                     conn.close()
             except Exception as exc:

@@ -8,10 +8,150 @@ ImportError。v2.9.75 另加載入效能快取：RS/相對量宇宙、基準、�
 基本面報告 cache_data 10 分鐘，鍵含 DB 簽章，同步後自動失效。
 """
 
-LOGIC_VERSION = 94
+LOGIC_VERSION = 95
 
 
 from engines.ui_stock_helpers import close_date_notice, compute_rs_universe  # noqa: F401
+
+
+def _fresh95(module_name, required_names):
+    """v2.9.95 熱重載守衛：新模組缺名或 LOGIC_VERSION<95 就 reload 磁碟版。"""
+    import importlib as _il
+    mod = _il.import_module(module_name)
+    if (getattr(mod, "LOGIC_VERSION", 0) < 95
+            or any(not hasattr(mod, n) for n in required_names)):
+        mod = _il.reload(mod)
+    return mod
+
+
+def _chip_5d_from_db(code, db_path):
+    """本機 inst_daily_history 單檔法人近5日合計（張）與連買/連賣天數。
+
+    無表/無列回全 None（體檢卡明示資料不足），不逐日打外部 API。
+    近5日合計需滿 5 列才給，避免以少天數冒充 5 日。
+    """
+    import sqlite3 as _sq
+    code = str(code).strip().upper().replace(".TW", "").replace(".TWO", "")
+    try:
+        conn = _sq.connect(db_path)
+        try:
+            rows = conn.execute(
+                "SELECT date, foreign_net, trust_net, dealer_net"
+                " FROM inst_daily_history WHERE code=? ORDER BY date DESC"
+                " LIMIT 15", (code,)).fetchall()
+        finally:
+            conn.close()
+    except Exception:
+        return None, None, None, 0, None
+    if not rows:
+        return None, None, None, 0, None
+    totals = [sum(v or 0 for v in r[1:4]) for r in rows]  # 新到舊，股
+    net5_lots = sum(totals[:5]) / 1000.0 if len(totals) >= 5 else None
+    streak, direction = 0, None
+    for t in totals:
+        sign = "buy" if t > 0 else "sell" if t < 0 else "flat"
+        if direction is None:
+            direction = sign
+        if sign != direction or sign == "flat":
+            break
+        streak += 1
+    return net5_lots, streak, direction, len(rows), rows[0][0]
+
+
+def _render_health_card(st, *, card):
+    st.markdown("### 🩺 個股六項體檢")
+    cols = st.columns(6)
+    for col, item in zip(cols, card["items"]):
+        col.markdown(f"**{item['icon']} {item['label']}：{item['light']}**")
+        col.caption(item["basis"])
+    st.caption(card["disclaimer"])
+
+
+def _render_dividend_valuation(st, *, code, snap, official, close,
+                               close_date, db_path, df_display, val_result):
+    """v2.9.95 股利品質卡＋估值分位（累積歷史）卡，基本面區塊後。"""
+    import pandas as _pd
+    # --- 股利品質卡與填息 ---
+    st.markdown("#### 🎁 股利品質卡與填息")
+    try:
+        _dc = _fresh95("engines.dividend_card", ("build_dividend_card",))
+        _eps_ttm = snap.get("eps_ttm")
+        _off = dict(official or {})
+        _off["eps_ttm"] = _eps_ttm if (_eps_ttm is not None
+                                       and _pd.notna(_eps_ttm)) else None
+        if _off.get("dividend_yield_pct") is None:
+            _off["dividend_yield_pct"] = snap.get("dividend_yield_pct")
+        card = _dc.build_dividend_card(_off, close)
+        d1, d2, d3, d4 = st.columns(4)
+        d1.metric("殖利率", f"{card['dividend_yield_pct']:.2f}%"
+                  if card["dividend_yield_pct"] is not None else "資料不足",
+                  help=card["yield_basis"] or "官方快照缺項")
+        d2.metric("現金股利（元）", f"{card['cash_dividend']:.2f}"
+                  if card["cash_dividend"] is not None else "資料不足")
+        d3.metric("除息日（預告）", str(card.get("ex_date_iso")
+                  or card["ex_date"] or "資料不足"))
+        d4.metric("填息所需漲幅", f"{card['fill_gain_pct']:.2f}%"
+                  if card["fill_gain_pct"] is not None else "資料不足",
+                  help=card["fill_basis"] or "缺現金股利/收盤，不計算")
+        st.caption(f"股利品質標籤：{card['quality_label']}"
+                   f"（{card['quality_rule']}）"
+                   + (f"｜配息率 {card['payout_ratio_pct']:.1f}%"
+                      f"（{card['payout_basis']}）"
+                      if card["payout_ratio_pct"] is not None else "")
+                   + (f"｜除息參考價推算 {card['ex_reference_price']:.2f} 元"
+                      f"（收盤 {close_date}）"
+                      if card["ex_reference_price"] is not None else ""))
+        for _m in card["missing"]:
+            st.caption(f"⚠️ {_m}")
+        for _n in card["notes"]:
+            st.caption(f"ℹ️ {_n}")
+    except Exception as _e:
+        st.caption(f"⚠️ 股利品質卡暫無法顯示（{type(_e).__name__}），明示缺項不編造。")
+
+    # --- 估值分位（累積歷史） ---
+    st.markdown("#### 📐 估值分位（累積歷史）")
+    try:
+        v = val_result
+        cur = v["current"]
+        v1, v2, v3, v4 = st.columns(4)
+        v1.metric("目前 PE（TTM）", f"{cur['pe']:.1f}"
+                  if cur["pe"] is not None else "資料不足")
+        v2.metric("PE 歷史分位", f"{v['pe_percentile']:.0f}%"
+                  if v["pe_percentile"] is not None
+                  else f"累積中 {v['history_n']} 筆")
+        v3.metric("目前 PB", f"{cur['pb']:.2f}"
+                  if cur["pb"] is not None else "資料不足")
+        v4.metric("PB 歷史分位", f"{v['pb_percentile']:.0f}%"
+                  if v["pb_percentile"] is not None
+                  else f"累積中 {v['history_n']} 筆")
+        if v["status"] != "ok":
+            st.caption(f"⚠️ {v['message']}")
+        else:
+            st.caption(f"累積歷史 {v['history_n']} 筆"
+                       f"（{v['coverage_start']}～{v['coverage_end']}）；"
+                       f"來源：{v['source']}。分位低＝相對自身歷史便宜，"
+                       "非低估保證、非買賣訊號。")
+            _rows = []
+            for _p in (10, 25, 50, 75, 90):
+                _rows.append({
+                    "分位帶": f"{_p}%",
+                    "PE 分位帶": (round(v["pe_bands"][_p], 2)
+                                  if v["pe_bands"].get(_p) is not None else None),
+                    "河流圖推算價格（元）": (
+                        round(v["river_prices"][_p], 2)
+                        if (v.get("river_prices") or {}).get(_p) is not None
+                        else None),
+                    "PB 分位帶": (round(v["pb_bands"][_p], 2)
+                                  if v["pb_bands"].get(_p) is not None else None),
+                })
+            st.dataframe(df_display(_pd.DataFrame(_rows)),
+                         use_container_width=True, hide_index=True)
+            if v.get("river_note"):
+                st.caption(f"ℹ️ {v['river_note']}")
+        st.caption("雲端檔案系統不持久，估值累積重啟後可能清空並重新累積。")
+    except Exception as _e:
+        st.caption(f"⚠️ 估值分位卡暫無法顯示（{type(_e).__name__}），明示缺項不編造。")
+
 
 def render_stock_workspace(st, *, analysis_ticker, use_cache,
                            db_cache_signature, deps):
@@ -371,6 +511,63 @@ def render_stock_workspace(st, *, analysis_ticker, use_cache,
             trap_msg = latest.get('trap_note', '') or latest.get('divergence_note', '') or "近期偵測到背離或假突破/假跌破警報。"
             st.warning(f"🛡️ **假突破警報：** {trap_msg}")
 
+        # --- v2.9.95 個股六項體檢卡（證據彙總前，狀態描述非買賣訊號） ---
+        _snap_h = (fundamental_report.get("snapshot") or {}) \
+            if fundamental_report.get("status") == "ok" else {}
+        _off_h = _snap_h.get("official_fundamentals") or {}
+        _cur_pe = _off_h.get("pe_ratio")
+        if _cur_pe is None and pd.notna(_snap_h.get("pe_ttm")):
+            _cur_pe = float(_snap_h["pe_ttm"])
+        _cur_pb = _off_h.get("price_to_book")
+        if _cur_pb is None and pd.notna(_snap_h.get("price_to_book")):
+            _cur_pb = float(_snap_h["price_to_book"])
+        try:
+            _vh = _fresh95("engines.valuation_history",
+                           ("valuation_percentile",))
+            _val_result = _vh.valuation_percentile(
+                ticker, db_path=DatabaseEngine.DEFAULT_DB_PATH,
+                current={"pe": _cur_pe, "pb": _cur_pb, "close": latest_close})
+        except Exception:
+            _val_result = {"status": "accumulating", "history_n": 0,
+                           "current": {"pe": _cur_pe, "pb": _cur_pb,
+                                       "close": latest_close, "date": None},
+                           "pe_percentile": None, "pb_percentile": None,
+                           "message": "估值歷史讀取失敗，明示缺項不編造。"}
+        try:
+            _net5, _streak_d, _streak_dir, _chip_n, _chip_date = \
+                _chip_5d_from_db(ticker, DatabaseEngine.DEFAULT_DB_PATH)
+            _rev_yoy = _off_h.get("revenue_yoy_pct")
+            _rev_label = "月營收年增"
+            if _rev_yoy is None and pd.notna(_snap_h.get("revenue_growth_yoy")):
+                _rev_yoy = float(_snap_h["revenue_growth_yoy"]) * 100
+                _rev_label = "營收年增（近四季）"
+            _hc = _fresh95("engines.stock_health_card", ("build_health_card",))
+            _health_card = _hc.build_health_card(
+                trend_score=(_trend_latest if pd.notna(_trend_latest) else None),
+                close=latest_close,
+                sma60=(float(latest["sma_60"])
+                       if "sma_60" in df.columns and pd.notna(latest["sma_60"])
+                       else None),
+                pe=_cur_pe, pe_percentile=_val_result.get("pe_percentile"),
+                dividend_yield_pct=(_off_h.get("dividend_yield_pct")
+                                    if _off_h.get("dividend_yield_pct") is not None
+                                    else _snap_h.get("dividend_yield_pct")),
+                institutional_net_5d_lots=_net5,
+                streak_days=_streak_d, streak_direction=_streak_dir,
+                revenue_yoy_pct=_rev_yoy, revenue_label=_rev_label,
+                volatility_pct=((risk_report or {}).get("volatility_annualized")
+                                if risk_report else None),
+                debt_ratio_pct=(_snap_h.get("debt_ratio_pct")
+                                if pd.notna(_snap_h.get("debt_ratio_pct"))
+                                else None))
+            _render_health_card(st, card=_health_card)
+            if _chip_date:
+                st.caption(f"籌碼體檢依據：本機法人累積至 {_chip_date}"
+                           f"（取最近 {_chip_n} 列）；缺列不補值。")
+        except Exception as _he:
+            st.caption(f"⚠️ 六項體檢卡暫無法顯示（{type(_he).__name__}），"
+                       "明示缺項不編造。")
+
         st.markdown("---")
 
         # --- 證據彙總與信心評估（實驗） ---
@@ -714,6 +911,16 @@ def render_stock_workspace(st, *, analysis_ticker, use_cache,
                             st.caption(dr["warning"])
 
         st.markdown("---")
+
+        # --- v2.9.95 股利品質卡＋估值分位（基本面區塊後） ---
+        _snap_dv = (fundamental_report.get("snapshot") or {}) \
+            if fundamental_report.get("status") == "ok" else {}
+        _render_dividend_valuation(
+            st, code=ticker, snap=_snap_dv,
+            official=_snap_dv.get("official_fundamentals") or {},
+            close=latest_close, close_date=_close_date,
+            db_path=DatabaseEngine.DEFAULT_DB_PATH,
+            df_display=_df_display, val_result=_val_result)
 
         st.markdown("---")
         with st.expander("🧪 實驗評分（未驗證）：ai_score／基本面綜合評估（實驗）五維／Breakout 七層／CAN SLIM", expanded=False):

@@ -286,10 +286,20 @@ class StockDirectoryEngine:
         """
         from engines.db_engine import DatabaseEngine
 
-        DatabaseEngine.record_data_source_sync(
-            "stock_directory", "running", message="開始同步上市/上櫃/興櫃官方名錄", db_path=db_path
-        )
+        # 啟動先回收前次中斷殘留的 running（逾 30 分鐘 → interrupted），
+        # 避免舊殘留永久 DEGRADED；getattr 守衛雲端熱重載舊 db_engine。
+        _recover = getattr(DatabaseEngine, "recover_stale_running_syncs", None)
+        if callable(_recover):
+            try:
+                _recover(db_path=db_path)
+            except Exception:
+                logger.exception('suppressed exception in %s', __name__)
+        _started_attempt = None
         try:
+            DatabaseEngine.record_data_source_sync(
+                "stock_directory", "running", message="開始同步上市/上櫃/興櫃官方名錄", db_path=db_path
+            )
+            _started_attempt = cls._sync_attempt_at(db_path)
             frames = []
             for market in cls.REQUIRED_MARKETS:
                 frame = cls.fetch_market_list(market)
@@ -368,6 +378,51 @@ class StockDirectoryEngine:
             except Exception:
                 logger.exception('suppressed exception in %s', __name__)
             return {"status": "error", "error": message, "cache_preserved": True}
+        except BaseException as exc:
+            # KeyboardInterrupt/SystemExit/Streamlit rerun 中斷等不經
+            # except Exception，舊版 running 殘留永久 DEGRADED。
+            # 先落定 interrupted 再原樣拋出，不吞中斷。
+            try:
+                DatabaseEngine.record_data_source_sync(
+                    "stock_directory", "interrupted",
+                    message=f"名錄同步被中斷（{type(exc).__name__}）；"
+                            "狀態標記 interrupted，請重新同步確認。",
+                    db_path=db_path)
+            except Exception:
+                logger.exception('suppressed exception in %s', __name__)
+            raise
+        finally:
+            # 安全網：任何結束路徑若本次 running 仍未落定（且仍是本次
+            # 嘗試、非他人新啟動的同步），標記 interrupted 不殘留。
+            try:
+                if _started_attempt is not None and \
+                        cls._sync_attempt_at(db_path) == _started_attempt and \
+                        cls._sync_status(db_path) == "running":
+                    DatabaseEngine.record_data_source_sync(
+                        "stock_directory", "interrupted",
+                        message="名錄同步結束但狀態未落定，標記 interrupted；"
+                                "請重新同步確認。",
+                        db_path=db_path)
+            except Exception:
+                logger.exception('suppressed exception in %s', __name__)
+
+    @staticmethod
+    def _sync_status(db_path: str = None):
+        from engines.db_engine import DatabaseEngine
+        frame = DatabaseEngine.load_data_source_sync(db_path=db_path)
+        if frame.empty or "source_key" not in frame.columns:
+            return None
+        selected = frame[frame["source_key"].astype(str) == "stock_directory"]
+        return str(selected.iloc[0]["status"]) if not selected.empty else None
+
+    @staticmethod
+    def _sync_attempt_at(db_path: str = None):
+        from engines.db_engine import DatabaseEngine
+        frame = DatabaseEngine.load_data_source_sync(db_path=db_path)
+        if frame.empty or "source_key" not in frame.columns:
+            return None
+        selected = frame[frame["source_key"].astype(str) == "stock_directory"]
+        return str(selected.iloc[0]["last_attempt_at"]) if not selected.empty else None
 
     @staticmethod
     def get_name(code: str, db_path: str = None) -> str:

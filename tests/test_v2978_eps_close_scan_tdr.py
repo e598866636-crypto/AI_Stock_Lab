@@ -17,8 +17,8 @@ OFFICIAL_2330 = {
 
 
 def test_version_synced():
-    assert 'APP_VERSION = "v2.9.94"' in APP
-    assert "v2.9.94" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.9.95"' in APP
+    assert "v2.9.95" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
     assert (ROOT / "CHANGELOG_v2.9.78.md").exists()
 
 
@@ -86,7 +86,7 @@ def test_dcf_refuses_ytd_only_base():
 
 def test_close_date_notice_kinds():
     from engines.ui_stock_workspace import LOGIC_VERSION, close_date_notice
-    assert LOGIC_VERSION == 94
+    assert LOGIC_VERSION == 95
     assert close_date_notice("2026-12-24", "2026-12-24")[0] == "closed"
     kind, msg = close_date_notice("2026-12-28", "2026-12-24", True)
     assert kind == "intraday_estimate" and "盤中估計" in msg and "未" in msg

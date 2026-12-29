@@ -222,6 +222,17 @@ class AutoDataSyncEngine:
         `source_data_date` describes the data's own date. They are not interchangeable.
         """
         cls._ensure_schema(db_path)
+        # 讀取時回收逾時 running 殘留 → interrupted（冪等、getattr 守衛
+        # 熱重載舊 db_engine）；未逾時者可能真的在跑，不動。
+        _recover = getattr(DatabaseEngine, "recover_stale_running_syncs", None)
+        if callable(_recover):
+            try:
+                # last_attempt_at 由 record_data_source_sync 以系統本地
+                # naive 時間寫入，回收須以同一時鐘比較（不用台北 now，
+                # 雲端 UTC 系統時間下會誤判剛啟動的同步逾時）。
+                _recover(db_path=db_path)
+            except Exception:
+                logger.exception('suppressed exception in %s', __name__)
         now = now if isinstance(now, datetime) else cls._now()
         if now.tzinfo is not None:
             now = (now.astimezone(TAIPEI_TZ).replace(tzinfo=None)
@@ -279,6 +290,18 @@ class AutoDataSyncEngine:
                 state = "degraded"
             elif raw_status == "running":
                 state = "running"
+            elif raw_status == "interrupted":
+                # 中斷已明示回收，不永久 DEGRADED；名錄為空時下方另判
+                # blocked，本機資料新鮮度仍由 source_date 呈現。
+                state = "interrupted"
+            elif raw_status == "skipped_stale_source":
+                # 來源最新日落後本機、拒絕覆寫屬正常保護，非同步失敗；
+                # 但本機日期本身已過期時仍誠實判 stale，不以跳過掩蓋老化。
+                if source_stale_days is not None and source_age_days is not None and \
+                        (source_age_days < 0 or source_age_days > source_stale_days):
+                    state = "stale"
+                else:
+                    state = "skipped_stale_source"
             elif last_success is None:
                 state = "unknown"
             elif source_stale_days is not None and source_age_days is not None and (source_age_days < 0 or source_age_days > source_stale_days):
@@ -1146,6 +1169,10 @@ class AutoDataSyncEngine:
 
     @classmethod
     def sync_benchmarks(cls, db_path: Optional[str] = None) -> Dict[str, Any]:
+        """^TWII 同步（v2.9.95）：來源最新日落後本機時拒絕覆寫，但這是
+        正常保護而非同步失敗——先試 chart API 補本機之後的新列，補不到
+        記 skipped_stale_source 跳過，不觸發 DEGRADED；來源較新/相等才
+        覆寫補齊。下載失敗/空回傳仍記 error。"""
         last = cls._ticker_last_date("^TWII", db_path)
         start = None
         if last:
@@ -1160,7 +1187,35 @@ class AutoDataSyncEngine:
                 raise RuntimeError("加權指數來源回傳空行情")
             provider_latest = str(data["date"].max())[:10]
             if last and provider_latest < str(last)[:10]:
-                raise RuntimeError(f"來源日期倒退：^TWII 來源最新 {provider_latest}，本機最新 {last}；拒絕覆寫與更新來源日期")
+                # yfinance 落後本機（如來源 12/24、本機 12/28）：不以舊
+                # 列覆寫本機；chart API 若有本機之後的新列只補新列。
+                extra = cls._benchmark_chart_fallback(str(last)[:10])
+                if not extra.empty and str(extra["date"].max())[:10] > str(last)[:10]:
+                    DatabaseEngine.save_prices("^TWII", extra, resolved_symbol="^TWII", db_path=db_path)
+                    meta = {"status": "ok", "ticker": "^TWII", "bars_saved": len(extra),
+                            "latest_data_date": str(extra["date"].max())[:10],
+                            "provider_latest_date": provider_latest,
+                            "local_latest_date": str(last)[:10],
+                            "message": f"yfinance 來源最新 {provider_latest} 落後本機 {str(last)[:10]}，"
+                                       "未以舊列覆寫；chart API 補齊新列。"}
+                    DatabaseEngine.record_data_source_sync(
+                        "auto_benchmark_prices", "ok", record_count=len(extra),
+                        source_data_date=meta["latest_data_date"],
+                        message=meta["message"], db_path=db_path)
+                    return meta
+                message = (f"來源較舊已跳過（skipped_stale_source）：^TWII 來源最新 "
+                           f"{provider_latest}，本機最新 {str(last)[:10]}；拒絕以舊資料"
+                           "覆寫本機，非同步失敗，待來源追上後再同步。")
+                meta = {"status": "skipped_stale_source", "ticker": "^TWII",
+                        "bars_saved": 0, "latest_data_date": str(last)[:10],
+                        "provider_latest_date": provider_latest,
+                        "local_latest_date": str(last)[:10], "message": message}
+                # 非 ok 狀態不覆蓋 last_success/record_count/source_data_date
+                # （record_data_source_sync 既有語意），本機新鮮度不被舊來源拉低。
+                DatabaseEngine.record_data_source_sync(
+                    "auto_benchmark_prices", "skipped_stale_source", record_count=0,
+                    source_data_date=str(last)[:10], message=message, db_path=db_path)
+                return meta
             extra = cls._benchmark_chart_fallback(provider_latest)
             if not extra.empty:
                 data = pd.concat([data, extra], ignore_index=True).drop_duplicates("date", keep="last")
@@ -1286,6 +1341,12 @@ class AutoDataSyncEngine:
         db_path = db_path or cls.DEFAULT_DB_PATH
         project_root = project_root or cls.DEFAULT_PROJECT_ROOT
         cls._ensure_schema(db_path)
+        _recover = getattr(DatabaseEngine, "recover_stale_running_syncs", None)
+        if callable(_recover):
+            try:
+                _recover(db_path=db_path)
+            except Exception:
+                logger.exception('suppressed exception in %s', __name__)
         run_id = uuid.uuid4().hex
         owner = f"{os.getpid()}:{run_id}"
         if not cls._acquire_lock(owner, db_path):

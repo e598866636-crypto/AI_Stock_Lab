@@ -26,7 +26,7 @@ try:
 except Exception:  # pragma: no cover
     TAIPEI_TZ = None
 
-LOGIC_VERSION = 94
+LOGIC_VERSION = 95
 MARKET_CLOSE = time(13, 30)          # 台股收盤（Asia/Taipei）
 CACHE_TARGET_TICKERS = 850           # 全市場榜可用門檻
 ROUND_TICKERS = 300                  # 每輪同步上限（既有引擎預設）
@@ -164,31 +164,89 @@ def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
     }
 
 
+def _is_etf_code(code, directory_is_etf) -> bool:
+    r"""ETF 判定（落後分類用）：名錄 is_etf 已知（0/1）以名錄為準；
+    缺值/未知時以台股 ETF 代碼慣例 ^00\d{2,4}[A-Za-z]{0,2}$ 補判
+    （與趨勢榜 scan_cached_strength 同一 fallback，含槓桿/反向/債券
+    ETF 如 00631L、00679B）。未知不當非 ETF 直接放行觸發，也不把
+    官方已標普通股的 00 代碼誤排。"""
+    import re
+    if directory_is_etf is not None:
+        text = str(directory_is_etf).strip().lower()
+        if text in ("1", "1.0", "true", "yes"):
+            return True
+        if text in ("0", "0.0", "false", "no"):
+            return False
+    return bool(re.match(r"^00\d{2,4}[A-Za-z]{0,2}$", str(code).strip().upper()))
+
+
 def classify_lagging(db_path, expected_date) -> dict:
-    """落後檔分類（v2.9.94）：名錄內落後=可補同步（actionable）；
-    不在官方名錄者（下市/舊代碼殘留）不計入自動更新觸發、明示排除，
-    避免永遠補不齊的殘留代碼讓落後檔數卡住不清零。名錄為空時不排除
-    任何檔（不以缺名錄掩蓋落後）。停牌/無成交仍屬 actionable 明示。"""
+    """落後檔分類（v2.9.94 名錄排除、v2.9.95 ETF 分列）。
+
+    - actionable（可補同步、觸發自動更新）：名錄內普通股落後，加上
+      曾有行情但現為 0 列者（唯一 K 棒被隔離/清除，sync_metadata
+      row_count=0 留痕；只看現存列會誤判不落後而永遠不補）。
+    - etf_lagging：ETF（含槓桿/反向/債券）落後另列明示，不計入
+      actionable、不觸發自動更新——趨勢榜本就排除 ETF，為 ETF 落後
+      反覆重同步只灌水落後數；快取完整性仍由快取檔數/同步頁呈現，
+      手動同步與輪替仍會補 ETF，不刪除其行情。
+    - excluded_not_in_directory：不在官方名錄（下市/舊代碼殘留）不
+      觸發、明示排除。名錄為空時不排除任何普通股（不以缺名錄掩蓋
+      落後），ETF 仍依代碼慣例分列。停牌/無成交仍屬 actionable 明示。
+    """
     import sqlite3
     expected = str(expected_date)[:10]
     conn = sqlite3.connect(db_path)
     try:
         lagging = [str(t) for t, d in conn.execute(
             "SELECT ticker, MAX(date) FROM stock_prices GROUP BY ticker")
-            if not str(t).startswith("^") and str(d)[:10] < expected]
+            if t is not None and not str(t).startswith("^")
+            and str(d)[:10] < expected]
+        # 曾同步但現 0 列（唯一列被隔離等）：不在 stock_prices 群組中，
+        # 以 sync_metadata row_count=0 留痕列回落後候選。
         try:
-            directory = {str(r[0]) for r in conn.execute(
-                "SELECT DISTINCT code FROM stock_directory")}
+            emptied = [str(t) for (t,) in conn.execute(
+                "SELECT ticker FROM sync_metadata WHERE COALESCE(row_count, -1) = 0")
+                if t is not None and str(t).strip()
+                and not str(t).startswith("^")]
         except sqlite3.Error:
-            directory = set()
+            emptied = []
+        directory = {}
+        try:
+            dir_cols = {r[1] for r in conn.execute(
+                "PRAGMA table_info(stock_directory)")}
+            if "code" in dir_cols:
+                etf_expr = "is_etf" if "is_etf" in dir_cols else "NULL"
+                for code, is_etf in conn.execute(
+                        f"SELECT code, {etf_expr} FROM stock_directory"):
+                    if code is None:
+                        continue
+                    key = str(code)
+                    # 同代碼多市場列：任一列官方標 ETF 即視為 ETF，
+                    # 已知值優先於缺值。
+                    if key not in directory or (
+                            directory[key] is None and is_etf is not None):
+                        directory[key] = is_etf
+                    elif str(is_etf).strip() in ("1", "1.0", "True", "true"):
+                        directory[key] = is_etf
+        except sqlite3.Error:
+            directory = {}
     finally:
         conn.close()
-    if not directory:
-        return {"actionable": sorted(lagging), "excluded_not_in_directory": [],
-                "actionable_count": len(lagging), "excluded_count": 0,
-                "expected_date": expected}
-    actionable = sorted(t for t in lagging if t in directory)
-    excluded = sorted(t for t in lagging if t not in directory)
-    return {"actionable": actionable, "excluded_not_in_directory": excluded,
-            "actionable_count": len(actionable), "excluded_count": len(excluded),
+    candidates = sorted(set(lagging) | set(emptied))
+    actionable, etf_lagging, excluded = [], [], []
+    for ticker in candidates:
+        if _is_etf_code(ticker, directory.get(ticker)):
+            etf_lagging.append(ticker)
+        elif directory and ticker not in directory:
+            excluded.append(ticker)
+        else:
+            actionable.append(ticker)
+    return {"actionable": actionable, "actionable_count": len(actionable),
+            "etf_lagging": etf_lagging, "etf_lagging_count": len(etf_lagging),
+            "excluded_not_in_directory": excluded,
+            "excluded_count": len(excluded),
+            "excluded_not_in_directory_count": len(excluded),
+            "emptied_tickers": sorted(set(emptied) & set(candidates)),
+            "lagging_total_count": len(candidates),
             "expected_date": expected}

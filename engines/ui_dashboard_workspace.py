@@ -4,11 +4,11 @@
 搬進主程式獨立工作區，一頁呈現。資料一律官方來源重新計算
 （TWSE/TPEx/TAIFEX），不匯入儀表板 payload；標日期口徑、缺項明示。
 區塊：今日重點、指數趨勢、法人金額/Top10、類股、漲跌家數、
-成交排行、盤後籌碼報告+歷史、法人連續買賣超、自選清單、
+成交排行、盤後籌碼報告+歷史、法人連續買賣超、事件行事曆、自選清單、
 每日筆記、系統快照。st 與依賴由呼叫端注入。
 """
 
-LOGIC_VERSION = 94  # v2.9.86 TQAI 儀表板專屬工作區
+LOGIC_VERSION = 95  # v2.9.95 新增事件行事曆（v2.9.86 儀表板專屬工作區）
 
 
 def _fetch_overview(st):
@@ -36,12 +36,70 @@ def _fetch_overview(st):
         return None
 
 
+
+def _render_event_calendar(st, df_display, cal=None):
+    """v2.9.95 事件行事曆：未來14天除權息（TWSE TWT48U_ALL）。
+
+    失敗降級明示缺項＋MOPS 公開連結，不空白整頁；股東會/法說無
+    OpenAPI 明示缺項。cal 可注入（測試用），None 時實際抓取；
+    pytest 環境不打網路（比照 _fetch_overview）。
+    """
+    import os
+    st.markdown("### 🗓️ 事件行事曆（未來14天除權息）")
+    if cal is None:
+        if os.environ.get("PYTEST_CURRENT_TEST"):
+            cal = {"status": "unavailable", "events": [],
+                   "missing": ["測試環境停用官方抓取，明示缺項不估計。",
+                               "上櫃除權息預告：TPEx 無對應 OpenAPI，本表僅上市（TWSE TWT48U_ALL）。",
+                               "股東會/法說會：MOPS 無 OpenAPI 快照，明示缺項；請至公開資訊觀測站查閱（不爬取網站）。"],
+                   "mops_links": {
+                       "公開資訊觀測站（股東會/法說會/重大訊息）":
+                           "https://mopsov.twse.com.tw/mops/web/index"}}
+        else:
+            try:
+                import importlib as _il
+                _ec = _il.import_module("engines.event_calendar")
+                if (getattr(_ec, "LOGIC_VERSION", 0) < 95
+                        or not hasattr(_ec, "fetch_exdividend_calendar")):
+                    _ec = _il.reload(_ec)
+                cal = _ec.fetch_exdividend_calendar(days=14)
+            except (ImportError, OSError, KeyError, TypeError, ValueError,
+                    AttributeError, RuntimeError) as exc:
+                cal = {"status": "unavailable", "events": [],
+                       "missing": [f"事件行事曆抓取失敗（{type(exc).__name__}），"
+                                   "明示缺項不編造。"],
+                       "mops_links": {}}
+    events = cal.get("events") or []
+    if events:
+        import pandas as _pd
+        rows = [{"日期": e["date"], "代號": e["code"],
+                 "名稱": e.get("name") or "缺項", "種類": e["kind"],
+                 "現金股利（元）": e.get("cash_dividend"),
+                 "股票股利配股率": e.get("stock_dividend_ratio")}
+                for e in events]
+        st.dataframe(df_display(_pd.DataFrame(rows)),
+                     use_container_width=True, hide_index=True)
+        st.caption(f"未來14天除權息共 {len(events)} 筆（TWSE TWT48U_ALL "
+                   "上市預告，依日期排序）；實際除權息日以公司公告為準。")
+    elif cal.get("status") == "empty":
+        st.info("未來14天無上市除權息預告事件（官方全表查無），不編造。")
+    else:
+        st.warning("事件行事曆缺項：除權息預告暫無法取得，明示不估計、"
+                   "不以舊表冒充。")
+    for reason in cal.get("missing") or []:
+        st.caption(f"缺項（不編造）：{reason}")
+    links = cal.get("mops_links") or {}
+    if links:
+        st.caption("🔗 " + "｜".join(
+            f"[{label}]({url})" for label, url in links.items()))
+
+
 def render_dashboard_workspace(st, *, app_version, auto_update_snapshot,
                                expected_close_date_str, data_health,
                                df_display, chip_deps) -> None:
     st.markdown(f"""<section class="tqai-page-hero">
       <div class="tqai-eyebrow">TQAI DASHBOARD · {app_version}</div><h1>📋 TQAI 儀表板</h1>
-      <p>儀表板空間全部區塊搬進主程式：今日重點、指數、法人、類股、漲跌家數、成交排行、盤後籌碼報告與歷史、法人連續買賣超、自選清單、每日筆記、系統快照。官方資料計算，標日期口徑，缺項明示不編造。</p>
+      <p>儀表板空間全部區塊搬進主程式：今日重點、指數、法人、類股、漲跌家數、成交排行、盤後籌碼報告與歷史、法人連續買賣超、事件行事曆（未來14天除權息）、自選清單、每日筆記、系統快照。官方資料計算，標日期口徑，缺項明示不編造。</p>
     </section>""", unsafe_allow_html=True)
 
     ov = _fetch_overview(st)
@@ -117,6 +175,12 @@ def render_dashboard_workspace(st, *, app_version, auto_update_snapshot,
         _chip_mod.render_chip_workspace(st, mode="🔁 法人連續買賣超", deps=chip_deps)
     except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as exc:
         st.warning(f"盤後籌碼／法人連續買賣超暫無法顯示：{exc}")
+
+    # ---- 事件行事曆（v2.9.95，失敗降級不空白整頁）----
+    try:
+        _render_event_calendar(st, df_display)
+    except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as exc:
+        st.warning(f"事件行事曆暫無法顯示：{exc}（明示缺項，不編造）")
 
     # ---- 自選清單與每日筆記 ----
     try:
