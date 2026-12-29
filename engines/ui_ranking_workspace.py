@@ -7,7 +7,7 @@ ImportError。v2.9.73 另加排行結果條件簽章提示（舊數字不冒充�
 """
 import plotly.graph_objects as fgo
 
-LOGIC_VERSION = 98  # v2.9.98 借券/外資持股/ETF折溢價/營收加速榜
+LOGIC_VERSION = 99  # v2.9.99 借券回退明示+營收榜名錄補名
 
 
 def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
@@ -156,12 +156,27 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
         if st.button("抓取官方榜單", key="market_boards_btn"):
             try:
                 from engines import market_boards as _mb
-                if getattr(_mb, "LOGIC_VERSION", 0) < 98:
+                if getattr(_mb, "LOGIC_VERSION", 0) < 99:
                     import importlib; _mb = importlib.reload(_mb)
                 _boards = {}
                 _boards["sbl"] = _mb.fetch_sbl_board()
                 _boards["etf"] = _mb.fetch_etf_premium_board()
-                _boards["rev"] = _mb.fetch_revenue_acceleration_board()
+                _rev_names = {}
+                import sqlite3 as _sq_r
+                try:
+                    from engines.config import DEFAULT_DB_PATH as _DBP2
+                    _cr = _sq_r.connect(_DBP2)
+                    try:
+                        _rev_names = {str(c): n for c, n in _cr.execute(
+                            "SELECT code, name FROM stock_directory "
+                            "WHERE name IS NOT NULL AND name != ''")}
+                    finally:
+                        _cr.close()
+                except (ImportError, OSError, ValueError, TypeError,
+                        AttributeError, _sq_r.Error):
+                    _rev_names = {}
+                _boards["rev"] = _mb.fetch_revenue_acceleration_board(
+                    names=_rev_names)
                 try:
                     from engines.snapshot_schedule import board_snapshot_changes
                     _boards["qfii"] = board_snapshot_changes("qfii")
@@ -176,11 +191,15 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
             def _show(tab, data, key, empty):
                 with tab:
                     if not isinstance(data, dict) or data.get("status") not in ("ok", "accumulating"):
-                        st.info(f"{empty}：{(data or {}).get('reason', '資料未公布或抓取失敗')}")
+                        _d = data or {}
+                        st.info(f"{empty}（unavailable，嘗試日期 "
+                                f"{_d.get('date') or '未知'}）："
+                                f"{_d.get('reason', '資料未公布或抓取失敗')}")
                     elif data.get("status") == "accumulating":
                         st.info("快照累積中：需每日快照至少兩日才計算變化，不編造。")
                     else:
-                        st.caption(f"資料日/時間 {data.get('date') or data.get('as_of') or data.get('revenue_month') or ''}｜{data.get('definition','')}")
+                        st.caption(f"資料日/時間 {data.get('date') or data.get('as_of') or data.get('revenue_month') or ''}｜{data.get('definition','')}"
+                                   + (f"｜{data['fallback_note']}" if data.get("fallback_note") else ""))
                         rows = data.get(key) or []
                         if rows:
                             import pandas as _pd

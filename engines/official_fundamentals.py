@@ -69,6 +69,7 @@ def parse_revenue_rows(rows):
         if not code:
             continue
         out[code] = {
+            "name": str(r.get("公司名稱", "")).strip() or None,
             "revenue_month": str(r.get("資料年月", "")).strip() or None,
             "monthly_revenue_thousand": _num(r.get("營業收入-當月營收")),
             "revenue_mom_pct": _num(r.get("營業收入-上月比較增減(%)")),

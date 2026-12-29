@@ -27,7 +27,7 @@ def test_expected_day_skips_constitution_day():
         datetime(2026, 12, 25, 16, 0)).isoformat() == "2026-12-24"
     # 12/28 收盤後應有 12/28
     assert expected_latest_trading_day(
-        datetime(2026, 12, 28, 13, 30)).isoformat() == "2026-12-28"
+        datetime(2026, 12, 28, 15, 0)).isoformat() == "2026-12-28"
 
 
 def test_expected_day_lunar_new_year_and_new_year():
@@ -44,12 +44,12 @@ def test_expected_day_lunar_new_year_and_new_year():
 
 
 def test_next_expected_update_skips_holiday():
-    # 12/24 收盤後 → 下一個交易日 12/28 13:30（跳過 12/25 假日與週末）
+    # 12/24 收盤後 → 下一個交易日 12/28 15:00（跳過 12/25 假日與週末）
     assert next_expected_update(datetime(2026, 12, 24, 16, 0)) == \
-        datetime(2026, 12, 28, 13, 30)
-    # 12/25 假日 → 12/28 13:30
+        datetime(2026, 12, 28, 15, 0)
+    # 12/25 假日 → 12/28 15:00
     assert next_expected_update(datetime(2026, 12, 25, 9, 0)) == \
-        datetime(2026, 12, 28, 13, 30)
+        datetime(2026, 12, 28, 15, 0)
 
 
 def test_decision_insufficient_cache_plans_max_rounds_not_throttled():

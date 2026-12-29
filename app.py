@@ -259,7 +259,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.98"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.99"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -329,7 +329,7 @@ def _auto_update_snapshot():
     return _stats, _latest, _last_attempt
 
 def _expected_close_date_str():
-    """應有收盤日（最近已收盤交易日，13:30 後含當日）；失敗回 None 顯示未知。"""
+    """應有收盤日（官方公布寬限至15:00，15:00後含當日）；失敗回 None。"""
     try:
         from engines.auto_update import expected_latest_trading_day as _exp_day
         return _exp_day().isoformat()
@@ -448,7 +448,7 @@ def _run_program_auto_update():
     try:
         _au_mod = _ensure_fresh_module("engines.auto_update",
                                        ("auto_update_decision", "classify_lagging"),
-                                       min_logic_version=95)
+                                       min_logic_version=99)
         auto_update_decision = _au_mod.auto_update_decision
         _stats, _latest, _last_attempt = _auto_update_snapshot()
         _decision = auto_update_decision(_stats.get("cached_tickers"), _latest,
@@ -845,6 +845,8 @@ with st.sidebar:
         st.info("資料狀態：DEGRADED。部分分析證據不足。")
     else:
         st.caption(f"資料狀態：{_sidebar_status}")
+    st.caption(f"應有收盤日：{_expected_close_date_str() or '未知'}"
+               "（15:00 官方公布後含當日，13:30-15:00 寬限期不判落後）")
     st.markdown("---")
     
     if mode == "🔍 個股分析":
@@ -1175,7 +1177,7 @@ if mode == "🗂️ 資料管理":
     _dm_cols[3].metric(f"最新日K日期（{_dm_date['label']}）", _dm_date["latest"],
                        help="盤中當日K為估計值、收盤後定版。")
     _dm_cols[4].metric("應有收盤日", _dm_date["expected"],
-                       help="最近一個已收盤交易日（13:30 後含當日）。")
+                       help="最近一個官方收盤資料應已公布交易日（15:00後含當日，13:30-15:00寬限）。")
     # v2.9.73：顯示文字改新名，導航值（舊名）保留映射不變
     _data_mgmt_tab = st.radio("資料管理頁籤", ["🤖 資料同步", "🧰 資料品質中心"],
                               horizontal=True, key="data_mgmt_tab",
@@ -1500,7 +1502,7 @@ if mode == "🏆 市場排行":
     # 熱重載守衛比照 _ensure_fresh_module/LOGIC_VERSION，避免雲端 ImportError
     _rank_mod = _ensure_fresh_module(
         "engines.ui_ranking_workspace", ("render_ranking_workspace",),
-        min_logic_version=98)
+        min_logic_version=99)
     _rank_mod.render_ranking_workspace(
         st, rank_btn=rank_btn, rank_top_n=rank_top_n, chip_engine=ChipEngine,
         stale_guard=_stale_guard, stale_done=_stale_done,
@@ -1785,14 +1787,14 @@ if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
 
     st.markdown(f"#### 🔄 程式自動更新狀態（{APP_VERSION}）")
     st.caption("開啟程式時自動偵測：快取低於 850 檔或資料日期落後應有交易日"
-               "（工作日 13:30 收盤後含當日），自動輪替同步（每輪 300 檔、最多 3 輪，"
+               "（工作日 15:00 官方公布後含當日，13:30-15:00寬限不判落後），自動輪替同步（每輪 300 檔、最多 3 輪，"
                "同一 session 只觸發一次）。程式碼本身由 Streamlit Cloud 依 GitHub main "
                "自動部署，不做自我修改。下方手動按鈕永遠保留。")
     try:
         _au_stats, _au_latest_date, _au_last_attempt = _auto_update_snapshot()
         _au_mod2 = _ensure_fresh_module("engines.auto_update",
                                         ("auto_update_decision", "classify_lagging"),
-                                        min_logic_version=95)
+                                        min_logic_version=99)
         _au_decide = _au_mod2.auto_update_decision
         _au_now = _au_decide(_au_stats.get("cached_tickers"), _au_latest_date,
                              already_attempted=True, last_attempt_at=_au_last_attempt,
@@ -1803,7 +1805,7 @@ if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
                            help="單一來源 get_db_stats，與首頁／總覽同一計數；全市場門檻 850 檔。")
         _au_cols[1].metric("K 線筆數", display_count(_au_stats.get("total_rows")))
         _au_cols[2].metric(f"最新日K日期（{_au_date['label']}）", _au_date["latest"], help="盤中當日K為估計值，收盤後定版；與應有收盤日比較才知達標與否")
-        _au_cols[3].metric("應有收盤日", _au_date["expected"], help="最近一個已收盤交易日（13:30後含當日）")
+        _au_cols[3].metric("應有收盤日", _au_date["expected"], help="最近一個官方收盤資料應已公布交易日（15:00後含當日）")
         st.caption(f"上次自動嘗試：{display_value(_au_last_attempt, missing='尚無')}｜下次預期更新："
                    f"{display_value(str(_au_now.get('next_expected_update') or '').replace('T', ' '), missing='未知')} 後開啟程式時"
                    + (f"｜目前判斷：{'；'.join(_au_now['reasons'])}" if _au_now.get("reasons") else "｜目前判斷：資料已達門檻與新鮮度"))
@@ -1836,7 +1838,11 @@ if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
         st.warning(f"無法建立來源新鮮度總覽：{type(_pipeline_exc).__name__}: {_pipeline_exc}")
     _coverage = _pipeline_health.get("coverage", {}) or {}
     _auto_cols = st.columns(4)
-    _auto_cols[0].metric("最近執行狀態", display_value(str((_auto_latest or {}).get("status") or "尚未執行").upper(), missing="尚未執行"))
+    _auto_cols[0].metric("最近執行狀態（該次執行）", display_value(str((_auto_latest or {}).get("status") or "尚未執行").upper(), missing="尚未執行"),
+                         help="上一次同步執行當下的結果（歷史狀態）；目前資料健康以主畫面/側欄狀態為準，兩者口徑不同。")
+    st.caption(f"目前資料健康狀態：{str(_data_health.get('status', 'unknown')).upper()}"
+               "（即時檢查，與上方『最近執行狀態』的歷史結果分開判讀；"
+               "歷史 DEGRADED 不代表目前仍 DEGRADED）。")
     _auto_cols[1].metric("本次實際更新股票", display_count(_last_prices.get("updated"), suffix=" 檔"),
                          help="實際成功更新檔數；每輪上限 300 檔，實際可少於上限（如 297：失敗、無新資料或候選不足），不以 300 冒充實際。")
     _local_date = latest_date_display(_coverage.get("price_latest_date") or _last_prices.get("latest_data_date") or _last_dq.get("latest_price_date"), _expected_close_date_str())
