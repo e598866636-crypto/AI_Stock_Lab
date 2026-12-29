@@ -1663,7 +1663,7 @@ def render_stock_workspace(st, *, analysis_ticker, use_cache,
         _chip_sec = _ensure_fresh_module(
             "engines.ui_stock_chip_sections",
             ("render_shareholding_section", "render_chip_flow_section",
-             "render_volume_profile_section"), min_logic_version=103)
+             "render_volume_profile_section"), min_logic_version=104)
         _chip_sec.render_volume_profile_section(st, df=df)
         _chip_sec.render_shareholding_section(
             st, ticker=ticker, chip_engine=ChipEngine,

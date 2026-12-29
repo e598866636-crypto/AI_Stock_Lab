@@ -3,7 +3,7 @@
 
 自 ui_stock_workspace 抽出，熱重載守衛 LOGIC_VERSION=103。
 """
-LOGIC_VERSION = 103
+LOGIC_VERSION = 104
 
 
 def render_volume_profile_section(st, *, df):
@@ -63,6 +63,18 @@ def render_shareholding_section(st, *, ticker, chip_engine, get_state,
                 sh_col3.metric("千張大戶人數", f"{shareholding_report['large_holder_count']:,}")
 
                 st.dataframe(_df_display(shareholding_report["tiers"]), width="stretch", hide_index=True)
+                _conc = shareholding_report.get("concentration") or {}
+                if _conc.get("status") == "ok":
+                    _cc1, _cc2, _cc3 = st.columns(3)
+                    _cc1.metric("級距 HHI 集中度", f"{_conc['hhi']:.4f}")
+                    _cc2.metric("前三大級距累計",
+                                format_percent_value(_conc.get("top3_tier_pct")))
+                    _cc3.metric("散戶級距（1-5級）合計",
+                                format_percent_value(_conc.get("retail_tier_pct"),
+                                                     missing="缺項（無1-5級資料）"))
+                    st.caption(f"ℹ️ {_conc['message']}（有效級距 {_conc['tiers_n']} 個）")
+                elif _conc:
+                    st.caption(f"ℹ️ {_conc.get('message', '集中度不可算。')}")
                 for f in shareholding_report["flags"]:
                     st.markdown(f"- {f}")
 
