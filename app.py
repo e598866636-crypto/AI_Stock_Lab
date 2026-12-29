@@ -26,7 +26,7 @@ def _ensure_fresh_module(module_name, required_names, min_logic_version=0):
 _ui_search = _ensure_fresh_module(
     "engines.ui_search_helpers",
     ("_resolve_stock_search", "_resolve_custom_scan_list"),
-    min_logic_version=93)
+    min_logic_version=94)
 _resolve_stock_search = _ui_search._resolve_stock_search
 _resolve_custom_scan_list = _ui_search._resolve_custom_scan_list
 
@@ -259,7 +259,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.93"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.94"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -303,7 +303,14 @@ def _auto_update_snapshot():
         try:
             from engines.auto_update import expected_latest_trading_day as _ed
             _exp=_ed().isoformat()
-            _stats["lagging_count"]=_c.execute("SELECT COUNT(*) FROM (SELECT ticker,MAX(date) d FROM stock_prices GROUP BY ticker) WHERE d<? AND ticker NOT LIKE '^%'",(_exp,)).fetchone()[0]
+            try:
+                from engines.auto_update import classify_lagging as _cl
+                _lag=_cl(DatabaseEngine.DEFAULT_DB_PATH,_exp)
+                _stats["lagging_count"]=_lag["actionable_count"]
+                _stats["lagging_excluded"]=_lag["excluded_not_in_directory"]
+                _stats["lagging_actionable"]=_lag["actionable"][:20]
+            except Exception:
+                _stats["lagging_count"]=_c.execute("SELECT COUNT(*) FROM (SELECT ticker,MAX(date) d FROM stock_prices GROUP BY ticker) WHERE d<? AND ticker NOT LIKE '^%'",(_exp,)).fetchone()[0]
         except Exception:
             _stats["lagging_count"]=0
         _latest = _row[0] if _row else None
@@ -327,6 +334,40 @@ def _expected_close_date_str():
     except Exception:
         return None
 
+
+def _daily_ledger_and_quarantine(expected_date, latest_date):
+    """v2.9.94 每日閉環：無效 OHLCV 自動隔離（可逆封存）＋訊號帳本
+    每日凍結/對帳。同一 session 只跑一次；資料未達應有收盤日不凍結。"""
+    if st.session_state.get("daily_ledger_done"):
+        return
+    st.session_state["daily_ledger_done"] = True
+    try:
+        from engines.data_maintenance_engine import DataMaintenanceEngine as _DME
+        _q = _DME.auto_quarantine_if_invalid(
+            db_path=DatabaseEngine.DEFAULT_DB_PATH)
+        if _q.get("quarantined_rows"):
+            st.caption(f"🧹 無效 OHLCV 已自動隔離 {_q['quarantined_rows']} 列"
+                       "（原始列封存於隔離表、可逆，未推測補值）。")
+            st.cache_data.clear()
+    except Exception as _qe:
+        st.caption(f"無效列自動隔離未完成（{type(_qe).__name__}），"
+                   "可到資料管理・品質頁籤手動修復。")
+    if not latest_date or str(latest_date)[:10] < str(expected_date)[:10]:
+        return
+    try:
+        _sl_mod = _ensure_fresh_module(
+            "engines.signal_ledger", ("freeze_daily_trend_signals",),
+            min_logic_version=94)
+        _fr = _sl_mod.freeze_daily_trend_signals(
+            expected_date, db_path=DatabaseEngine.DEFAULT_DB_PATH)
+        if _fr.get("status") == "frozen":
+            st.caption(f"📒 訊號帳本已凍結 {_fr['signal_date']} 多方交集訊號 "
+                       f"{_fr['frozen']} 筆，5/20 日後自動對帳。")
+        st.session_state["daily_ledger_result"] = _fr
+    except Exception as _fe:
+        st.caption(f"訊號帳本每日凍結未完成（{type(_fe).__name__}），"
+                   "下次開啟再試，不以舊榜冒充。")
+
 def _run_program_auto_update():
     if os.environ.get("TQAI_DISABLE_AUTO_UPDATE") == "1":
         return
@@ -334,7 +375,7 @@ def _run_program_auto_update():
         return
     try:
         _au_mod = _ensure_fresh_module("engines.auto_update",
-                                       ("auto_update_decision",), min_logic_version=93)
+                                       ("auto_update_decision",), min_logic_version=94)
         auto_update_decision = _au_mod.auto_update_decision
         _stats, _latest, _last_attempt = _auto_update_snapshot()
         _decision = auto_update_decision(_stats.get("cached_tickers"), _latest,
@@ -344,6 +385,7 @@ def _run_program_auto_update():
         st.session_state["auto_update_decision"] = _decision
         if not _decision["should_run"]:
             st.session_state["auto_update_attempted"] = True
+            _daily_ledger_and_quarantine(_decision["expected_date"], _latest)
             return
         _rounds = int(_decision["rounds"])
         _results = []
@@ -358,7 +400,7 @@ def _run_program_auto_update():
             try:
                 _bf_mod = _ensure_fresh_module(
                     "engines.official_close_backfill",
-                    ("fetch_and_backfill_official",), min_logic_version=93)
+                    ("fetch_and_backfill_official",), min_logic_version=94)
                 _bf = _bf_mod.fetch_and_backfill_official(
                     _decision["expected_date"],
                     db_path=DatabaseEngine.DEFAULT_DB_PATH)
@@ -415,6 +457,8 @@ def _run_program_auto_update():
         except Exception:
             pass
         st.session_state["auto_update_result"] = _results
+        _stats_f, _latest_f, _ = _auto_update_snapshot()
+        _daily_ledger_and_quarantine(_decision["expected_date"], _latest_f)
         st.cache_data.clear()
     except Exception as _e:
         st.warning(f"程式自動更新未完成（{type(_e).__name__}: {_e}）；"
@@ -972,7 +1016,7 @@ with st.sidebar:
 if mode == "📋 TQAI 儀表板":
     _dash_mod = _ensure_fresh_module(
         "engines.ui_dashboard_workspace", ("render_dashboard_workspace",),
-        min_logic_version=93)
+        min_logic_version=94)
     _dash_mod.render_dashboard_workspace(
         st, app_version=APP_VERSION,
         auto_update_snapshot=_auto_update_snapshot,
@@ -991,7 +1035,7 @@ if mode == "📋 TQAI 儀表板":
 if mode == "🎯 Anna 策略候選":
     _strategy_mod = _ensure_fresh_module(
         "engines.ui_strategy_workspace", ("render_strategy_workspace",),
-        min_logic_version=93)
+        min_logic_version=94)
     _strategy_mod.render_strategy_workspace(
         st, _auto_update_snapshot=_auto_update_snapshot,
         _intraday_cached=_intraday_cached, _df_display=_df_display,
@@ -1004,7 +1048,7 @@ if mode == "🎯 Anna 策略候選":
 if mode in ("📰 盤後籌碼報告", "🔁 法人連續買賣超"):
     _chip_mod = _ensure_fresh_module(
         "engines.ui_chip_workspace", ("render_chip_workspace",),
-        min_logic_version=93)
+        min_logic_version=94)
     _chip_mod.render_chip_workspace(
         st, mode=mode,
         deps={              "_db_cache_signature": _db_cache_signature,
@@ -1022,7 +1066,7 @@ if mode == "🏠 市場總覽":
     # v2.9.73：熱重載守衛（顯示文字改新名，防舊模組沿用舊名）
     _ov_mod = _ensure_fresh_module(
         "engines.ui_overview_workspace", ("render_overview_workspace",),
-        min_logic_version=93)
+        min_logic_version=94)
     _ov_mod.render_overview_workspace(
         st, auto_update_snapshot=_auto_update_snapshot,
         expected_close_date_str=_expected_close_date_str,
@@ -1036,7 +1080,7 @@ if mode == "📈 長期複利研究（實驗）":
     # v2.9.79 app.py 拆分第十步：渲染抽至 engines/ui_compound_workspace.py
     _compound_mod = _ensure_fresh_module(
         "engines.ui_compound_workspace", ("render_compound_workspace",),
-        min_logic_version=93)
+        min_logic_version=94)
     _compound_mod.render_compound_workspace(
         st, deps={"render_bagger_lab": render_bagger_lab})
 
@@ -1362,7 +1406,7 @@ if mode == "📡 條件篩選（自訂清單）":
     # v2.9.79 app.py 拆分第九步：渲染抽至 engines/ui_scan_workspace.py
     _scan_mod = _ensure_fresh_module(
         "engines.ui_scan_workspace", ("render_scan_workspace",),
-        min_logic_version=93)
+        min_logic_version=94)
     _scan_mod.render_scan_workspace(
         st, scan_btn=scan_btn, custom_list=custom_list, top_n=top_n,
         use_cache_scan=use_cache_scan,
@@ -1383,7 +1427,7 @@ if mode == "🏆 市場排行":
     # 熱重載守衛比照 _ensure_fresh_module/LOGIC_VERSION，避免雲端 ImportError
     _rank_mod = _ensure_fresh_module(
         "engines.ui_ranking_workspace", ("render_ranking_workspace",),
-        min_logic_version=93)
+        min_logic_version=94)
     _rank_mod.render_ranking_workspace(
         st, rank_btn=rank_btn, rank_top_n=rank_top_n, chip_engine=ChipEngine,
         stale_guard=_stale_guard, stale_done=_stale_done,
@@ -1623,7 +1667,7 @@ if mode == "🔬 事件研究（實驗）":
     # v2.9.77 app.py 拆分第八步：渲染抽至 engines/ui_event_workspace.py
     _event_mod = _ensure_fresh_module(
         "engines.ui_event_workspace", ("render_event_workspace",),
-        min_logic_version=93)
+        min_logic_version=94)
     _event_mod.render_event_workspace(
         st, research_btn=research_btn, ei_universe_label=ei_universe_label,
         ei_limit=ei_limit, ei_resume=ei_resume, ei_sleep=ei_sleep,
@@ -1651,7 +1695,7 @@ if mode == "🔍 個股分析" and analysis_ticker:
     # 熱重載守衛比照 _ensure_fresh_module/LOGIC_VERSION，避免雲端 ImportError
     _stock_mod = _ensure_fresh_module(
         "engines.ui_stock_workspace", ("render_stock_workspace",),
-        min_logic_version=93)
+        min_logic_version=94)
     _stock_mod.render_stock_workspace(
         st, analysis_ticker=analysis_ticker, use_cache=use_cache,
         db_cache_signature=_db_cache_signature,
@@ -1674,7 +1718,7 @@ if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
     try:
         _au_stats, _au_latest_date, _au_last_attempt = _auto_update_snapshot()
         _au_mod2 = _ensure_fresh_module("engines.auto_update",
-                                        ("auto_update_decision",), min_logic_version=93)
+                                        ("auto_update_decision",), min_logic_version=94)
         _au_decide = _au_mod2.auto_update_decision
         _au_now = _au_decide(_au_stats.get("cached_tickers"), _au_latest_date,
                              already_attempted=True, last_attempt_at=_au_last_attempt,
@@ -1689,6 +1733,11 @@ if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
         st.caption(f"上次自動嘗試：{display_value(_au_last_attempt, missing='尚無')}｜下次預期更新："
                    f"{display_value(str(_au_now.get('next_expected_update') or '').replace('T', ' '), missing='未知')} 後開啟程式時"
                    + (f"｜目前判斷：{'；'.join(_au_now['reasons'])}" if _au_now.get("reasons") else "｜目前判斷：資料已達門檻與新鮮度"))
+        _lag_ex = _au_stats.get("lagging_excluded") or []
+        st.caption(f"落後檔分類：可補同步 {display_count(_au_stats.get('lagging_count'))} 檔"
+                   + (f"（{'、'.join(_au_stats.get('lagging_actionable') or [])}）" if _au_stats.get("lagging_actionable") else "")
+                   + f"；不在官方名錄已排除 {len(_lag_ex)} 檔"
+                   + (f"（{'、'.join(_lag_ex[:20])}，下市/舊代碼殘留不觸發自動更新）" if _lag_ex else ""))
     except Exception as _au_exc:
         st.caption(f"自動更新狀態暫無法讀取：{_au_exc}")
 

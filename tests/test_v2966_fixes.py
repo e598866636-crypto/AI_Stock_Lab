@@ -38,7 +38,22 @@ def test_b_monotonic_synthetic_oscillation():
 
 
 def test_b_monotonic_2330_actual_series():
-    conn = sqlite3.connect("data/tqai.db")
+    import os
+    _db = None
+    for _cand in ("data/tqai.db", "data/tqai_seed.db"):
+        if not os.path.exists(_cand):
+            continue
+        _c = sqlite3.connect(_cand)
+        try:
+            _has = _c.execute("SELECT COUNT(*) FROM sqlite_master "
+                              "WHERE type='table' AND name='stock_prices'").fetchone()[0]
+        finally:
+            _c.close()
+        if _has:
+            _db = _cand; break
+    if not _db:
+        return  # 無封裝 DB 時不假造
+    conn = sqlite3.connect(_db)
     try:
         df = pd.read_sql(
             "SELECT date, close, volume FROM stock_prices "

@@ -7,7 +7,7 @@ import pandas as pd
 
 from engines.ui_display_sanitize import display_text as _display_text, sanitize_dataframe_for_display
 
-LOGIC_VERSION = 93
+LOGIC_VERSION = 94
 
 
 

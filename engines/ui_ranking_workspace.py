@@ -7,7 +7,7 @@ ImportError。v2.9.73 另加排行結果條件簽章提示（舊數字不冒充�
 """
 import plotly.graph_objects as fgo
 
-LOGIC_VERSION = 93
+LOGIC_VERSION = 94
 
 
 def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
@@ -127,6 +127,28 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                     st.dataframe(df_display(_g.round(1)), width="stretch", hide_index=True)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
             st.caption(f"產業地圖暫無法產生：{_e}")
+    with st.expander("🚨 異常榜單（52週新高/新低・相對量・跳空）"):
+        st.caption("概念借鏡 TradingView Hotlists 公開使用方式，原創實作："
+                   "只用本機快取日K，代表日非當日者排除並計數；"
+                   "異常僅為狀態描述、非買賣建議，催化劑請至 MOPS 查證。")
+        try:
+            from engines.anomaly_board import scan_anomaly_board as _scan_ab
+            _ab = _scan_ab()
+            st.caption(f"榜單代表日 {_ab['as_of'] or '無'}｜納入 {_ab['eligible']} 檔"
+                       f"（K線≥120根、排除ETF）｜日期落後排除 {_ab['excluded_stale']} 檔")
+            _labels = {"new_high": "52週新高", "new_low": "52週新低",
+                       "rel_volume": "相對量≥2倍", "gap_up": "跳空上漲≥3%",
+                       "gap_down": "跳空下跌≤-3%"}
+            _tabs = st.tabs(list(_labels.values()))
+            for _tab, (_key, _label) in zip(_tabs, _labels.items()):
+                with _tab:
+                    _b = _ab["boards"][_key]
+                    if _b.empty:
+                        st.info(f"{_label}：今日無符合股票（明示缺項）。")
+                    else:
+                        st.dataframe(df_display(_b), width="stretch", hide_index=True)
+        except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
+            st.caption(f"異常榜單暫無法產生：{_e}")
     render_wantgoo_links(keys={"industry","ranking","adl","foreign_rank","major_rank","dividend_yield"})
     st.divider()
     if rank_btn:

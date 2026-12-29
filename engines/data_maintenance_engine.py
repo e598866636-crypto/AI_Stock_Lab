@@ -19,6 +19,8 @@ import pandas as pd
 
 from engines.db_engine import DatabaseEngine
 
+LOGIC_VERSION = 94
+
 
 class DataMaintenanceEngine:
     DEFAULT_DB_PATH = DatabaseEngine.DEFAULT_DB_PATH
@@ -257,6 +259,33 @@ class DataMaintenanceEngine:
             return {"source_replaced_archives": changed}
         finally:
             conn.close()
+
+    @classmethod
+    def auto_quarantine_if_invalid(cls, db_path: Optional[str] = None) -> Dict[str, Any]:
+        """v2.9.94 自動隔離：SQL 預篩無效列計數，>0 才全表審核並隔離
+        （原始列封存可逆、不推測補值）。無無效列時零成本略過，
+        供程式自動更新後呼叫，修復 DEGRADED 無效列殘留。"""
+        db_path = db_path or cls.DEFAULT_DB_PATH
+        if not os.path.exists(db_path):
+            return {"quarantined_rows": 0, "skipped": "db_missing"}
+        conn = sqlite3.connect(db_path)
+        try:
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(stock_prices)")}
+            if not set(cls.REQUIRED_FIELDS) <= cols:
+                return {"quarantined_rows": 0, "skipped": "schema_incomplete"}
+            bad = conn.execute(
+                "SELECT COUNT(*) FROM stock_prices WHERE "
+                "open IS NULL OR high IS NULL OR low IS NULL OR close IS NULL "
+                "OR volume IS NULL OR open<=0 OR high<=0 OR low<=0 OR close<=0 "
+                "OR volume<0 OR high<low OR high<open OR high<close "
+                "OR low>open OR low>close").fetchone()[0]
+        finally:
+            conn.close()
+        if not bad:
+            return {"quarantined_rows": 0, "skipped": "no_invalid_rows"}
+        result = cls.quarantine_invalid_ohlcv(db_path=db_path)
+        result["prefilter_invalid_rows"] = int(bad)
+        return result
 
     @classmethod
     def quarantine_invalid_ohlcv(cls, db_path: Optional[str] = None) -> Dict[str, Any]:

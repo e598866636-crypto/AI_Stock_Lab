@@ -1,5 +1,5 @@
 """個股輔助純函數（v2.9.93 拆分第三步）。"""
-LOGIC_VERSION = 93
+LOGIC_VERSION = 94
 
 def close_date_notice(close_date, expected_date, is_intraday_estimate=False):
     """個股最新收盤日期核對（v2.9.78，純函數）。

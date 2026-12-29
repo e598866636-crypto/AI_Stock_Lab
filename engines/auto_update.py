@@ -26,7 +26,7 @@ try:
 except Exception:  # pragma: no cover
     TAIPEI_TZ = None
 
-LOGIC_VERSION = 93
+LOGIC_VERSION = 94
 MARKET_CLOSE = time(13, 30)          # 台股收盤（Asia/Taipei）
 CACHE_TARGET_TICKERS = 850           # 全市場榜可用門檻
 ROUND_TICKERS = 300                  # 每輪同步上限（既有引擎預設）
@@ -162,3 +162,33 @@ def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
         "next_expected_update": next_expected_update(local).isoformat(timespec="minutes"),
         "checked_at": local.isoformat(timespec="seconds"),
     }
+
+
+def classify_lagging(db_path, expected_date) -> dict:
+    """落後檔分類（v2.9.94）：名錄內落後=可補同步（actionable）；
+    不在官方名錄者（下市/舊代碼殘留）不計入自動更新觸發、明示排除，
+    避免永遠補不齊的殘留代碼讓落後檔數卡住不清零。名錄為空時不排除
+    任何檔（不以缺名錄掩蓋落後）。停牌/無成交仍屬 actionable 明示。"""
+    import sqlite3
+    expected = str(expected_date)[:10]
+    conn = sqlite3.connect(db_path)
+    try:
+        lagging = [str(t) for t, d in conn.execute(
+            "SELECT ticker, MAX(date) FROM stock_prices GROUP BY ticker")
+            if not str(t).startswith("^") and str(d)[:10] < expected]
+        try:
+            directory = {str(r[0]) for r in conn.execute(
+                "SELECT DISTINCT code FROM stock_directory")}
+        except sqlite3.Error:
+            directory = set()
+    finally:
+        conn.close()
+    if not directory:
+        return {"actionable": sorted(lagging), "excluded_not_in_directory": [],
+                "actionable_count": len(lagging), "excluded_count": 0,
+                "expected_date": expected}
+    actionable = sorted(t for t in lagging if t in directory)
+    excluded = sorted(t for t in lagging if t not in directory)
+    return {"actionable": actionable, "excluded_not_in_directory": excluded,
+            "actionable_count": len(actionable), "excluded_count": len(excluded),
+            "expected_date": expected}

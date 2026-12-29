@@ -4,7 +4,7 @@
 自 ui_stock_workspace.render_stock_workspace 抽離，行為不變；
 st／DatabaseEngine／df_display 由呼叫端注入。
 """
-LOGIC_VERSION = 93
+LOGIC_VERSION = 94
 
 
 def render_watchlist_journal(st, *, ticker, DatabaseEngine, df_display):

@@ -4,7 +4,7 @@
 輸入不足明示，不編造；VaR 為常態近似，僅供風險量級參考。
 """
 
-LOGIC_VERSION = 93
+LOGIC_VERSION = 94
 
 
 def concentration(weights: dict, industries: dict | None = None) -> dict:
