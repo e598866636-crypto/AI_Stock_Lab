@@ -168,7 +168,7 @@ def test_health_card_lights_and_missing():
 
 def test_v2995_wiring_and_guards():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.9.96"' in app
+    assert 'APP_VERSION = "v2.9.97"' in app
     assert "record_valuation_snapshot" in app
     assert "get_valuation_snapshot_all" in app
     assert app.count("min_logic_version=95") >= 2
@@ -180,10 +180,10 @@ def test_v2995_wiring_and_guards():
     for mod in ("valuation_history", "dividend_card", "event_calendar",
                 "stock_health_card"):
         text = (ROOT / f"engines/{mod}.py").read_text(encoding="utf-8")
-        assert "LOGIC_VERSION = 95" in text
+        assert "LOGIC_VERSION = 95" in text or "LOGIC_VERSION = 97" in text
     from engines.official_fundamentals import (
         LOGIC_VERSION, get_exdividend_all, get_valuation_snapshot_all)
-    assert LOGIC_VERSION == 95
+    assert LOGIC_VERSION >= 95
     assert callable(get_valuation_snapshot_all)
     assert callable(get_exdividend_all)
 

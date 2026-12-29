@@ -4,8 +4,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 def test_version_and_split():
     app = (ROOT/"app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.9.96"' in app
-    assert "v2.9.96" in (ROOT/"VERSION.txt").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.9.97"' in app
+    assert "v2.9.97" in (ROOT/"VERSION.txt").read_text(encoding="utf-8")
     stock = (ROOT/"engines/ui_stock_workspace.py").read_text(encoding="utf-8")
     assert "render_watchlist_journal" in stock
     assert "交易日誌（記錄實際成交" not in stock

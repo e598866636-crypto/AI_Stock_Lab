@@ -12,6 +12,8 @@ TWSE/TPEx 官方 OpenAPI 快照補強，僅在 yfinance 缺值時填補並標來
 - 重大訊息（當日）：TWSE t187ap04_L、TPEx mopsfin_t187ap04_O
   （公開資訊觀測站 MOPS 資料，資料由各公司輸入後公佈）
 - 除權除息預告：TWSE TWT48U_ALL（上市；上櫃無對應 OpenAPI 明示缺項）
+- 股利分派情形：TWSE t187ap45_L、TPEx mopsfin_t187ap45_O（v2.9.97，
+  預告窗外現金股利補官方來源，標年度/期別）
 
 限制（誠實標示）：官方端點為「最新一期全市場快照」，無歷史參數；
 重大訊息僅當日快照、非歷史查詢；MOPS 網站本身（法說/股東會/XBRL
@@ -20,10 +22,13 @@ TWSE/TPEx 官方 OpenAPI 快照補強，僅在 yfinance 缺值時填補並標來
 可能缺項；申報期間未申報公司不在檔內。抓取失敗回缺項，不編造。
 環境變數 TQAI_DISABLE_OFFICIAL_FUNDAMENTALS=1 可停用（測試用）。
 """
+import logging
 import os
 import time
 
-LOGIC_VERSION = 95
+logger = logging.getLogger(__name__)
+
+LOGIC_VERSION = 97  # v2.9.97 股利分派 t187ap45 補現金股利
 
 _TWSE = "https://openapi.twse.com.tw/v1"
 _TPEX = "https://www.tpex.org.tw/openapi/v1"
@@ -133,6 +138,66 @@ def parse_exdividend_rows(rows):
     return out
 
 
+
+def parse_dividend_policy_rows(rows):
+    """純函數：股利分派情形列（t187ap45）-> {code: 最新一期股利}。
+
+    欄位名以關鍵字定位（官方欄名含「股東股利-現金股利（元/股）」等
+    變體）：現金股利取含「現金股利」且含「元/股」欄，多欄（盈餘/
+    法定公積/資本公積）加總；除息日取含「除息」且含「日」欄。
+    同代號多期取年度+期別最大者；解析不到現金股利不寫入（不編造）。
+    """
+    out = {}
+    for r in rows or []:
+        if not isinstance(r, dict):
+            continue
+        norm = {str(k).strip(): v for k, v in r.items()}
+        code = str(norm.get("公司代號") or norm.get("SecuritiesCompanyCode")
+                   or "").strip()
+        if not code:
+            continue
+        cash_parts = []
+        for k, v in norm.items():
+            if "現金股利" in k and "元/股" in k:
+                n = _num(v)
+                if n is not None:
+                    cash_parts.append(n)
+        if not cash_parts:
+            continue
+        ex_date = None
+        for k, v in norm.items():
+            if "除息" in k and "日" in k and str(v or "").strip():
+                ex_date = str(v).strip()
+                break
+        year = str(norm.get("股利年度") or norm.get("年度") or "").strip()
+        period = str(norm.get("期別") or "").strip()
+        key = (year, period)
+        prev = out.get(code)
+        if prev is None or key >= prev["_sort_key"]:
+            out[code] = {
+                "cash_dividend_policy": round(sum(cash_parts), 4),
+                "dividend_year": year or None,
+                "dividend_period": period or None,
+                "ex_date_policy": ex_date,
+                "dividend_policy_source": "官方股利分派情形 t187ap45",
+                "_sort_key": key,
+            }
+    for v in out.values():
+        v.pop("_sort_key", None)
+    return out
+
+
+def _load_dividend_policy_all():
+    merged = {}
+    for url in (f"{_TWSE}/opendata/t187ap45_L",
+                f"{_TPEX}/mopsfin_t187ap45_O"):
+        try:
+            for k, v in parse_dividend_policy_rows(_fetch_json(url)).items():
+                merged.setdefault(k, v)
+        except Exception:
+            continue
+    return merged
+
 def _fetch_json(url, timeout=20):
     import requests
     resp = requests.get(url, timeout=timeout,
@@ -164,16 +229,18 @@ def _load_valuation_all():
             _fetch_json(f"{_TWSE}/exchangeReport/BWIBBU_ALL"),
             code_key="Code", pe_key="PEratio",
             yield_key="DividendYield", pb_key="PBratio"))
-    except Exception:
-        pass
+    except Exception as _exc:  # 單邊失敗保留另一邊，但留痕防半市場靜默
+        logger.warning("official fundamentals partial failure: %s: %s",
+                       type(_exc).__name__, _exc)
     try:
         for k, v in parse_valuation_rows(
                 _fetch_json(f"{_TPEX}/tpex_mainboard_peratio_analysis"),
                 code_key="SecuritiesCompanyCode", pe_key="PriceEarningRatio",
                 yield_key="YieldRatio", pb_key="PriceBookRatio").items():
             merged.setdefault(k, v)
-    except Exception:
-        pass
+    except Exception as _exc:  # 單邊失敗保留另一邊，但留痕防半市場靜默
+        logger.warning("official fundamentals partial failure: %s: %s",
+                       type(_exc).__name__, _exc)
     return merged
 
 
@@ -273,6 +340,9 @@ def get_official_fundamentals(code: str) -> dict:
     _ex = _cached("exdividend", _exdiv).get(code)
     if _ex:
         result["exdividend_forecast"] = _ex
+    _pol = _cached("dividend_policy", _load_dividend_policy_all).get(code)
+    if _pol:
+        result.update(_pol)
     result = {k: v for k, v in result.items() if v is not None}
     if not result:
         return {"status": "unavailable", "reason": "官方快照無此代碼或抓取失敗"}

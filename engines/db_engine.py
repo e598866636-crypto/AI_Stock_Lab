@@ -219,6 +219,14 @@ class DatabaseEngine:
                 updated_at TEXT NOT NULL
             )
         """)
+        # v2.9.97 次級索引：查詢方向與 PK 相反處（code 查集保、date 查行情）
+        for _idx in (
+            "CREATE INDEX IF NOT EXISTS idx_shareholding_code_date "
+            "ON shareholding_snapshot_history(code, date)",
+            "CREATE INDEX IF NOT EXISTS idx_stock_prices_date "
+            "ON stock_prices(date)",
+        ):
+            cur.execute(_idx)
         conn.commit()
 
     # ==========================================

@@ -232,6 +232,6 @@ def test_notice_disposal_dedup_counts_and_caption_caliber():
     assert "同代號多筆公告只計一檔" in caption
     assert "TWSE注意 4 筆（去重 2 檔）" in caption
     # 代號變體輸入亦能對到燈號
-    assert badge_for("2317.TW", data, DAY) == "🔴 處置中"
+    assert badge_for("2317.TW", data, DAY).startswith("🔴 處置中")  # v2.9.97 附出關倒數
     assert badge_for("2330", data, DAY) == "🟡 近期注意"
     assert "缺項" in notice_disposal_caption(None)

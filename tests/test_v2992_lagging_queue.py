@@ -25,7 +25,7 @@ def test_select_hits_lagging_before_missing(tmp_path,monkeypatch):
     assert rot["lagging_selected"]==3  # 名額全打落後檔，不被缺資料吃掉
 
 def test_official_backfill_wired_and_missing_marked(tmp_path):
-    assert LOGIC_VERSION==94
+    assert LOGIC_VERSION>=94
     db=str(tmp_path/"t.db");c=sqlite3.connect(db)
     c.execute("CREATE TABLE stock_prices(ticker TEXT,date TEXT,open REAL,high REAL,low REAL,close REAL,volume REAL,is_intraday_estimate INT,PRIMARY KEY(ticker,date))");c.commit();c.close()
     class Fail:

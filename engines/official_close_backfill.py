@@ -18,7 +18,7 @@ def backfill_official_bars(rows, bar_date, db_path=None):
             written+=cur.rowcount; skipped+= 0 if cur.rowcount else 1
     return {"written":written,"skipped":skipped,"date":str(bar_date)[:10]}
 
-LOGIC_VERSION = 94
+LOGIC_VERSION = 97  # v2.9.97 隔離列官方替換
 
 def fetch_and_backfill_official(day, db_path=None, session=None):
     """v2.9.93：自動更新實際串接——抓 TWSE/TPEx 官方收盤表（OHLCV）
@@ -60,3 +60,64 @@ def fetch_and_backfill_official(day, db_path=None, session=None):
             missing.append(f"{market}官方收盤表缺項（{type(exc).__name__}: {str(exc)[:100]}）")
     return {"written": total_written, "skipped": total_skipped,
             "date": day.isoformat(), "dates": dates, "missing_reasons": missing}
+
+
+def replace_quarantined_with_official(db_path=None, session=None,
+                                      max_dates=5):
+    """v2.9.97：隔離列以官方收盤表自動替換。
+
+    隔離列已移出 stock_prices，故官方表同日同檔列可由
+    fetch_and_backfill_official 補入（只補缺、不覆寫既有有效列）；
+    補入後以 mark_source_replaced_archives 驗證有效列存在才標記
+    source_replaced。日期異常/代號空白的隔離列無法對應官方表，
+    明示計數不推測。最多處理最近 max_dates 個日期，界定工作量。
+    """
+    import os
+    import sqlite3
+    db_path = db_path or DEFAULT_DB_PATH
+    if not os.path.exists(db_path):
+        return {"replaced": 0, "skipped": "db_missing"}
+    conn = sqlite3.connect(db_path)
+    try:
+        tables = {r[0] for r in conn.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'")}
+        if "data_quality_quarantine" not in tables:
+            return {"replaced": 0, "skipped": "no_quarantine_table"}
+        rows = conn.execute(
+            "SELECT ticker, date FROM data_quality_quarantine "
+            "WHERE source_table='stock_prices' "
+            "AND restoration_state='awaiting_source_refresh'").fetchall()
+    finally:
+        conn.close()
+    if not rows:
+        return {"replaced": 0, "awaiting": 0}
+    from datetime import date as _date
+    by_date, unmatchable = {}, 0
+    for ticker, d in rows:
+        try:
+            day = _date.fromisoformat(str(d)[:10])
+        except (TypeError, ValueError):
+            unmatchable += 1
+            continue
+        if not str(ticker or "").strip():
+            unmatchable += 1
+            continue
+        by_date.setdefault(day, set()).add(str(ticker).strip())
+    missing, written = [], 0
+    for day in sorted(by_date, reverse=True)[:max_dates]:
+        res = fetch_and_backfill_official(day, db_path=db_path,
+                                          session=session)
+        written += res.get("written", 0)
+        missing.extend(res.get("missing_reasons") or [])
+    replaced = 0
+    tickers = sorted({t for ts in by_date.values() for t in ts})
+    if tickers:
+        from engines.data_maintenance_engine import DataMaintenanceEngine
+        replaced = DataMaintenanceEngine.mark_source_replaced_archives(
+            db_path=db_path, tickers=tickers).get(
+                "source_replaced_archives", 0)
+    return {"replaced": replaced, "awaiting": len(rows),
+            "unmatchable": unmatchable, "written": written,
+            "dates_tried": [d.isoformat() for d in
+                            sorted(by_date, reverse=True)[:max_dates]],
+            "missing_reasons": missing}

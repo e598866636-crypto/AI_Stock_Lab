@@ -11,4 +11,8 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--db-path", default=None)
     args = ap.parse_args()
-    print(json.dumps(run_daily_snapshots(db_path=args.db_path), ensure_ascii=False, indent=2))
+    _result = run_daily_snapshots(db_path=args.db_path)
+    print(json.dumps(_result, ensure_ascii=False, indent=2))
+    _failed = [k for k, v in _result.items()
+               if isinstance(v, dict) and v.get("status") == "error"]
+    sys.exit(1 if _failed else 0)  # v2.9.97 排程器可偵測失敗

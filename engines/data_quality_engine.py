@@ -288,8 +288,12 @@ class DataQualityEngine:
                         report["quarantine"] = {"rows": q_total, "states": q_states,
                             "awaiting_source_refresh": int(q_states.get("awaiting_source_refresh", 0))}
                         if q_states.get("awaiting_source_refresh", 0):
-                            issue("quarantined_ohlcv_pending_source", "warning",
-                                  f"有 {q_states['awaiting_source_refresh']} 筆原始無效行情已隔離，尚未被可信來源替換或經人工修正；原始值保留在 data_quality_quarantine")
+                            # v2.9.97 分級：已隔離列已移出有效行情表，
+                            # 不再污染計算，降 info 不持續 DEGRADED；
+                            # 有效表內仍有不合格列才 warning（上方）。
+                            issue("quarantined_ohlcv_pending_source", "info",
+                                  f"有 {q_states['awaiting_source_refresh']} 筆原始無效行情已隔離（已移出有效行情表，不影響計算），"
+                                  "待官方收盤表自動替換或人工修正；原始值保留在 data_quality_quarantine（已知限制，不觸發 DEGRADED）")
                     else:
                         report["quarantine"] = {"rows": 0, "states": {}, "awaiting_source_refresh": 0}
 

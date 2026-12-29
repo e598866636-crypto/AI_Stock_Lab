@@ -126,7 +126,7 @@ def test_notice_disposal_parsers_and_badge():
     parsed = parse_tpex_disposal(tpex_disp)
     assert parsed[0]["name"] == "鑫創"  # 連結殘段清除
     data = {"attention": {"2330": rows}, "disposal": {"2317": disp}, "missing": []}
-    assert badge_for("2317", data, date(2026, 12, 24)) == "🔴 處置中"
+    assert badge_for("2317", data, date(2026, 12, 24)).startswith("🔴 處置中")  # v2.9.97 附倒數
     assert badge_for("2317", data, date(2026, 12, 20)) == "🟠 處置將開始"
     assert badge_for("2330", data, date(2026, 12, 24)) == "🟡 近期注意"
     assert badge_for("1101", data, date(2026, 12, 24)) == "—"
@@ -159,4 +159,4 @@ def test_data_management_entry_integrated():
     assert '"🤖 資料同步", "🧰 資料品質中心"]' in SRC  # 頁籤選項
     assert 'mode == "🗂️ 資料管理" and _data_mgmt_tab == "🧰 資料品質中心"' in SRC
     assert 'mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步"' in SRC
-    assert 'APP_VERSION = "v2.9.96"' in SRC
+    assert 'APP_VERSION = "v2.9.97"' in SRC

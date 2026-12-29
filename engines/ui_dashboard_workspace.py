@@ -8,7 +8,7 @@
 每日筆記、系統快照。st 與依賴由呼叫端注入。
 """
 
-LOGIC_VERSION = 95  # v2.9.95 新增事件行事曆（v2.9.86 儀表板專屬工作區）
+LOGIC_VERSION = 97  # v2.9.97 市場寬度+類股RS（v2.9.95 事件行事曆）
 
 
 def _fetch_overview(st):
@@ -94,6 +94,79 @@ def _render_event_calendar(st, df_display, cal=None):
             f"[{label}]({url})" for label, url in links.items()))
 
 
+
+def _render_breadth_rs(st, df_display, payload=None):
+    """v2.9.97 市場寬度＋類股輪動 RS（本機快取自算，標 universe/代表日）。
+
+    payload 可注入（測試用）；None 時讀本機快取。快取不足明示缺項，
+    不以小樣本冒充全市場。
+    """
+    st.markdown("### 🌡️ 市場寬度與類股輪動（本機快取自算）")
+    if payload is None:
+        try:
+            import importlib as _il
+            _mb = _il.import_module("engines.market_breadth")
+            if getattr(_mb, "LOGIC_VERSION", 0) < 97:
+                _mb = _il.reload(_mb)
+            payload = _mb.load_breadth_from_db()
+        except (ImportError, OSError, KeyError, TypeError, ValueError,
+                AttributeError, RuntimeError) as exc:
+            st.warning(f"市場寬度缺項：快取讀取失敗（{type(exc).__name__}），"
+                       "明示不估計。")
+            return
+    breadth, rs_rows = payload
+    if not breadth or breadth.get("status") != "ok":
+        st.info("市場寬度缺項：本機快取普通股日線不足（雲端重啟後需先"
+                "自動更新累積），不以小樣本冒充全市場。")
+        return
+    if breadth["universe"] < 300:
+        st.warning(f"小樣本警示：universe 僅 {breadth['universe']} 檔"
+                   "（種子/未同步完整快取），寬度與 RS 不代表全市場；"
+                   "自動更新累積後自動擴大。")
+    cols = st.columns(5)
+    cols[0].metric("代表日", str(breadth["representative_date"]),
+                   f"universe {breadth['universe']} 檔・排除落後 "
+                   f"{breadth['lagging_excluded']} 檔")
+    cols[1].metric("漲跌家數", f"漲 {breadth['up']} / 跌 {breadth['down']}",
+                   f"平 {breadth['flat']}")
+    for i, w in enumerate((20, 60, 200)):
+        pct = breadth["above_ma_pct"].get(w)
+        cols[2 + i].metric(f"站上 MA{w}",
+                           f"{pct:.1f}%" if pct is not None else "缺項",
+                           f"分母 {breadth['above_ma_denominator'].get(w, 0)} 檔")
+    st.caption(f"250日新高 {breadth['new_high_250']}／新低 "
+               f"{breadth['new_low_250']}（淨 {breadth['net_new_high']:+d}）"
+               f"｜騰落線累加 {breadth['ad_line']:+d}（樣本 "
+               f"{breadth['sample_start']}～{breadth['sample_end']}，"
+               f"{breadth['sample_days']} 日）"
+               + (f"｜站上MA60比例樣本內分位 "
+                  f"{breadth['ma60_pct_sample_percentile']:.0f}%"
+                  if breadth.get("ma60_pct_sample_percentile") is not None
+                  else "｜樣本不足20日不給分位"))
+    if breadth.get("ad_history"):
+        st.line_chart([{"日期": d, "騰落線": v}
+                       for d, v in breadth["ad_history"]],
+                      x="日期", y="騰落線")
+    if rs_rows:
+        import pandas as _pd
+        rows = [{"產業": r["industry"], "成分檔數": r["members"],
+                 "20日等權報酬%": round(r["ret20_equal_weight"], 2),
+                 "20日中位數%": round(r["ret20_median"], 2),
+                 "RS20(pp)": round(r["rs20"], 2),
+                 "RS動能5日(pp)": (round(r["rs_momentum_5d"], 2)
+                                    if r["rs_momentum_5d"] is not None else None),
+                 "象限": r["quadrant"]} for r in rs_rows]
+        st.dataframe(df_display(_pd.DataFrame(rows)),
+                     use_container_width=True, hide_index=True)
+        st.caption(f"類股 RS 基準：{rs_rows[0]['benchmark']}；RS=類股20日"
+                   "等權報酬−基準同期報酬，動能=RS近5交易日變化；"
+                   "象限領漲/轉弱/轉強/落後為狀態描述。")
+    else:
+        st.caption("類股 RS 缺項：產業別或成分歷史不足（每產業需≥3檔"
+                   "且20日歷史），明示不估計。")
+    st.caption(breadth.get("caliber") or "")
+
+
 def render_dashboard_workspace(st, *, app_version, auto_update_snapshot,
                                expected_close_date_str, data_health,
                                df_display, chip_deps) -> None:
@@ -175,6 +248,12 @@ def render_dashboard_workspace(st, *, app_version, auto_update_snapshot,
         _chip_mod.render_chip_workspace(st, mode="🔁 法人連續買賣超", deps=chip_deps)
     except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as exc:
         st.warning(f"盤後籌碼／法人連續買賣超暫無法顯示：{exc}")
+
+    # ---- 市場寬度與類股輪動（v2.9.97，失敗降級）----
+    try:
+        _render_breadth_rs(st, df_display)
+    except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as exc:
+        st.warning(f"市場寬度暫無法顯示：{exc}（明示缺項，不編造）")
 
     # ---- 事件行事曆（v2.9.95，失敗降級不空白整頁）----
     try:
