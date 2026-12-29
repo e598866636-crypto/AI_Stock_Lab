@@ -37,7 +37,7 @@ _ui_fmt = _ensure_fresh_module(
      "sanitize_display_rows", "source_status_label",
      "resolve_source_display_status", "latest_date_display",
      "format_percent_value", "institutional_participation_display"),
-    min_logic_version=711)
+    min_logic_version=712)
 format_metric_value = _ui_fmt.format_metric_value
 format_stars = _ui_fmt.format_stars
 trend_state_label = _ui_fmt.trend_state_label
@@ -259,7 +259,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.94"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.95"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -309,6 +309,8 @@ def _auto_update_snapshot():
                 _stats["lagging_count"]=_lag["actionable_count"]
                 _stats["lagging_excluded"]=_lag["excluded_not_in_directory"]
                 _stats["lagging_actionable"]=_lag["actionable"][:20]
+                _stats["lagging_etf"]=_lag.get("etf_lagging") or []
+                _stats["lagging_etf_count"]=_lag.get("etf_lagging_count", len(_stats["lagging_etf"]))
             except Exception:
                 _stats["lagging_count"]=_c.execute("SELECT COUNT(*) FROM (SELECT ticker,MAX(date) d FROM stock_prices GROUP BY ticker) WHERE d<? AND ticker NOT LIKE '^%'",(_exp,)).fetchone()[0]
         except Exception:
@@ -336,13 +338,16 @@ def _expected_close_date_str():
 
 
 def _daily_ledger_and_quarantine(expected_date, latest_date):
-    """v2.9.94 每日閉環：無效 OHLCV 自動隔離（可逆封存）＋訊號帳本
+    """v2.9.95 每日閉環（v2.9.94 起）：無效 OHLCV 自動隔離（可逆封存）＋訊號帳本
     每日凍結/對帳。同一 session 只跑一次；資料未達應有收盤日不凍結。"""
     if st.session_state.get("daily_ledger_done"):
         return
     st.session_state["daily_ledger_done"] = True
     try:
-        from engines.data_maintenance_engine import DataMaintenanceEngine as _DME
+        _dme_mod = _ensure_fresh_module(
+            "engines.data_maintenance_engine",
+            ("DataMaintenanceEngine",), min_logic_version=95)
+        _DME = _dme_mod.DataMaintenanceEngine
         _q = _DME.auto_quarantine_if_invalid(
             db_path=DatabaseEngine.DEFAULT_DB_PATH)
         if _q.get("quarantined_rows"):
@@ -367,6 +372,57 @@ def _daily_ledger_and_quarantine(expected_date, latest_date):
     except Exception as _fe:
         st.caption(f"訊號帳本每日凍結未完成（{type(_fe).__name__}），"
                    "下次開啟再試，不以舊榜冒充。")
+    # v2.9.95 估值分位累積：官方估值全市場快照每日記錄一次（同日冪等），
+    # 累積滿 20 筆後個股頁才給 PE/PB 分位與河流圖價格帶；失敗明示不擋其他。
+    try:
+        _vh_mod = _ensure_fresh_module(
+            "engines.valuation_history", ("record_valuation_snapshot",),
+            min_logic_version=95)
+        _of_mod = _ensure_fresh_module(
+            "engines.official_fundamentals", ("get_valuation_snapshot_all",),
+            min_logic_version=95)
+        _snap_all = _of_mod.get_valuation_snapshot_all()
+        if not _snap_all:
+            st.caption("估值快照今日未記錄：官方估值全表為空"
+                       "（抓取失敗或停用），明示缺項，下次開啟再試。")
+            st.session_state["daily_valuation_result"] = {"status": "unavailable"}
+        else:
+            # 以快照自身日期落庫（官方落後時不冒充應有收盤日）
+            _ec_mod = _ensure_fresh_module(
+                "engines.event_calendar", ("parse_event_date",),
+                min_logic_version=95)
+            _snap_dates = [d for d in (
+                _ec_mod.parse_event_date(v.get("valuation_date"))
+                for v in _snap_all.values() if isinstance(v, dict)) if d]
+            _record_date = (max(set(_snap_dates), key=_snap_dates.count).isoformat()
+                            if _snap_dates else str(expected_date)[:10])
+            import sqlite3 as _sq_v
+            _closes = {}
+            try:
+                _cv = _sq_v.connect(DatabaseEngine.DEFAULT_DB_PATH)
+                try:
+                    _closes = {str(c): v for c, v in _cv.execute(
+                        "SELECT ticker, close FROM stock_prices WHERE date=?",
+                        (_record_date,))}
+                finally:
+                    _cv.close()
+            except Exception:
+                _closes = {}
+            _rows = {code: {**row, "close": _closes.get(str(code))}
+                     for code, row in _snap_all.items()}
+            _vr = _vh_mod.record_valuation_snapshot(
+                _rows, _record_date, db_path=DatabaseEngine.DEFAULT_DB_PATH)
+            st.session_state["daily_valuation_result"] = _vr
+            if _vr.get("written"):
+                st.caption(f"📐 估值快照已累積 {_record_date} 全市場 "
+                           f"{_vr['written']} 檔（PE/PB/殖利率），"
+                           "累積滿 20 日後個股頁顯示分位與河流圖價格帶。")
+            if _record_date < str(expected_date)[:10]:
+                st.caption(f"⚠️ 官方估值快照日期 {_record_date} 落後應有收盤日 "
+                           f"{str(expected_date)[:10]}，已依快照日期落庫不冒充。")
+    except Exception as _ve:
+        st.caption(f"估值快照每日累積未完成（{type(_ve).__name__}），"
+                   "下次開啟再試，不影響其他每日閉環。")
 
 def _run_program_auto_update():
     if os.environ.get("TQAI_DISABLE_AUTO_UPDATE") == "1":
@@ -375,7 +431,8 @@ def _run_program_auto_update():
         return
     try:
         _au_mod = _ensure_fresh_module("engines.auto_update",
-                                       ("auto_update_decision",), min_logic_version=94)
+                                       ("auto_update_decision", "classify_lagging"),
+                                       min_logic_version=95)
         auto_update_decision = _au_mod.auto_update_decision
         _stats, _latest, _last_attempt = _auto_update_snapshot()
         _decision = auto_update_decision(_stats.get("cached_tickers"), _latest,
@@ -1016,7 +1073,7 @@ with st.sidebar:
 if mode == "📋 TQAI 儀表板":
     _dash_mod = _ensure_fresh_module(
         "engines.ui_dashboard_workspace", ("render_dashboard_workspace",),
-        min_logic_version=94)
+        min_logic_version=95)
     _dash_mod.render_dashboard_workspace(
         st, app_version=APP_VERSION,
         auto_update_snapshot=_auto_update_snapshot,
@@ -1695,7 +1752,7 @@ if mode == "🔍 個股分析" and analysis_ticker:
     # 熱重載守衛比照 _ensure_fresh_module/LOGIC_VERSION，避免雲端 ImportError
     _stock_mod = _ensure_fresh_module(
         "engines.ui_stock_workspace", ("render_stock_workspace",),
-        min_logic_version=94)
+        min_logic_version=95)
     _stock_mod.render_stock_workspace(
         st, analysis_ticker=analysis_ticker, use_cache=use_cache,
         db_cache_signature=_db_cache_signature,
@@ -1718,7 +1775,8 @@ if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
     try:
         _au_stats, _au_latest_date, _au_last_attempt = _auto_update_snapshot()
         _au_mod2 = _ensure_fresh_module("engines.auto_update",
-                                        ("auto_update_decision",), min_logic_version=94)
+                                        ("auto_update_decision", "classify_lagging"),
+                                        min_logic_version=95)
         _au_decide = _au_mod2.auto_update_decision
         _au_now = _au_decide(_au_stats.get("cached_tickers"), _au_latest_date,
                              already_attempted=True, last_attempt_at=_au_last_attempt,
@@ -1734,8 +1792,12 @@ if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
                    f"{display_value(str(_au_now.get('next_expected_update') or '').replace('T', ' '), missing='未知')} 後開啟程式時"
                    + (f"｜目前判斷：{'；'.join(_au_now['reasons'])}" if _au_now.get("reasons") else "｜目前判斷：資料已達門檻與新鮮度"))
         _lag_ex = _au_stats.get("lagging_excluded") or []
-        st.caption(f"落後檔分類：可補同步 {display_count(_au_stats.get('lagging_count'))} 檔"
+        _lag_etf = _au_stats.get("lagging_etf") or []
+        st.caption(f"落後檔分類：可補同步（普通股）{display_count(_au_stats.get('lagging_count'))} 檔"
                    + (f"（{'、'.join(_au_stats.get('lagging_actionable') or [])}）" if _au_stats.get("lagging_actionable") else "")
+                   + f"；ETF 落後另列 {display_count(_au_stats.get('lagging_etf_count', len(_lag_etf)))} 檔"
+                   + (f"（{'、'.join(_lag_etf[:20])}）" if _lag_etf else "")
+                   + "（含槓桿/反向/債券 ETF，趨勢榜本就排除，不觸發自動更新；手動同步仍會補）"
                    + f"；不在官方名錄已排除 {len(_lag_ex)} 檔"
                    + (f"（{'、'.join(_lag_ex[:20])}，下市/舊代碼殘留不觸發自動更新）" if _lag_ex else ""))
     except Exception as _au_exc:
@@ -1809,7 +1871,7 @@ if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
     for _source in _source_health:
         _state_counts[_source.get("status", "unknown")] = _state_counts.get(_source.get("status", "unknown"), 0) + 1
     _critical_bad = sum(_state_counts.get(_state, 0) for _state in ("error", "stale", "blocked"))
-    _warn_bad = sum(_state_counts.get(_state, 0) for _state in ("degraded", "due", "unknown", "running"))
+    _warn_bad = sum(_state_counts.get(_state, 0) for _state in ("degraded", "due", "unknown", "running", "interrupted"))
     _fresh_count = int(_state_counts.get("fresh", 0))
     try:
         _unknown_etf_count = int(float(_coverage.get("etf_unknown_count") or 0))
@@ -1820,7 +1882,7 @@ if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
     _status_cols = st.columns(4)
     _status_cols[0].metric("正常來源", f"{_fresh_count}/{len(_source_health)}", help="新鮮度和最近成功狀態符合目前來源政策，不代表來源完整或絕對正確。")
     _status_cols[1].metric("需優先處理", f"{_critical_bad}", help="過期、同步失敗或被必要條件阻擋的來源。")
-    _status_cols[2].metric("待驗證／警示", f"{_warn_bad}", help="包含待更新、未知、執行中或部分異常的來源。")
+    _status_cols[2].metric("待驗證／警示", f"{_warn_bad}", help="包含待更新、未知、執行中、已中斷或部分異常的來源。")
     _status_cols[3].metric("ETF 分類未知", f"{_unknown_etf_count:,}", help="未知不等於非 ETF；只有具備可追溯來源的分類才算官方確認。")
     if _critical_bad:
         st.markdown(f"<div class='tqai-health-banner critical'><strong>資料來源需要處理</strong><br>有 {_critical_bad} 個來源過期、失敗或受阻。請依下方來源卡片逐一處理；「同步成功」不等於來源資料日期已新鮮。</div>", unsafe_allow_html=True)

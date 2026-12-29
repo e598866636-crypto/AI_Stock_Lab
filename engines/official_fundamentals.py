@@ -1,4 +1,4 @@
-"""engines/official_fundamentals.py — 官方基本面補強（v2.9.77）。
+"""engines/official_fundamentals.py — 官方基本面補強（v2.9.77，v2.9.95 擴充全表暴露）。
 
 yfinance 對台股基本面覆蓋不穩（EPS/PE/PB/營收常缺）。本模組改以
 TWSE/TPEx 官方 OpenAPI 快照補強，僅在 yfinance 缺值時填補並標來源：
@@ -23,7 +23,7 @@ TWSE/TPEx 官方 OpenAPI 快照補強，僅在 yfinance 缺值時填補並標來
 import os
 import time
 
-LOGIC_VERSION = 78
+LOGIC_VERSION = 95
 
 _TWSE = "https://openapi.twse.com.tw/v1"
 _TPEX = "https://www.tpex.org.tw/openapi/v1"
@@ -124,6 +124,7 @@ def parse_exdividend_rows(rows):
         if not code:
             continue
         out.setdefault(code, []).append({
+            "name": str(r.get("Name", "")).strip() or None,
             "ex_date": str(r.get("Date", "")).strip() or None,
             "kind": str(r.get("Exdividend", "")).strip() or None,
             "cash_dividend": _num(r.get("CashDividend")),
@@ -154,30 +155,69 @@ def _cached(key, loader):
     return value
 
 
+
+def _load_valuation_all():
+    """上市＋上櫃估值全表合併（上市優先）；單邊失敗保留另一邊。"""
+    merged = {}
+    try:
+        merged.update(parse_valuation_rows(
+            _fetch_json(f"{_TWSE}/exchangeReport/BWIBBU_ALL"),
+            code_key="Code", pe_key="PEratio",
+            yield_key="DividendYield", pb_key="PBratio"))
+    except Exception:
+        pass
+    try:
+        for k, v in parse_valuation_rows(
+                _fetch_json(f"{_TPEX}/tpex_mainboard_peratio_analysis"),
+                code_key="SecuritiesCompanyCode", pe_key="PriceEarningRatio",
+                yield_key="YieldRatio", pb_key="PriceBookRatio").items():
+            merged.setdefault(k, v)
+    except Exception:
+        pass
+    return merged
+
+
+def _load_exdividend_all():
+    try:
+        return parse_exdividend_rows(
+            _fetch_json(f"{_TWSE}/exchangeReport/TWT48U_ALL"))
+    except Exception:
+        return {}
+
+
+def _disabled():
+    return os.environ.get("TQAI_DISABLE_OFFICIAL_FUNDAMENTALS") == "1"
+
+
+def get_valuation_snapshot_all() -> dict:
+    """全市場估值快照 {code: {pe_ratio, dividend_yield_pct,
+    price_to_book, valuation_date}}（v2.9.95，供每日累積分位歷史）。
+
+    重用與單檔查詢相同的 _cached("valuation") 快取，不重複抓取；
+    停用/抓取失敗回 {}，呼叫端明示缺項不編造。
+    """
+    if _disabled():
+        return {}
+    return _cached("valuation", _load_valuation_all)
+
+
+def get_exdividend_all() -> dict:
+    """除權除息預告全表 {code: [event,...]}（v2.9.95，供事件行事曆）。
+
+    重用 _cached("exdividend") 快取；停用/失敗回 {} 明示缺項。
+    """
+    if _disabled():
+        return {}
+    return _cached("exdividend", _load_exdividend_all)
+
+
 def get_official_fundamentals(code: str) -> dict:
     """回傳單檔官方基本面補強欄位；無資料回 {'status': 'unavailable'}。"""
     if os.environ.get("TQAI_DISABLE_OFFICIAL_FUNDAMENTALS") == "1":
         return {"status": "unavailable", "reason": "disabled"}
     code = str(code).strip().upper().replace(".TW", "").replace(".TWO", "")
 
-    def _valuation():
-        merged = {}
-        try:
-            merged.update(parse_valuation_rows(
-                _fetch_json(f"{_TWSE}/exchangeReport/BWIBBU_ALL"),
-                code_key="Code", pe_key="PEratio",
-                yield_key="DividendYield", pb_key="PBratio"))
-        except Exception:
-            pass
-        try:
-            for k, v in parse_valuation_rows(
-                    _fetch_json(f"{_TPEX}/tpex_mainboard_peratio_analysis"),
-                    code_key="SecuritiesCompanyCode", pe_key="PriceEarningRatio",
-                    yield_key="YieldRatio", pb_key="PriceBookRatio").items():
-                merged.setdefault(k, v)
-        except Exception:
-            pass
-        return merged
+    _valuation = _load_valuation_all
 
     def _revenue():
         merged = {}
@@ -221,12 +261,7 @@ def get_official_fundamentals(code: str) -> dict:
             pass
         return merged
 
-    def _exdiv():
-        try:
-            return parse_exdividend_rows(
-                _fetch_json(f"{_TWSE}/exchangeReport/TWT48U_ALL"))
-        except Exception:
-            return {}
+    _exdiv = _load_exdividend_all
 
     result = {}
     result.update(_cached("valuation", _valuation).get(code, {}))

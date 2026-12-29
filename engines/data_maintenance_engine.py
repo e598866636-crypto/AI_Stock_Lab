@@ -19,7 +19,7 @@ import pandas as pd
 
 from engines.db_engine import DatabaseEngine
 
-LOGIC_VERSION = 94
+LOGIC_VERSION = 95
 
 
 class DataMaintenanceEngine:
@@ -260,9 +260,45 @@ class DataMaintenanceEngine:
         finally:
             conn.close()
 
+    # SQL 預篩必須是 validate_price_row（品質檢查 audit_ohlcv_rows 同一口徑）
+    # 的超集：品質檢查判不合格的列，預篩一律要抓得到，否則自動隔離永遠
+    # 不觸發、DEGRADED 殘留（v2.9.94 雲端實況：1 筆不合格唯一列未隔離）。
+    # 舊預篩漏抓：ticker 缺失/空白、日期格式異常（2026-13-01、bad-date、
+    # 2026-2-8、2026-02-30、0000 年）、volume/high 為文字或 Inf、
+    # 全欄 Inf（NaN 入庫轉 NULL 故舊版抓得到）。預篩可多抓（數值文字
+    # '100' 品質檢查判合格，預篩以 typeof 標記後全表審核會放行），
+    # 絕不可漏抓；最終隔離仍以 validate_price_row 逐列判定為準。
+    _TRIM_CHARS = "char(9,10,11,12,13,32,160,12288)"
+
+    @classmethod
+    def _invalid_prefilter_sql(cls) -> str:
+        trim = cls._TRIM_CHARS
+        clauses = [
+            # ticker_missing：NULL 或全空白（含全形空白，與 Python strip 對齊）
+            f"ticker IS NULL OR trim(CAST(ticker AS TEXT), {trim}) = ''",
+            # date_invalid：trim 後須為合法 YYYY-MM-DD（SQLite date() 會把
+            # 2026-02-30 正規化為 03-02，與原字串不等即異常；0000 年
+            # SQLite 接受但 Python date 拒絕，另行排除）
+            f"date IS NULL OR date(trim(CAST(date AS TEXT), {trim})) IS NULL "
+            f"OR date(trim(CAST(date AS TEXT), {trim})) <> trim(CAST(date AS TEXT), {trim}) "
+            f"OR substr(trim(CAST(date AS TEXT), {trim}), 1, 4) = '0000'",
+        ]
+        for field in cls.PRICE_FIELDS:
+            clauses.append(
+                f"{field} IS NULL OR typeof({field}) NOT IN ('integer','real') "
+                f"OR {field} <= 0 OR abs({field}) = 9e999")
+        clauses.append(
+            "volume IS NULL OR typeof(volume) NOT IN ('integer','real') "
+            "OR volume < 0 OR abs(volume) = 9e999")
+        clauses.append(
+            "high < low OR high < open OR high < close "
+            "OR low > open OR low > close")
+        return " OR ".join(f"({c})" for c in clauses)
+
     @classmethod
     def auto_quarantine_if_invalid(cls, db_path: Optional[str] = None) -> Dict[str, Any]:
-        """v2.9.94 自動隔離：SQL 預篩無效列計數，>0 才全表審核並隔離
+        """v2.9.94 自動隔離、v2.9.95 預篩口徑統一：SQL 預篩（品質檢查
+        超集，見 _invalid_prefilter_sql）計數，>0 才全表審核並隔離
         （原始列封存可逆、不推測補值）。無無效列時零成本略過，
         供程式自動更新後呼叫，修復 DEGRADED 無效列殘留。"""
         db_path = db_path or cls.DEFAULT_DB_PATH
@@ -275,10 +311,7 @@ class DataMaintenanceEngine:
                 return {"quarantined_rows": 0, "skipped": "schema_incomplete"}
             bad = conn.execute(
                 "SELECT COUNT(*) FROM stock_prices WHERE "
-                "open IS NULL OR high IS NULL OR low IS NULL OR close IS NULL "
-                "OR volume IS NULL OR open<=0 OR high<=0 OR low<=0 OR close<=0 "
-                "OR volume<0 OR high<low OR high<open OR high<close "
-                "OR low>open OR low>close").fetchone()[0]
+                + cls._invalid_prefilter_sql()).fetchone()[0]
         finally:
             conn.close()
         if not bad:
@@ -343,13 +376,38 @@ class DataMaintenanceEngine:
                      json.dumps(reasons, ensure_ascii=False), digest, now))
                 cur.execute("DELETE FROM stock_prices WHERE ticker IS ? AND date IS ?", (item.get("ticker"), item.get("date")))
                 tickers.add(str(item.get("ticker") or ""))
+            # 唯一 K 棒被隔離的檔會從 stock_prices 消失，落後判定若只看
+            # 現存列會誤判「不落後」而永遠不補同步。以 sync_metadata
+            # row_count=0 留痕（無列者補建、last_updated 留 NULL 不冒充
+            # 新鮮），classify_lagging 據此把該檔列回可補同步。
+            meta_cols = {r[1] for r in cur.execute("PRAGMA table_info(sync_metadata)")}
+            tickers_now_empty = []
             for ticker in tickers:
+                if not ticker:
+                    continue
                 count = int(cur.execute("SELECT COUNT(*) FROM stock_prices WHERE ticker = ?", (ticker,)).fetchone()[0])
+                if count == 0:
+                    tickers_now_empty.append(ticker)
+                if "row_count" not in meta_cols:
+                    continue
                 cur.execute("UPDATE sync_metadata SET row_count = ? WHERE ticker = ?", (count, ticker))
+                if cur.rowcount == 0:
+                    insert_cols = ["ticker", "row_count"]
+                    insert_vals = [ticker, count]
+                    if "resolved_symbol" in meta_cols:
+                        insert_cols.append("resolved_symbol")
+                        insert_vals.append(ticker)
+                    if "last_updated" in meta_cols:
+                        insert_cols.append("last_updated")
+                        insert_vals.append(None)
+                    cur.execute(
+                        f"INSERT OR IGNORE INTO sync_metadata ({','.join(insert_cols)}) "
+                        f"VALUES ({','.join('?' * len(insert_vals))})", insert_vals)
             conn.commit()
             return {
                 "quarantined_rows": len(bad),
                 "tickers_affected": sorted(t for t in tickers if t),
+                "tickers_now_empty": sorted(tickers_now_empty),
                 "archive_table": "data_quality_quarantine",
                 "source_refresh_required": bool(bad),
                 "message": "無效列已保存原始值和原因後移出有效行情表；需重新同步來源確認修復。" if bad else "未發現需要隔離的 OHLCV 列。",

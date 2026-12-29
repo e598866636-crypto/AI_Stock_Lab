@@ -515,6 +515,65 @@ class DatabaseEngine:
         finally:
             conn.close()
 
+    # 同步狀態 running/pending 的合理上限：名錄同步為數次 HTTP 請求
+    # （單次 timeout 25 秒），30 分鐘未落定必為程序中斷/容器重啟殘留，
+    # 不是仍在執行。逾時自動標記 interrupted 明示，不永久 DEGRADED；
+    # 未逾時者不動（可能真的在跑）。
+    RUNNING_STALE_MINUTES = 30
+
+    @staticmethod
+    def recover_stale_running_syncs(db_path: str = None, max_age_minutes: int = None,
+                                    now: datetime = None) -> list:
+        """回收逾時 running/pending 同步狀態 → interrupted（v2.9.95）。
+
+        只改 status/message，保留 last_attempt_at（原嘗試時間）、
+        last_success_at、record_count、source_data_date，不冒充成功。
+        last_attempt_at 缺失/不可解析者無從證明仍在執行，一併回收。
+        回傳被回收的 source_key 清單。讀取/啟動路徑呼叫（冪等）。"""
+        limit = (DatabaseEngine.RUNNING_STALE_MINUTES
+                 if max_age_minutes is None else max(0, int(max_age_minutes)))
+        current = now if isinstance(now, datetime) else datetime.now()
+        if current.tzinfo is not None:
+            current = current.astimezone().replace(tzinfo=None)
+        conn = DatabaseEngine.get_connection(db_path)
+        recovered = []
+        try:
+            rows = conn.execute(
+                "SELECT source_key, status, last_attempt_at, message "
+                "FROM data_source_sync "
+                "WHERE lower(COALESCE(status,'')) IN ('running','pending')"
+            ).fetchall()
+            for source_key, _status, last_attempt, message in rows:
+                attempt_dt = None
+                try:
+                    text = str(last_attempt or "").strip()
+                    if text and text.lower() not in {"none", "nan", "nat"}:
+                        attempt_dt = datetime.fromisoformat(
+                            text.replace("Z", "+00:00"))
+                        if attempt_dt.tzinfo is not None:
+                            attempt_dt = attempt_dt.astimezone().replace(tzinfo=None)
+                except (TypeError, ValueError):
+                    attempt_dt = None
+                age_minutes = ((current - attempt_dt).total_seconds() / 60
+                               if attempt_dt is not None else None)
+                if age_minutes is not None and age_minutes <= limit:
+                    continue  # 可能仍在執行，不回收
+                age_text = (f"已逾 {limit} 分鐘未完成（最後嘗試 {last_attempt}）"
+                            if age_minutes is not None
+                            else "最後嘗試時間缺失/不可解析，無從證明仍在執行")
+                note = (f"同步狀態 running {age_text}，判定程序中斷"
+                        f"（interrupted）；原訊息：{message or '（無）'}；"
+                        "請重新同步確認，不以中斷狀態冒充成功或永久異常。")
+                conn.execute(
+                    "UPDATE data_source_sync SET status='interrupted', message=? "
+                    "WHERE source_key=?", (note, str(source_key)))
+                recovered.append(str(source_key))
+            if recovered:
+                conn.commit()
+            return recovered
+        finally:
+            conn.close()
+
     @staticmethod
     def load_data_source_sync(db_path: str = None) -> pd.DataFrame:
         conn = DatabaseEngine.get_connection(db_path)

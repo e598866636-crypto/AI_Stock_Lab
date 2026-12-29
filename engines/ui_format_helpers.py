@@ -4,7 +4,7 @@
 """
 
 # v2.9.71.1：供 app.py 熱重載守衛判斷模組新舊（711 = v2.9.71.1）。
-LOGIC_VERSION = 711
+LOGIC_VERSION = 712
 
 import math
 
@@ -213,7 +213,8 @@ SOURCE_STATUS_LABELS = {
     "due": "待更新", "stale": "資料過期", "degraded": "部分異常",
     "partial": "部分異常", "error": "同步失敗", "failed": "同步失敗",
     "unknown": "未知／未同步", "blocked": "受阻", "running": "執行中",
-    "pending": "執行中",
+    "pending": "執行中", "interrupted": "已中斷（待重新同步）",
+    "skipped_stale_source": "來源較舊已跳過（本機較新）",
 }
 
 

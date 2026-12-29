@@ -11,11 +11,11 @@ MOPS = "https://mopsov.twse.com.tw/mops/web/index"
 
 
 def test_version_synced():
-    assert 'APP_VERSION = "v2.9.94"' in APP
-    assert "v2.9.94" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.9.95"' in APP
+    assert "v2.9.95" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
     assert (ROOT / "CHANGELOG_v2.9.80.md").exists()
-    assert "v2.9.94" in (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "v2.9.94" in (ROOT / "替換說明.md").read_text(encoding="utf-8")
+    assert "v2.9.95" in (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "v2.9.95" in (ROOT / "替換說明.md").read_text(encoding="utf-8")
 
 
 def _ui_sources():
