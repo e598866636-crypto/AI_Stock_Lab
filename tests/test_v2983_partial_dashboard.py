@@ -9,9 +9,9 @@ DAY = date(2026, 12, 28)  # 週一交易日
 
 def test_version_and_subtitles_single_source():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.10.4"' in app
-    assert "v2.10.4" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
-    assert "v2.10.4" in (ROOT / "README.md").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.10.5"' in app
+    assert "v2.10.5" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert "v2.10.5" in (ROOT / "README.md").read_text(encoding="utf-8")
     for kw in ("ENTERPRISE · {APP_VERSION}", "DATA MANAGEMENT · {APP_VERSION}",
                "DATA HEALTH & REPAIR · {APP_VERSION}",
                "AUTOMATED DATA PIPELINE · {APP_VERSION}"):

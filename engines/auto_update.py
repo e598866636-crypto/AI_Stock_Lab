@@ -26,7 +26,7 @@ try:
 except Exception:  # pragma: no cover
     TAIPEI_TZ = None
 
-LOGIC_VERSION = 99  # v2.9.99 收盤後官方公布寬限（15:00 前不全市場落後警示）
+LOGIC_VERSION = 105  # v2.9.99 收盤後官方公布寬限（15:00 前不全市場落後警示）
 MARKET_CLOSE = time(13, 30)          # 台股收盤（Asia/Taipei）
 DATA_READY_TIME = time(15, 0)        # 官方收盤資料公布寬限：13:30-15:00 官方日K/榜單未齊，不判全市場落後
 CACHE_TARGET_TICKERS = 850           # 全市場榜可用門檻
@@ -246,9 +246,23 @@ def classify_lagging(db_path, expected_date) -> dict:
             directory = {}
     finally:
         conn.close()
+    no_trade = set()
+    try:
+        _c2 = sqlite3.connect(db_path)
+        try:
+            no_trade = {str(r[0]) for r in _c2.execute(
+                "SELECT ticker FROM official_no_trade WHERE date=?",
+                (expected,))}
+        finally:
+            _c2.close()
+    except sqlite3.Error:
+        no_trade = set()
     candidates = sorted(set(lagging) | set(emptied))
-    actionable, etf_lagging, excluded = [], [], []
+    actionable, etf_lagging, excluded, no_trade_lagging = [], [], [], []
     for ticker in candidates:
+        if ticker in no_trade:
+            no_trade_lagging.append(ticker)
+            continue
         if _is_etf_code(ticker, directory.get(ticker)):
             etf_lagging.append(ticker)
         elif directory and ticker not in directory:
@@ -261,5 +275,7 @@ def classify_lagging(db_path, expected_date) -> dict:
             "excluded_count": len(excluded),
             "excluded_not_in_directory_count": len(excluded),
             "emptied_tickers": sorted(set(emptied) & set(candidates)),
+            "no_trade_lagging": no_trade_lagging,
+            "no_trade_lagging_count": len(no_trade_lagging),
             "lagging_total_count": len(candidates),
             "expected_date": expected}

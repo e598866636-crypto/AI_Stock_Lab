@@ -314,7 +314,11 @@ class DataQualityEngine:
                     if "stock_directory" in tables:
                         directory_count = int(conn.execute("SELECT COUNT(*) FROM stock_directory").fetchone()[0])
                         dir_columns = {row[1] for row in conn.execute("PRAGMA table_info(stock_directory)").fetchall()}
-                        directory_info = {"rows": directory_count, "available": directory_count > 0}
+                        _distinct = int(conn.execute(
+                        "SELECT COUNT(DISTINCT code) FROM stock_directory").fetchone()[0])
+                        directory_info = {"rows": directory_count,
+                                          "distinct_codes": _distinct,
+                                          "available": directory_count > 0}
                         if directory_count:
                             if "market" in dir_columns:
                                 directory_info["market_counts"] = {str(m): int(n) for m, n in conn.execute(

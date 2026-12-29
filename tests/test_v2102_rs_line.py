@@ -57,6 +57,6 @@ def test_wording_and_version():
     assert "非代表日排除" in ui and "日期落後排除" not in ui
     assert "LOGIC_VERSION = 103" in ui
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.10.4"' in app
+    assert 'APP_VERSION = "v2.10.5"' in app
     for f in ("engines/momentum_engine.py", "engines/strategy_engine.py"):
         assert "假突破假突破" not in (ROOT / f).read_text(encoding="utf-8")

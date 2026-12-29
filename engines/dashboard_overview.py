@@ -23,7 +23,7 @@ import requests
 
 from engines.name_fixes import clean_name
 
-LOGIC_VERSION = 94  # v2.9.85 TPEx 不帶 response 參數（帶了 525）＋歷史寫入 DB
+LOGIC_VERSION = 105  # v2.9.85 TPEx 不帶 response 參數（帶了 525）＋歷史寫入 DB
 logger = logging.getLogger(__name__)
 HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.tpex.org.tw/"}
 TWSE_MI_INDEX_URL = "https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"
@@ -122,7 +122,8 @@ def _valid(close, value):
 
 
 def parse_twse_daily_rows(payload: dict, requested: date,
-                          directory: dict | None = None) -> tuple[list, dict]:
+                          directory: dict | None = None,
+                          include_all: bool = False) -> tuple[list, dict]:
     """TWSE MI_INDEX 每日收盤行情表 → 普通股列。欄位以名稱定位，
     漲跌符號欄（漲跌(+/-)）與漲跌價差合併還原有號漲跌。"""
     directory = directory if directory is not None else directory_map()
@@ -142,9 +143,10 @@ def parse_twse_daily_rows(payload: dict, requested: date,
     idx = {n: i for i, n in enumerate(fields)}
     universe = ordinary_universe(directory)
     rows, invalid, excluded = [], 0, 0
+    invalid_codes = []
     for raw in table.get("data") or []:
         code = str(raw[idx["證券代號"]]).strip().upper()
-        if code not in universe:
+        if code not in universe and not include_all:
             excluded += 1
             continue
         close = _num_or_none(raw[idx["收盤價"]])
@@ -154,8 +156,9 @@ def parse_twse_daily_rows(payload: dict, requested: date,
             sign = re.sub(r"<[^>]+>", "", str(raw[idx["漲跌(+/-)"]])).strip()
             if sign.startswith(("-", "－")):
                 change = -change
-        if not _valid(close, value):
+        if not _valid(close, value) or close is None:
             invalid += 1
+            invalid_codes.append(code)
             continue
         name = raw[idx["證券名稱"]] if "證券名稱" in idx else ""
         r=_row(code, name, "上市", close, change, value, directory)
@@ -167,11 +170,13 @@ def parse_twse_daily_rows(payload: dict, requested: date,
     if not rows:
         raise ValueError("MI_INDEX 無普通股有效列")
     return rows, {"source": TWSE_SOURCE, "date": actual.isoformat(),
-                  "rows": len(rows), "invalid": invalid, "excluded_non_ordinary": excluded}
+                  "rows": len(rows), "invalid": invalid, "invalid_codes": invalid_codes,
+                  "excluded_non_ordinary": excluded}
 
 
 def parse_tpex_daily_rows(payload: dict, requested: date,
-                          directory: dict | None = None) -> tuple[list, dict]:
+                          directory: dict | None = None,
+                          include_all: bool = False) -> tuple[list, dict]:
     """TPEx 上櫃每日收盤行情 JSON → 普通股列（fields 帶尾空白，strip 定位）。"""
     directory = directory if directory is not None else directory_map()
     if not isinstance(payload, dict) or payload.get("stat") not in (None, "ok", "OK"):
@@ -194,9 +199,10 @@ def parse_tpex_daily_rows(payload: dict, requested: date,
     value_field = next((f for f in fields if f.startswith("成交金額")), None)
     universe = ordinary_universe(directory)
     rows, invalid, excluded = [], 0, 0
+    invalid_codes = []
     for raw in table.get("data") or []:
         code = str(raw[idx["代號"]]).strip().upper()
-        if code not in universe:
+        if code not in universe and not include_all:
             excluded += 1
             continue
         close = _num_or_none(raw[idx["收盤"]])
@@ -204,8 +210,9 @@ def parse_tpex_daily_rows(payload: dict, requested: date,
         if change is not None and str(raw[idx["漲跌"]]).strip().startswith("-"):
             change = -abs(change)
         value = _num_or_none(raw[idx[value_field]]) if value_field else None
-        if not _valid(close, value):
+        if not _valid(close, value) or close is None:
             invalid += 1
+            invalid_codes.append(code)
             continue
         name = raw[idx["名稱"]] if "名稱" in idx else ""
         r=_row(code, name, "上櫃", close, change, value, directory)
@@ -217,7 +224,8 @@ def parse_tpex_daily_rows(payload: dict, requested: date,
     if not rows:
         raise ValueError("TPEx 收盤表無普通股有效列")
     return rows, {"source": TPEX_SOURCE, "date": actual.isoformat(),
-                  "rows": len(rows), "invalid": invalid, "excluded_non_ordinary": excluded}
+                  "rows": len(rows), "invalid": invalid, "invalid_codes": invalid_codes,
+                  "excluded_non_ordinary": excluded}
 
 
 def breadth_of(rows: list) -> dict:

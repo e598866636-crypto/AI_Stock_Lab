@@ -259,7 +259,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.10.4"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.10.5"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -311,6 +311,7 @@ def _auto_update_snapshot():
                 _stats["lagging_actionable"]=_lag["actionable"][:20]
                 _stats["lagging_etf"]=_lag.get("etf_lagging") or []
                 _stats["lagging_etf_count"]=_lag.get("etf_lagging_count", len(_stats["lagging_etf"]))
+                _stats["lagging_no_trade"]=_lag.get("no_trade_lagging") or []
             except Exception:
                 _stats["lagging_count"]=_c.execute("SELECT COUNT(*) FROM (SELECT ticker,MAX(date) d FROM stock_prices GROUP BY ticker) WHERE d<? AND ticker NOT LIKE '^%'",(_exp,)).fetchone()[0]
         except Exception:
@@ -348,7 +349,7 @@ def _daily_ledger_and_quarantine(expected_date, latest_date):
             return  # 估值快照已達應有收盤日，不重抓
         import time as _t
         _last_v = st.session_state.get("valuation_retry_at", 0)
-        if _t.time() - _last_v < 1800:
+        if _t.time() - _last_v < 600:
             return
         st.session_state["valuation_retry_at"] = _t.time()
         _valuation_only = True
@@ -463,7 +464,7 @@ def _run_program_auto_update():
     if os.environ.get("TQAI_DISABLE_AUTO_UPDATE") == "1":
         return
     if st.session_state.get("auto_update_attempted"):
-        # v2.10.4：session 已鎖定仍須給每日閉環重試機會（估值快照
+        # v2.10.5：session 已鎖定仍須給每日閉環重試機會（估值快照
         # 落後應有收盤日時，_daily_ledger_and_quarantine 自帶
         # 30 分鐘節流與達標不重抓）；舊版直接 return 使盤後
         # 估值重試在同一 session 永遠不可達，快照停在前一日。
@@ -509,7 +510,7 @@ def _run_program_auto_update():
             try:
                 _bf_mod = _ensure_fresh_module(
                     "engines.official_close_backfill",
-                    ("fetch_and_backfill_official",), min_logic_version=104)
+                    ("fetch_and_backfill_official",), min_logic_version=105)
                 _bf = _bf_mod.fetch_and_backfill_official(
                     _decision["expected_date"],
                     db_path=DatabaseEngine.DEFAULT_DB_PATH)
@@ -1244,9 +1245,13 @@ if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🧰 資料品質中心
     overview_cols[0].metric("整體狀態", display_value(str(current_report.get("status") or "unknown").upper(), missing="未知"))
     overview_cols[1].metric("過期代碼", f"{stale_tickers:,}")
     overview_cols[2].metric("無效 OHLCV 列", display_count(invalid_rows, missing="未知"))
-    overview_cols[3].metric("名錄筆數（列）", display_count(directory_detail.get("rows")),
-                            help="stock_directory 列數（COUNT *）；資料管理・同步頁籤「名錄代碼」為 DISTINCT code，定義不同。")
+    overview_cols[3].metric("名錄列數（非快取檔數）", display_count(directory_detail.get("rows")),
+                            help="stock_directory 列數（COUNT *，含權證/多市場列）；快取股票為 stock_prices DISTINCT ticker（不含指數），兩者母體不同不可直接比較。")
     overview_cols[4].metric("事件 ETF 未驗證", display_count(event_detail.get("etf_unknown_rows"), missing="未知"))
+    st.caption(f"計數口徑：快取股票（不含指數）{display_count(_dm_stats.get('cached_tickers'))} 檔"
+               f"＝stock_prices DISTINCT ticker；名錄列數 {display_count(directory_detail.get('rows'))} 列"
+               f"（DISTINCT 代碼 {display_count(directory_detail.get('distinct_codes'))}，含權證/多市場列）"
+               "為名錄母體、非快取檔數，兩者不可直接比較。")
 
     with st.expander("🧱 資料地基儀表（集保累積／調整價對帳／OOS 累積）"):
         try:

@@ -28,7 +28,7 @@ import time
 
 logger = logging.getLogger(__name__)
 
-LOGIC_VERSION = 98  # v2.9.98 t187ap45 真實欄位/排序修復＋平行載入
+LOGIC_VERSION = 105  # v2.9.98 t187ap45 真實欄位/排序修復＋平行載入
 
 _TWSE = "https://openapi.twse.com.tw/v1"
 _TPEX = "https://www.tpex.org.tw/openapi/v1"
@@ -315,7 +315,28 @@ def get_valuation_snapshot_all() -> dict:
     """
     if _disabled():
         return {}
-    return _cached("valuation", _load_valuation_all)
+    value = _cached("valuation", _load_valuation_all)
+    # v2.10.5：快取估值日期落後台北今日且已過 15:00 公布寬限時，
+    # 繞過 30 分鐘模組快取重抓（官方表盤後更新時間不固定，
+    # 舊快取會讓快照停在前一日）；重抓仍舊日期則保留並明示。
+    try:
+        from datetime import datetime as _dt
+        from zoneinfo import ZoneInfo as _ZI
+        _now = _dt.now(_ZI("Asia/Taipei"))
+        _dates = [str(v.get("valuation_date") or "") for v in value.values()
+                  if isinstance(v, dict)]
+        _maxd = max(_dates) if _dates else ""
+        _today_roc = f"{_now.year - 1911}{_now:%m%d}"
+        if _now.hour >= 15 and _maxd and _maxd < _today_roc:
+            _hit = _CACHE.get("valuation")
+            if not _hit or time.time() - _hit[0] >= 600:
+                fresh = _load_valuation_all()
+                if fresh:
+                    _CACHE["valuation"] = (time.time(), fresh, _TTL)
+                    return fresh
+    except Exception:
+        logger.exception("valuation stale-cache refresh check failed")
+    return value
 
 
 def get_exdividend_all() -> dict:
