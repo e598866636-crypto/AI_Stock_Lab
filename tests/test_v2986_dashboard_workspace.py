@@ -7,7 +7,7 @@ MOD = (ROOT / "engines/ui_dashboard_workspace.py").read_text(encoding="utf-8")
 
 
 def test_version_and_sidebar_order():
-    assert 'APP_VERSION = "v2.9.97"' in APP
+    assert 'APP_VERSION = "v2.9.98"' in APP
     assert '"🏠 市場總覽", "📋 TQAI 儀表板", "🎯 Anna 策略候選"' in APP
     assert "min_logic_version=94" in APP
 

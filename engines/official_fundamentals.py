@@ -28,7 +28,7 @@ import time
 
 logger = logging.getLogger(__name__)
 
-LOGIC_VERSION = 97  # v2.9.97 股利分派 t187ap45 補現金股利
+LOGIC_VERSION = 98  # v2.9.98 t187ap45 真實欄位/排序修復＋平行載入
 
 _TWSE = "https://openapi.twse.com.tw/v1"
 _TPEX = "https://www.tpex.org.tw/openapi/v1"
@@ -139,13 +139,48 @@ def parse_exdividend_rows(rows):
 
 
 
+def _dividend_policy_sort_key(norm):
+    """股利分派列新舊排序鍵：董事會分派日 > 所屬期間迄日 > 年度/季別。
+
+    2026-12-29 實測 t187ap45_L：2330 同股利年度 115 有第1~3季三列，
+    期別皆為 "1"，季別在「股利所屬年(季)度」；舊版以 (年度, 期別)
+    排序且 >= 後到者勝，誤取第1季 7 元而非第3季 9 元。
+    """
+    import re as _re
+
+    def _digits(value):
+        return _re.sub(r"\D", "", str(value or ""))
+
+    board = ""
+    for k, v in norm.items():
+        if "分派日" in k and _digits(v):
+            board = _digits(v)
+            break
+    period_end = _digits(str(norm.get("股利所屬期間") or "").split("~")[-1])
+    try:
+        year = int(_digits(norm.get("股利年度") or norm.get("年度")) or 0)
+    except ValueError:
+        year = 0
+    season = str(norm.get("股利所屬年(季)度")
+                 or norm.get("股利所屬年（季）度")
+                 or norm.get("期別") or "")
+    m = _re.search(r"第\s*([1-4])\s*季", season)
+    quarter = int(m.group(1)) if m else (4 if "年度" in season else 0)
+    return (board, period_end, year, quarter)
+
+
 def parse_dividend_policy_rows(rows):
     """純函數：股利分派情形列（t187ap45）-> {code: 最新一期股利}。
 
-    欄位名以關鍵字定位（官方欄名含「股東股利-現金股利（元/股）」等
-    變體）：現金股利取含「現金股利」且含「元/股」欄，多欄（盈餘/
-    法定公積/資本公積）加總；除息日取含「除息」且含「日」欄。
-    同代號多期取年度+期別最大者；解析不到現金股利不寫入（不編造）。
+    2026-12-29 實測 t187ap45_L 真實欄位（半形括號）：
+    「股東配發-盈餘分配之現金股利(元/股)」、
+    「股東配發-法定盈餘公積發放之現金(元/股)」、
+    「股東配發-資本公積發放之現金(元/股)」三欄加總為現金股利；
+    舊版只認含「現金股利」欄，漏法定/資本公積現金。轉增資配股欄
+    不含「現金」不誤入，總金額欄（元）非元/股不誤入。
+    t187ap45 無除息日欄（實測欄位清單確認），ex_date_policy 僅在
+    來源列真有除息日欄時才填，否則 None 明示缺項、不編造。
+    同代號多期以董事會分派日最新者為準；無現金股利列不寫入。
     """
     out = {}
     for r in rows or []:
@@ -158,7 +193,7 @@ def parse_dividend_policy_rows(rows):
             continue
         cash_parts = []
         for k, v in norm.items():
-            if "現金股利" in k and "元/股" in k:
+            if "現金" in k and "元/股" in k and "總金額" not in k:
                 n = _num(v)
                 if n is not None:
                     cash_parts.append(n)
@@ -170,14 +205,22 @@ def parse_dividend_policy_rows(rows):
                 ex_date = str(v).strip()
                 break
         year = str(norm.get("股利年度") or norm.get("年度") or "").strip()
-        period = str(norm.get("期別") or "").strip()
-        key = (year, period)
+        period = str(norm.get("股利所屬年(季)度")
+                     or norm.get("股利所屬年（季）度")
+                     or norm.get("期別") or "").strip()
+        board_date = None
+        for k, v in norm.items():
+            if "分派日" in k and str(v or "").strip():
+                board_date = str(v).strip()
+                break
+        key = _dividend_policy_sort_key(norm)
         prev = out.get(code)
         if prev is None or key >= prev["_sort_key"]:
             out[code] = {
                 "cash_dividend_policy": round(sum(cash_parts), 4),
                 "dividend_year": year or None,
                 "dividend_period": period or None,
+                "dividend_board_date": board_date,
                 "ex_date_policy": ex_date,
                 "dividend_policy_source": "官方股利分派情形 t187ap45",
                 "_sort_key": key,
@@ -194,8 +237,9 @@ def _load_dividend_policy_all():
         try:
             for k, v in parse_dividend_policy_rows(_fetch_json(url)).items():
                 merged.setdefault(k, v)
-        except Exception:
-            continue
+        except Exception as _exc:  # 單邊失敗保留另一邊，但留痕防靜默全缺
+            logger.warning("dividend policy partial failure %s: %s: %s",
+                           url, type(_exc).__name__, _exc)
     return merged
 
 def _fetch_json(url, timeout=20):
@@ -207,16 +251,21 @@ def _fetch_json(url, timeout=20):
     return data if isinstance(data, list) else []
 
 
+_EMPTY_CACHE_TTL = 60  # 空結果只短暫快取，避免一次逾時毒化 30 分鐘
+
+
 def _cached(key, loader):
     now = time.time()
     hit = _CACHE.get(key)
-    if hit and now - hit[0] < _TTL:
-        return hit[1]
+    if hit:
+        ttl = hit[2] if len(hit) > 2 else _TTL
+        if now - hit[0] < ttl:
+            return hit[1]
     try:
         value = loader()
     except Exception:
         value = {}
-    _CACHE[key] = (now, value)
+    _CACHE[key] = (now, value, _TTL if value else _EMPTY_CACHE_TTL)
     return value
 
 
@@ -330,17 +379,29 @@ def get_official_fundamentals(code: str) -> dict:
 
     _exdiv = _load_exdividend_all
 
+    # v2.9.98：六個官方全表平行抓取。串行時 TPEx 多端點各逾時 20 秒
+    # 累積可逾 90 秒（2026-12-29 本機實測 94.7 秒），雲端個股頁
+    # 基本面快照等不到股利分派補源；平行後上限約單一端點逾時。
+    _loaders = (("valuation", _valuation), ("revenue", _revenue),
+                ("eps", _eps), ("material_info", _material),
+                ("exdividend", _exdiv),
+                ("dividend_policy", _load_dividend_policy_all))
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=len(_loaders)) as _pool:
+        _loaded = dict(zip((k for k, _ in _loaders),
+                           _pool.map(lambda kv: _cached(kv[0], kv[1]),
+                                     _loaders)))
     result = {}
-    result.update(_cached("valuation", _valuation).get(code, {}))
-    result.update(_cached("revenue", _revenue).get(code, {}))
-    result.update(_cached("eps", _eps).get(code, {}))
-    _mat = _cached("material_info", _material).get(code)
+    result.update(_loaded["valuation"].get(code, {}))
+    result.update(_loaded["revenue"].get(code, {}))
+    result.update(_loaded["eps"].get(code, {}))
+    _mat = _loaded["material_info"].get(code)
     if _mat:
         result["material_info_today"] = _mat
-    _ex = _cached("exdividend", _exdiv).get(code)
+    _ex = _loaded["exdividend"].get(code)
     if _ex:
         result["exdividend_forecast"] = _ex
-    _pol = _cached("dividend_policy", _load_dividend_policy_all).get(code)
+    _pol = _loaded["dividend_policy"].get(code)
     if _pol:
         result.update(_pol)
     result = {k: v for k, v in result.items() if v is not None}

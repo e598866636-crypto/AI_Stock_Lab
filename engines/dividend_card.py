@@ -14,7 +14,7 @@
 """
 import math
 
-LOGIC_VERSION = 97  # v2.9.97 股利分派官方補源
+LOGIC_VERSION = 98  # v2.9.98 t187ap45 真實欄位/除息日缺項明示
 
 _FILL_HISTORY_NOTE = "歷史填息天數：無官方歷史來源，不編造。"
 
@@ -66,7 +66,7 @@ def build_dividend_card(official, close) -> dict:
         cash = _num(official.get("cash_dividend_policy"))
         if cash is not None:
             cash_basis = (f"官方股利分派情形 t187ap45（股利年度 "
-                          f"{official.get('dividend_year') or '缺項'}"
+                          f"{official.get('dividend_year') or '缺項'} "
                           f"{official.get('dividend_period') or ''}，"
                           "非除息預告，填息推算僅供參考）")
     ex_date = (official.get("ex_date") or (chosen or {}).get("ex_date")
@@ -101,6 +101,11 @@ def build_dividend_card(official, close) -> dict:
         ex_ref_price = round(close - cash, 2)
         fill_pct = round(cash / (close - cash) * 100, 2)
 
+    if cash is not None and not ex_date:
+        # t187ap45 無除息日欄、TWT48U 預告窗外亦無此檔時，官方確無
+        # 可顯示日期：明示缺項原因，不以董事會分派日冒充除息日。
+        missing.append("除息日缺項：股利分派情形 t187ap45 無除息日欄，"
+                       "除權息預告亦未提供此檔，官方無可顯示日期，不編造")
     eps_ttm = _num(official.get("eps_ttm"))
     payout_pct = None
     if cash is not None and eps_ttm is not None and eps_ttm > 0:

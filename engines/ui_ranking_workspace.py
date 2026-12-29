@@ -7,7 +7,7 @@ ImportError。v2.9.73 另加排行結果條件簽章提示（舊數字不冒充�
 """
 import plotly.graph_objects as fgo
 
-LOGIC_VERSION = 94
+LOGIC_VERSION = 98  # v2.9.98 借券/外資持股/ETF折溢價/營收加速榜
 
 
 def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
@@ -149,6 +149,58 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                         st.dataframe(df_display(_b), width="stretch", hide_index=True)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
             st.caption(f"異常榜單暫無法產生：{_e}")
+    with st.expander("🧾 官方榜單（借券加空/回補・外資持股比變化・ETF折溢價・月營收加速）"):
+        st.caption("TWSE/MIS 官方公開資料原創計算；借券淨額=賣出-還券（排除調整）、"
+                   "外資持股比變化需每日快照累積兩日、ETF 為預估淨值折溢價、"
+                   "營收加速=年增-累計年增。狀態描述非買賣建議，缺項明示。")
+        if st.button("抓取官方榜單", key="market_boards_btn"):
+            try:
+                from engines import market_boards as _mb
+                if getattr(_mb, "LOGIC_VERSION", 0) < 98:
+                    import importlib; _mb = importlib.reload(_mb)
+                _boards = {}
+                _boards["sbl"] = _mb.fetch_sbl_board()
+                _boards["etf"] = _mb.fetch_etf_premium_board()
+                _boards["rev"] = _mb.fetch_revenue_acceleration_board()
+                try:
+                    from engines.snapshot_schedule import board_snapshot_changes
+                    _boards["qfii"] = board_snapshot_changes("qfii")
+                except (ImportError, OSError, ValueError, TypeError, AttributeError) as _e:
+                    _boards["qfii"] = {"status": "unavailable", "reason": str(_e)}
+                st.session_state["market_boards"] = _boards
+            except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
+                st.caption(f"官方榜單暫無法產生：{_e}")
+        _b = st.session_state.get("market_boards")
+        if _b:
+            _tabs = st.tabs(["借券加空", "借券回補", "外資持股比變化", "ETF溢價", "ETF折價", "營收加速"])
+            def _show(tab, data, key, empty):
+                with tab:
+                    if not isinstance(data, dict) or data.get("status") not in ("ok", "accumulating"):
+                        st.info(f"{empty}：{(data or {}).get('reason', '資料未公布或抓取失敗')}")
+                    elif data.get("status") == "accumulating":
+                        st.info("快照累積中：需每日快照至少兩日才計算變化，不編造。")
+                    else:
+                        st.caption(f"資料日/時間 {data.get('date') or data.get('as_of') or data.get('revenue_month') or ''}｜{data.get('definition','')}")
+                        rows = data.get(key) or []
+                        if rows:
+                            import pandas as _pd
+                            st.dataframe(df_display(_pd.DataFrame(rows)), width="stretch", hide_index=True)
+                        else:
+                            st.info(empty)
+            _show(_tabs[0], _b.get("sbl"), "shorting", "借券加空榜無資料")
+            _show(_tabs[1], _b.get("sbl"), "covering", "借券回補榜無資料")
+            _qf = _b.get("qfii") or {}
+            with _tabs[2]:
+                if _qf.get("status") == "ok":
+                    import pandas as _pd
+                    st.caption(f"{_qf.get('previous_date','')} → {_qf.get('date','')}（pp 變化，絕對值排序）")
+                    if _qf.get("rows"):
+                        st.dataframe(df_display(_pd.DataFrame(_qf["rows"])), width="stretch", hide_index=True)
+                else:
+                    st.info("外資持股比變化：快照累積中（每日快照入口累積兩日後顯示），不編造。")
+            _show(_tabs[3], _b.get("etf"), "premium", "ETF溢價榜無資料")
+            _show(_tabs[4], _b.get("etf"), "discount", "ETF折價榜無資料")
+            _show(_tabs[5], _b.get("rev"), "acceleration", "營收加速榜無資料")
     render_wantgoo_links(keys={"industry","ranking","adl","foreign_rank","major_rank","dividend_yield"})
     st.divider()
     if rank_btn:
