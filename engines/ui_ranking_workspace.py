@@ -7,7 +7,7 @@ ImportError。v2.9.73 另加排行結果條件簽章提示（舊數字不冒充�
 """
 import plotly.graph_objects as fgo
 
-LOGIC_VERSION = 99  # v2.9.99 借券回退明示+營收榜名錄補名
+LOGIC_VERSION = 100  # v2.10.0 法人榜全0修復+創新板名稱
 
 
 def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
@@ -156,7 +156,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
         if st.button("抓取官方榜單", key="market_boards_btn"):
             try:
                 from engines import market_boards as _mb
-                if getattr(_mb, "LOGIC_VERSION", 0) < 99:
+                if getattr(_mb, "LOGIC_VERSION", 0) < 100:
                     import importlib; _mb = importlib.reload(_mb)
                 _boards = {}
                 _boards["sbl"] = _mb.fetch_sbl_board()
