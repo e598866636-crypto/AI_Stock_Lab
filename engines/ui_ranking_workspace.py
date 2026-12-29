@@ -7,7 +7,7 @@ ImportError。v2.9.73 另加排行結果條件簽章提示（舊數字不冒充�
 """
 import plotly.graph_objects as fgo
 
-LOGIC_VERSION = 103  # v2.10.3 代表日統一+共用loader
+LOGIC_VERSION = 106  # v2.10.6 連漲連跌/乖離/量價背離榜
 
 
 def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
@@ -210,6 +210,33 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                             st.dataframe(df_display(_b3), width="stretch", hide_index=True)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
             st.caption(f"RS 線領先榜暫無法產生：{_e}")
+    with st.expander("🔥 連漲連跌・乖離極端・量價背離（本機快取）"):
+        st.caption("概念借鏡公開工具連續漲跌天數、乖離率與量價背離使用方式，原創實作："
+                   "只用本機快取日K、條件逐項列示不合成新分數，"
+                   "最新日非代表日（眾數日）者排除並計數；狀態描述、非買賣建議。")
+        try:
+            from engines import momentum_streak_board as _msb
+            if getattr(_msb, "LOGIC_VERSION", 0) < 106:
+                import importlib; _msb = importlib.reload(_msb)
+            @st.cache_data(ttl=600, show_spinner=False)
+            def _msb_cached(_mtime):
+                return _msb.scan_momentum_streak_boards()
+            _mb2 = _msb_cached(_db_mtime)
+            st.caption(f"榜單代表日 {_mb2['as_of'] or '無'}｜納入 {_mb2['eligible']} 檔"
+                       f"（K線≥120根、排除ETF）｜非代表日排除 {_mb2['excluded_nonrep']} 檔")
+            _mlabels = {"up_streak": "連漲≥3天", "down_streak": "連跌≥3天",
+                        "deviation_extreme": "乖離MA60絕對值≥15%",
+                        "price_volume_divergence": "量價背離（20日新高/新低量縮）"}
+            _mtabs = st.tabs(list(_mlabels.values()))
+            for _tab, (_key, _label) in zip(_mtabs, _mlabels.items()):
+                with _tab:
+                    _b4 = _mb2["boards"][_key]
+                    if _b4.empty:
+                        st.info(f"{_label}：今日無符合股票（空結果、非資料缺項）。")
+                    else:
+                        st.dataframe(df_display(_b4), width="stretch", hide_index=True)
+        except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
+            st.caption(f"連漲連跌榜暫無法產生：{_e}")
     with st.expander("🧾 官方榜單（借券加空/回補・外資持股比變化・ETF折溢價・月營收加速）"):
         st.caption("TWSE/MIS 官方公開資料原創計算；借券淨額=賣出-還券（排除調整）、"
                    "外資持股比變化需每日快照累積兩日、ETF 為預估淨值折溢價、"
