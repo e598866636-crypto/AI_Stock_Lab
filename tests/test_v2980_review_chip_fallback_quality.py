@@ -7,8 +7,8 @@ APP = (ROOT / "app.py").read_text(encoding="utf-8")
 
 
 def test_version_and_chip_workspace_extracted():
-    assert 'APP_VERSION = "v2.9.97"' in APP
-    assert "v2.9.97" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.9.98"' in APP
+    assert "v2.9.98" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
     assert (ROOT / "CHANGELOG_v2.9.80.md").exists()
     mod = (ROOT / "engines/ui_chip_workspace.py").read_text(encoding="utf-8")
     assert "LOGIC_VERSION = 94" in mod

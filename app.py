@@ -259,7 +259,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.9.97"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.9.98"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -354,7 +354,7 @@ def _daily_ledger_and_quarantine(expected_date, latest_date):
             st.caption(f"🧹 無效 OHLCV 已自動隔離 {_q['quarantined_rows']} 列"
                        "（原始列封存於隔離表、可逆，未推測補值）。")
             st.cache_data.clear()
-        # v2.9.97：隔離列以官方收盤表自動替換（只補缺、驗證後標記）
+        # v2.9.98：隔離列以官方收盤表自動替換（只補缺、驗證後標記）
         try:
             _bfq_mod = _ensure_fresh_module(
                 "engines.official_close_backfill",
@@ -396,7 +396,7 @@ def _daily_ledger_and_quarantine(expected_date, latest_date):
             min_logic_version=95)
         _of_mod = _ensure_fresh_module(
             "engines.official_fundamentals", ("get_valuation_snapshot_all",),
-            min_logic_version=95)
+            min_logic_version=98)
         _snap_all = _of_mod.get_valuation_snapshot_all()
         if not _snap_all:
             st.caption("估值快照今日未記錄：官方估值全表為空"
@@ -1500,7 +1500,7 @@ if mode == "🏆 市場排行":
     # 熱重載守衛比照 _ensure_fresh_module/LOGIC_VERSION，避免雲端 ImportError
     _rank_mod = _ensure_fresh_module(
         "engines.ui_ranking_workspace", ("render_ranking_workspace",),
-        min_logic_version=94)
+        min_logic_version=98)
     _rank_mod.render_ranking_workspace(
         st, rank_btn=rank_btn, rank_top_n=rank_top_n, chip_engine=ChipEngine,
         stale_guard=_stale_guard, stale_done=_stale_done,

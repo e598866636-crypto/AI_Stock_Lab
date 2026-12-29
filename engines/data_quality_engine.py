@@ -22,6 +22,11 @@ import pandas as pd
 
 from engines.decision_audit_engine import DecisionAuditEngine
 
+LOGIC_VERSION = 98  # v2.9.98 過期檔分級（名錄外/ETF/停牌少數不永久 DEGRADED）
+# 名錄內可補同步過期檔 <= 此數視為可能停牌/無成交的已知限制（info），
+# 超過才 warning 觸發 DEGRADED（系統性同步落後）。
+STALE_ACTIONABLE_INFO_MAX = 3
+
 
 class DataQualityEngine:
     DEFAULT_DB_PATH = os.path.join(
@@ -203,23 +208,100 @@ class DataQualityEngine:
                                   f"OHLCV 發現 {ohlcv_audit.get('invalid_unique_rows')} 筆不合格唯一列；每筆列出的原因可能重疊。 "
                                   "請先執行資料修復流程；原始無效列會進隔離表留存，不會以推測數值補齊。")
                         # Count stale tickers using their own most recent data dates.
+                        # v2.9.98 分級（與 auto_update.classify_lagging 同口徑）：
+                        # 不在官方名錄（下市/舊代碼殘留）與 ETF 過期排除並明示
+                        # （info）；名錄內普通股為可補同步 actionable，少數
+                        # （<=STALE_ACTIONABLE_INFO_MAX，可能停牌/無成交）info
+                        # 不永久 DEGRADED，多數才 warning；日期無效維持 warning。
+                        # inspect 為離線唯讀，補同步由 auto_update 以
+                        # classify_lagging 的 actionable 清單觸發，此處明示清單。
                         ticker_dates = conn.execute(
                             "SELECT ticker, MAX(date) FROM stock_prices GROUP BY ticker"
                         ).fetchall()
-                        stale_tickers = []
+                        stale_tickers, stale_invalid_date = [], []
                         for ticker, ticker_latest in ticker_dates:
                             try:
                                 ticker_age = (as_of - date.fromisoformat(str(ticker_latest)[:10])).days
                             except (TypeError, ValueError):
-                                stale_tickers.append(str(ticker))
+                                stale_invalid_date.append(str(ticker))
                                 continue
                             if ticker_age > max_price_age_days:
                                 stale_tickers.append(str(ticker))
+                        directory_etf = {}
+                        if "stock_directory" in tables:
+                            dir_cols = {row[1] for row in conn.execute(
+                                "PRAGMA table_info(stock_directory)").fetchall()}
+                            if "code" in dir_cols:
+                                etf_expr = "is_etf" if "is_etf" in dir_cols else "NULL"
+                                for _code, _is_etf in conn.execute(
+                                        f"SELECT code, {etf_expr} FROM stock_directory"):
+                                    if _code is None:
+                                        continue
+                                    _key = str(_code).strip().upper()
+                                    if _key not in directory_etf or (
+                                            directory_etf[_key] is None
+                                            and _is_etf is not None):
+                                        directory_etf[_key] = _is_etf
+                                    elif str(_is_etf).strip() in ("1", "1.0", "True", "true"):
+                                        directory_etf[_key] = _is_etf
+                        try:
+                            from engines.auto_update import _is_etf_code
+                        except ImportError:  # 熱重載舊模組缺名時以代碼慣例補判
+                            import re as _re
+                            def _is_etf_code(code, directory_is_etf):
+                                return bool(_re.match(
+                                    r"^00\d{2,4}[A-Za-z]{0,2}$",
+                                    str(code).strip().upper()))
+                        stale_actionable, stale_excluded, stale_etf = [], [], []
+                        for ticker in stale_tickers:
+                            _norm = ticker.strip().upper()
+                            for _suffix in (".TW", ".TWO"):
+                                if _norm.endswith(_suffix):
+                                    _norm = _norm[:-len(_suffix)]
+                            if _is_etf_code(_norm, directory_etf.get(_norm)):
+                                stale_etf.append(ticker)
+                            elif directory_etf and _norm not in directory_etf \
+                                    and not ticker.startswith("^"):
+                                stale_excluded.append(ticker)
+                            else:
+                                stale_actionable.append(ticker)
                         report["prices"]["stale_ticker_count"] = len(stale_tickers)
                         report["prices"]["stale_ticker_examples"] = stale_tickers[:20]
-                        if stale_tickers and age_days is not None and age_days <= max_price_age_days:
-                            issue("stale_tickers_found", "warning",
-                                  f"雖然資料庫全域最新日期看似新鮮，仍有 {len(stale_tickers)} 檔股票自身行情超過 {max_price_age_days} 天")
+                        report["prices"]["stale_actionable_count"] = len(stale_actionable)
+                        report["prices"]["stale_actionable_examples"] = stale_actionable[:20]
+                        report["prices"]["stale_excluded_not_in_directory_count"] = len(stale_excluded)
+                        report["prices"]["stale_excluded_not_in_directory_examples"] = stale_excluded[:20]
+                        report["prices"]["stale_etf_count"] = len(stale_etf)
+                        report["prices"]["stale_etf_examples"] = stale_etf[:20]
+                        report["prices"]["stale_invalid_date_count"] = len(stale_invalid_date)
+                        report["prices"]["stale_invalid_date_examples"] = stale_invalid_date[:20]
+                        report["prices"]["stale_resync_recommended"] = bool(stale_actionable)
+                        report["prices"]["stale_resync_tickers"] = stale_actionable[:20]
+                        if age_days is not None and age_days <= max_price_age_days:
+                            if stale_excluded:
+                                issue("stale_tickers_excluded_not_in_directory", "info",
+                                      f"有 {len(stale_excluded)} 檔自身行情超過 {max_price_age_days} 天"
+                                      f"但不在官方名錄（下市/舊代碼殘留：{'、'.join(stale_excluded[:20])}），"
+                                      "已排除不觸發 DEGRADED、不補同步")
+                            if stale_etf:
+                                issue("stale_etf_tickers", "info",
+                                      f"有 {len(stale_etf)} 檔 ETF 自身行情超過 {max_price_age_days} 天"
+                                      f"（{'、'.join(stale_etf[:20])}），與自動更新口徑一致分列明示，"
+                                      "不觸發 DEGRADED")
+                            if stale_actionable:
+                                _sev = ("info" if len(stale_actionable)
+                                        <= STALE_ACTIONABLE_INFO_MAX else "warning")
+                                issue("stale_tickers_found", _sev,
+                                      f"雖然資料庫全域最新日期看似新鮮，仍有 {len(stale_actionable)} 檔"
+                                      f"名錄內股票自身行情超過 {max_price_age_days} 天"
+                                      f"（{'、'.join(stale_actionable[:20])}）；已列入可補同步清單"
+                                      "（程式自動更新以 classify_lagging actionable 觸發補同步）"
+                                      + ("；少數檔可能為停牌/無成交，屬已知限制不觸發 DEGRADED"
+                                         if _sev == "info" else "；檔數偏多，疑系統性同步落後"))
+                        if stale_invalid_date:
+                            issue("stale_ticker_date_invalid", "warning",
+                                  f"有 {len(stale_invalid_date)} 檔股票最新行情日期無法解析"
+                                  f"（{'、'.join(stale_invalid_date[:20])}），請核對來源日期")
                         if "sync_metadata" in tables:
                             sync_count, oldest_sync, latest_sync = conn.execute(
                                 "SELECT COUNT(*), MIN(last_updated), MAX(last_updated) FROM sync_metadata"
