@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v2.9.98：每日快照統一入口（chip/估值/qfii/sbl/回補）＋ ui_stock 尾段拆分。"""
+"""v2.9.99：每日快照統一入口（chip/估值/qfii/sbl/回補）＋ ui_stock 尾段拆分。"""
 import contextlib
 import logging
 import sqlite3

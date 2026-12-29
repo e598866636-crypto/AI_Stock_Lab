@@ -61,10 +61,10 @@ from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
 
-LOGIC_VERSION = 98  # v2.9.98 官方榜單：借券/外資持股/ETF折溢價/營收加速
+LOGIC_VERSION = 99  # v2.9.99 借券榜未公布回退前一交易日+營收榜名稱
 
 _TAIPEI = timezone(timedelta(hours=8))
-_UA = {"User-Agent": "TQAI/2.9.98 (official open data)"}
+_UA = {"User-Agent": "TQAI/2.9.99 (official open data)"}
 
 SBL_URL = ("https://www.twse.com.tw/rwd/zh/marginTrading/TWT93U"
            "?response=json&date={date}")
@@ -423,7 +423,7 @@ def revenue_acceleration_board(rev_dict, top_n=20, names=None):
             continue
         rows.append({
             "code": str(code).strip(),
-            "name": names.get(str(code).strip()),
+            "name": names.get(str(code).strip()) or info.get("name"),
             "revenue_month": info.get("revenue_month"),
             "monthly_revenue_thousand": _num(
                 info.get("monthly_revenue_thousand")),
@@ -517,21 +517,46 @@ def _fetch_twse_table(url, source, getter, timeout):
 
 
 def fetch_sbl_board(date=None, top_n=20, *, getter=None, timeout=20):
-    """抓 TWT93U 並回借券加空/回補榜；失敗回 status=unavailable。"""
+    """抓 TWT93U 並回借券加空/回補榜；失敗回 status=unavailable。
+
+    v2.9.99：未指定日期時，今日（盤中/收盤後公布前）官方常回空或
+    非 OK，依序回退前 5 個曆日找最近已公布交易日，榜單明示實際
+    資料日與回退原因；指定日期則不回退（口徑精確）。全失敗回
+    unavailable 並附嘗試日期，不以空榜冒充。"""
     source = "TWSE 信用額度總量管制餘額表 TWT93U（借券賣出）"
     ymd = _normalize_date(date)
     if ymd is None:
         return _unavailable(source, f"日期格式不符：{date!r}")
-    payload, error = _fetch_twse_table(
-        SBL_URL.format(date=ymd), source, getter, timeout)
-    if error:
-        return {**error, "date": error.get("date") or ymd,
-                "shorting": [], "covering": []}
-    board = sbl_boards(parse_sbl_rows(payload), top_n=top_n)
-    if board["status"] != "ok":
-        return _unavailable(source, "官方資料解析後無可用列", date=ymd,
-                            shorting=[], covering=[])
-    return {**board, "source": source, "date": payload.get("date") or ymd}
+    attempts = [ymd]
+    if date is None:
+        base = datetime.strptime(ymd, "%Y%m%d").date()
+        attempts += [(base - timedelta(days=i)).strftime("%Y%m%d")
+                     for i in range(1, 6)]
+    last_error = None
+    for attempt in attempts:
+        payload, error = _fetch_twse_table(
+            SBL_URL.format(date=attempt), source, getter, timeout)
+        if error:
+            last_error = error
+            continue
+        board = sbl_boards(parse_sbl_rows(payload), top_n=top_n)
+        if board["status"] != "ok":
+            last_error = _unavailable(source, "官方資料解析後無可用列",
+                                      date=attempt)
+            continue
+        result = {**board, "source": source,
+                  "date": payload.get("date") or attempt}
+        if attempt != ymd:
+            result["requested_date"] = ymd
+            result["fallback_note"] = (
+                f"{ymd} 借券資料尚未公布（盤中/公布前），"
+                f"顯示最近已公布交易日 {attempt}")
+        return result
+    return {**(last_error or _unavailable(source, "抓取失敗")),
+            "date": ymd, "attempted_dates": attempts,
+            "reason": ((last_error or {}).get("reason", "抓取失敗")
+                       + f"；已嘗試 {attempts[0]}~{attempts[-1]} 皆未公布"),
+            "shorting": [], "covering": []}
 
 
 def fetch_qfii_rows(date=None, *, getter=None, timeout=20):

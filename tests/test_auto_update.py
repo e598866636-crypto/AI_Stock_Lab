@@ -16,7 +16,7 @@ from engines.auto_update import (
 
 def test_expected_day_after_close_includes_today():
     assert expected_latest_trading_day(datetime(2026, 12, 21, 16, 2)).isoformat() == "2026-12-21"
-    assert expected_latest_trading_day(datetime(2026, 12, 21, 13, 30)).isoformat() == "2026-12-21"
+    assert expected_latest_trading_day(datetime(2026, 12, 21, 15, 0)).isoformat() == "2026-12-21"
 
 
 def test_expected_day_before_close_is_prev_trading_day():
@@ -39,9 +39,9 @@ def test_expected_day_timezone_aware_input():
 
 
 def test_next_expected_update():
-    assert next_expected_update(datetime(2026, 12, 21, 9, 0)) == datetime(2026, 12, 21, 13, 30)
-    assert next_expected_update(datetime(2026, 12, 21, 16, 0)) == datetime(2026, 12, 22, 13, 30)
-    assert next_expected_update(datetime(2026, 12, 18, 16, 0)) == datetime(2026, 12, 21, 13, 30)
+    assert next_expected_update(datetime(2026, 12, 21, 9, 0)) == datetime(2026, 12, 21, 15, 0)
+    assert next_expected_update(datetime(2026, 12, 21, 16, 0)) == datetime(2026, 12, 22, 15, 0)
+    assert next_expected_update(datetime(2026, 12, 18, 16, 0)) == datetime(2026, 12, 21, 15, 0)
 
 
 def test_decision_empty_cache_runs_bounded_rounds():

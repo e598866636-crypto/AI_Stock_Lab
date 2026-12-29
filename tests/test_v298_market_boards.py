@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v2.9.98：官方榜單（借券/外資持股/ETF 折溢價/月營收加速）。
+"""v2.9.99：官方榜單（借券/外資持股/ETF 折溢價/月營收加速）。
 
 fixture 依 2026-12-29 實測官方欄位（資料日 2026-12-28）構造，
 不打網路：fetch 以注入 getter 驗證失敗回 unavailable 不拋例外。
@@ -59,7 +59,7 @@ def _qfii_row(code, name, issued, held, pct, reason=""):
 
 
 def test_sbl_parse_lots_and_adjustment_excluded():
-    assert LOGIC_VERSION == 98
+    assert LOGIC_VERSION == 99
     rows = parse_sbl_rows(_sbl_payload())
     assert [r["code"] for r in rows] == ["2330", "2317", "1101"]
     tsmc = rows[0]

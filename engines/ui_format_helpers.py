@@ -291,5 +291,5 @@ def latest_date_display(latest_date, expected_date) -> dict:
         "label": label,
         "caption": (f"最新日K {latest or UNKNOWN_DISPLAY}（{label}）｜"
                     f"應有收盤日 {expected or UNKNOWN_DISPLAY}"
-                    "（最近已收盤交易日，13:30 後含當日；盤中當日K為估計值、收盤後定版）"),
+                    "（官方公布寬限至15:00，15:00後含當日；盤中當日K為估計值）"),
     }

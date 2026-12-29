@@ -26,8 +26,9 @@ try:
 except Exception:  # pragma: no cover
     TAIPEI_TZ = None
 
-LOGIC_VERSION = 95
+LOGIC_VERSION = 99  # v2.9.99 收盤後官方公布寬限（15:00 前不全市場落後警示）
 MARKET_CLOSE = time(13, 30)          # 台股收盤（Asia/Taipei）
+DATA_READY_TIME = time(15, 0)        # 官方收盤資料公布寬限：13:30-15:00 官方日K/榜單未齊，不判全市場落後
 CACHE_TARGET_TICKERS = 850           # 全市場榜可用門檻
 ROUND_TICKERS = 300                  # 每輪同步上限（既有引擎預設）
 MAX_AUTO_ROUNDS = 3                  # 自動輪替上限，避免開啟程式卡死
@@ -51,13 +52,14 @@ from engines.market_calendar import (is_trading_day, latest_trading_day_on_or_be
 def expected_latest_trading_day(now: Optional[datetime] = None) -> date:
     """目前時點資料庫最晚應有的日 K 日期。
 
-    - 交易日 13:30 後（含）：今天（已收盤，當日列應納入）。
-    - 交易日 13:30 前：前一個交易日（今日 K 未完成，不要求）。
+    - 交易日 15:00 後（含）：今天（官方收盤資料應已公布，當日列應納入）。
+    - 交易日 15:00 前（含 13:30 收盤後公布寬限期）：前一個交易日；
+      寬限期內官方日K未齊屬正常，不把全市場判落後。
     - 週末/假日：最近一個交易日（假日曆跳過休市日）。
     """
     local = taipei_now(now)
     today = local.date()
-    if is_trading_day(today) and local.time() >= MARKET_CLOSE:
+    if is_trading_day(today) and local.time() >= DATA_READY_TIME:
         return today
     if is_trading_day(today):
         return prev_trading_day(today)
@@ -66,12 +68,19 @@ def expected_latest_trading_day(now: Optional[datetime] = None) -> date:
 
 
 def next_expected_update(now: Optional[datetime] = None) -> datetime:
-    """下一個預期自動更新時點：下一個交易日 13:30 後（收盤後首次開啟）。"""
+    """下一個預期自動更新時點：下一個交易日 15:00 後（官方公布後首次開啟）。"""
     local = taipei_now(now)
-    candidate = datetime.combine(local.date(), MARKET_CLOSE)
+    candidate = datetime.combine(local.date(), DATA_READY_TIME)
     if local < candidate and is_trading_day(local.date()):
         return candidate
-    return datetime.combine(next_trading_day(local.date()), MARKET_CLOSE)
+    return datetime.combine(next_trading_day(local.date()), DATA_READY_TIME)
+
+
+def publication_pending(now: Optional[datetime] = None) -> bool:
+    """交易日 13:30-15:00：已收盤但官方收盤資料公布寬限期。"""
+    local = taipei_now(now)
+    return (is_trading_day(local.date())
+            and MARKET_CLOSE <= local.time() < DATA_READY_TIME)
 
 
 def _parse_date(value: Any) -> Optional[date]:
@@ -122,6 +131,9 @@ def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
         reasons.append(f"資料日期 {latest.isoformat()} 落後應有日期 {expected.isoformat()}")
     if lagging:
         reasons.append(f"{lagging} 檔最新日K落後應有收盤日 {expected.isoformat()}，優先補同步落後檔")
+    if publication_pending(local) and not stale and cache_gap == 0:
+        reasons.append("今日已收盤，官方收盤資料公布寬限期（至 15:00），"
+                       "應有收盤日暫以前一交易日計，不判全市場落後")
     # 跨 session 節流：快取已達門檻、只是資料落後（可能假日或來源未更新）時，
     # 6 小時內已自動嘗試過就不再重跑；快取不足（重啟歸零）不受節流限制。
     throttled = False
@@ -135,7 +147,7 @@ def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
                 reasons.append(f"{STALE_RETRY_HOURS} 小時內已自動嘗試同步，來源可能尚未更新或為假日，暫不重跑")
         except (TypeError, ValueError):
             pass
-    need = (bool(reasons) or lagging > 0) and not throttled
+    need = (cache_gap > 0 or stale or lagging > 0) and not throttled
     if cache_gap > 0:
         # v2.9.62：快取不足一律規劃滿 3 輪（每輪實際新增常 <300 檔，
         # 以 gap/300 估輪數會停在 298 檔之類未達標狀態）；app 達標即
@@ -161,6 +173,7 @@ def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
         "throttled": throttled,
         "next_expected_update": next_expected_update(local).isoformat(timespec="minutes"),
         "checked_at": local.isoformat(timespec="seconds"),
+        "publication_pending": publication_pending(local),
     }
 
 

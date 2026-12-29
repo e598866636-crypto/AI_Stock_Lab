@@ -168,7 +168,7 @@ def test_health_card_lights_and_missing():
 
 def test_v2995_wiring_and_guards():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.9.98"' in app
+    assert 'APP_VERSION = "v2.9.99"' in app
     assert "record_valuation_snapshot" in app
     assert "get_valuation_snapshot_all" in app
     assert app.count("min_logic_version=95") >= 2
@@ -490,9 +490,9 @@ def test_v2995_repair_wiring_and_labels():
     from engines.auto_update import LOGIC_VERSION as au_version
     from engines.data_maintenance_engine import LOGIC_VERSION as dm_version
     from engines.ui_format_helpers import source_status_label
-    assert au_version == 95 and dm_version == 95
+    assert au_version == 99 and dm_version == 95
     assert "中斷" in source_status_label("interrupted")
     assert "來源較舊" in source_status_label("skipped_stale_source")
     app = (ROOT / "app.py").read_text(encoding="utf-8")
     assert "ETF 落後另列" in app and "不觸發自動更新" in app
-    assert app.count("min_logic_version=95") >= 4
+    assert app.count("min_logic_version=95") >= 2

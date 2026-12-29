@@ -163,7 +163,7 @@ def render_overview_workspace(st, *, auto_update_snapshot, expected_close_date_s
         hm4.metric(f"最新日K日期（{_home_date['label']}）", _home_date["latest"],
                    help="本機 stock_prices 最新日期。盤中當日K為估計值、收盤後定版；與右欄應有收盤日比較才知是否達標。")
         hm5.metric("應有收盤日", _home_date["expected"],
-                   help="最近一個已收盤交易日（工作日 13:30 後含當日，假日曆跳過休市日）。")
+                   help="最近一個官方收盤資料應已公布交易日（工作日15:00後含當日，假日曆跳過休市日）。")
         hm6.metric("待處理項目（品質提醒）", f"{_home_issue_count:,}")
         st.caption(_home_date["caption"] + "。這些是資料狀態指標，不是策略績效。行情日期、名錄覆蓋和研究證據必須分開檢查。")
         if _home_status in {"blocked", "stale"}:
