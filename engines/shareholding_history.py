@@ -6,7 +6,7 @@ TDCC 開放資料只給最新一週快照，歷史由本系統逐週累積
 """
 import pandas as pd
 
-LOGIC_VERSION = 103
+LOGIC_VERSION = 105
 
 
 def summarize_change(history: pd.DataFrame) -> dict:
@@ -72,27 +72,56 @@ def tier_concentration(tiers) -> dict:
     """
     if tiers is None or len(tiers) == 0:
         return {"status": "empty", "message": "無級距資料，集中度不可算。"}
-    pct_col = "占集保庫存數比例%"
-    if pct_col not in tiers.columns:
+    pct_col = next((c for c in tiers.columns
+                    if "占集保" in str(c) and "比例" in str(c)), None)
+    if pct_col is None:
         return {"status": "empty", "message": "級距表缺比例欄，集中度不可算。"}
-    pct = pd.to_numeric(tiers[pct_col], errors="coerce").dropna()
+    pct = pd.to_numeric(
+        tiers[pct_col].astype(str).str.replace("%", "", regex=False)
+        .str.replace(",", "", regex=False), errors="coerce")
+    # v2.10.5：雲端舊快取/舊 session 報告比例欄可能全空白，但股數欄
+    # 完整；以股數/級距股數總和推算占比（口徑明示），不再整卡消失。
+    derived = False
+    if pct.notna().sum() == 0 and "股數" in tiers.columns:
+        shares_n = pd.to_numeric(
+            tiers["股數"].astype(str).str.replace(",", "", regex=False),
+            errors="coerce")
+        total = shares_n[shares_n > 0].sum()
+        if total > 0:
+            pct = shares_n / total * 100.0
+            derived = True
+    pct = pct.dropna()
     pct = pct[(pct >= 0) & (pct <= 100)]
     if pct.empty:
         return {"status": "empty", "message": "級距比例全缺值，集中度不可算。"}
     shares = pct / 100.0
     top3 = float(pct.nlargest(3).sum())
     retail = None
+    lv = None
     if "持股分級" in tiers.columns:
         lv = pd.to_numeric(tiers["持股分級"], errors="coerce")
+    elif "級距" in tiers.columns:
+        # 舊報告 tiers 只留級距標籤（如「1-999股」），以列序對應
+        # TDCC 1..15 級（引擎依持股分級排序輸出）。
+        lv = pd.Series(range(1, len(tiers) + 1), index=tiers.index,
+                       dtype=float)
+    if lv is not None:
         m = lv.between(1, 5)
         if m.any():
-            retail = round(float(pd.to_numeric(
-                tiers.loc[m, pct_col], errors="coerce").fillna(0).sum()), 2)
+            _all_pct = pd.to_numeric(
+                tiers[pct_col].astype(str).str.replace("%", "", regex=False)
+                .str.replace(",", "", regex=False), errors="coerce")
+            if _all_pct.notna().sum() == 0 and derived:
+                _sh = pd.to_numeric(
+                    tiers["股數"].astype(str).str.replace(",", "", regex=False),
+                    errors="coerce")
+                _all_pct = _sh / _sh[_sh > 0].sum() * 100.0
+            retail = round(float(_all_pct.loc[m].fillna(0).sum()), 2)
     return {"status": "ok", "tiers_n": int(len(pct)),
             "hhi": round(float((shares ** 2).sum()), 4),
             "top3_tier_pct": round(top3, 2),
             "retail_tier_pct": retail,
-            "message": "HHI 為級距占比平方和（0-1，越高越集中於少數級距）；"
+            "message": ("占比由股數推算（比例欄空白）；" if derived else "") + "HHI 為級距占比平方和（0-1，越高越集中於少數級距）；"
                        "散戶級距=1-5級合計。集保帳戶口徑，非實質受益人。"}
 
 

@@ -3,7 +3,7 @@
 
 自 ui_stock_workspace 抽出，熱重載守衛 LOGIC_VERSION=103。
 """
-LOGIC_VERSION = 104
+LOGIC_VERSION = 105
 
 
 def render_volume_profile_section(st, *, df):
@@ -62,8 +62,40 @@ def render_shareholding_section(st, *, ticker, chip_engine, get_state,
                                                     missing="缺項（級距缺列或佔比缺值）"))
                 sh_col3.metric("千張大戶人數", f"{shareholding_report['large_holder_count']:,}")
 
-                st.dataframe(_df_display(shareholding_report["tiers"]), width="stretch", hide_index=True)
+                _tiers = shareholding_report["tiers"]
                 _conc = shareholding_report.get("concentration") or {}
+                if _conc.get("status") != "ok":
+                    # v2.10.5：舊 session 報告無 concentration key 或
+                    # 比例欄空白時，現場由級距表重算，不整卡消失。
+                    try:
+                        from engines.shareholding_history import (
+                            tier_concentration as _tc)
+                        _conc = _tc(_tiers)
+                    except Exception:
+                        _conc = _conc or {}
+                try:
+                    import pandas as _pd
+                    _tiers = _tiers.copy()
+                    _pc = next((c for c in _tiers.columns
+                                if "占集保" in str(c) and "比例" in str(c)),
+                               None)
+                    if _pc and "股數" in _tiers.columns:
+                        _pv = _pd.to_numeric(
+                            _tiers[_pc].astype(str)
+                            .str.replace("%", "", regex=False)
+                            .str.replace(",", "", regex=False),
+                            errors="coerce")
+                        if _pv.notna().sum() == 0:
+                            _sh = _pd.to_numeric(
+                                _tiers["股數"].astype(str)
+                                .str.replace(",", "", regex=False),
+                                errors="coerce")
+                            if _sh[_sh > 0].sum() > 0:
+                                _tiers[_pc] = (
+                                    _sh / _sh[_sh > 0].sum() * 100).round(2)
+                except Exception:
+                    pass
+                st.dataframe(_df_display(_tiers), width="stretch", hide_index=True)
                 if _conc.get("status") == "ok":
                     _cc1, _cc2, _cc3 = st.columns(3)
                     _cc1.metric("級距 HHI 集中度", f"{_conc['hhi']:.4f}")
@@ -73,8 +105,9 @@ def render_shareholding_section(st, *, ticker, chip_engine, get_state,
                                 format_percent_value(_conc.get("retail_tier_pct"),
                                                      missing="缺項（無1-5級資料）"))
                     st.caption(f"ℹ️ {_conc['message']}（有效級距 {_conc['tiers_n']} 個）")
-                elif _conc:
-                    st.caption(f"ℹ️ {_conc.get('message', '集中度不可算。')}")
+                else:
+                    st.caption("ℹ️ 級距集中度不可算："
+                               f"{_conc.get('message', '級距資料不足')}")
                 for f in shareholding_report["flags"]:
                     st.markdown(f"- {f}")
 

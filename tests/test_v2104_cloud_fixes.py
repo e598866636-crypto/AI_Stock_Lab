@@ -1,4 +1,4 @@
-"""v2.10.4：HHI介面、TPEx OpenAPI替代、估值重試可達。"""
+"""v2.10.5：HHI介面、TPEx OpenAPI替代、估值重試可達。"""
 import sqlite3
 from pathlib import Path
 from engines.official_close_backfill import (
@@ -11,7 +11,7 @@ def test_hhi_wired_in_ui():
     ui = (ROOT / "engines/ui_stock_chip_sections.py").read_text(encoding="utf-8")
     assert "concentration" in ui and "級距 HHI 集中度" in ui
     assert "前三大級距累計" in ui and "散戶級距" in ui
-    assert "LOGIC_VERSION = 104" in ui
+    assert "LOGIC_VERSION = 105" in ui
 
 
 def test_tpex_openapi_parse_roc_date_and_mismatch():

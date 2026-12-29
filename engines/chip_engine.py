@@ -633,6 +633,13 @@ class ChipEngine:
             if cached is not None:
                 try:
                     cached_df = pd.DataFrame(cached["payload"]["records"])
+                    for _c in ("持股分級", "人數", "股數", "占集保庫存數比例%"):
+                        if _c in cached_df.columns:
+                            cached_df[_c] = pd.to_numeric(
+                                cached_df[_c].astype(str)
+                                .str.replace("%", "", regex=False)
+                                .str.replace(",", "", regex=False),
+                                errors="coerce")
                     persisted = ChipEngine._persist_shareholding_snapshot_history(cached_df, db_path=db_path)
                     if persisted.get("rows_saved", 0):
                         ChipEngine._last_fetch_error.pop("shareholding", None)
@@ -806,7 +813,7 @@ class ChipEngine:
             "date": date_fmt,
             "total_holders": total_holders,
             "total_shares": total_shares,
-            "tiers": detail_tiers[["級距", "人數", "股數", "占集保庫存數比例%"]].reset_index(drop=True),
+            "tiers": detail_tiers[["持股分級", "級距", "人數", "股數", "占集保庫存數比例%"]].reset_index(drop=True),
             "large_holder_pct": (round(large_holder_pct, 2)
                                  if large_holder_pct is not None else None),
             "large_holder_count": large_holder_count,

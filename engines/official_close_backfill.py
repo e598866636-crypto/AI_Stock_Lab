@@ -20,7 +20,7 @@ def backfill_official_bars(rows, bar_date, db_path=None):
                 conn.commit()  # 分批落庫：中途逾時不整批回滾
     return {"written":written,"skipped":skipped,"date":str(bar_date)[:10]}
 
-LOGIC_VERSION = 104  # v2.10.4 TPEx OpenAPI 替代來源＋失敗分類清單
+LOGIC_VERSION = 105  # v2.10.5 TPEx OpenAPI 替代來源＋失敗分類清單
 
 TPEX_OPENAPI_DAILY_CLOSE_URL = (
     "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes")
@@ -56,7 +56,7 @@ def parse_tpex_openapi_daily_rows(payload, day):
             return float(str(v).replace(",", ""))
         except (TypeError, ValueError):
             return None
-    rows, invalid = [], 0
+    rows, invalid, invalid_codes = [], 0, []
     for r in payload:
         if not isinstance(r, dict):
             continue
@@ -65,11 +65,29 @@ def parse_tpex_openapi_daily_rows(payload, day):
                       _num(r.get("Low")), _num(r.get("Close")))
         if not code or None in (o, h, l, c):
             invalid += 1
+            if code:
+                invalid_codes.append(code)
             continue
         rows.append({"code": code, "open": o, "high": h, "low": l,
                      "close": c, "volume": _num(r.get("TradingShares")) or 0})
     return rows, {"date": actual, "rows": len(rows), "invalid": invalid,
-                  "reason": None}
+                  "invalid_codes": invalid_codes, "reason": None}
+
+
+def _record_official_no_trade(codes, day, db_path=None, reason="official_invalid_or_no_trade"):
+    """官方表有列但 OHLC/收盤缺值（停牌/無成交）逐檔留痕，
+    classify_lagging 對該日排除並分列，不反覆觸發補同步。"""
+    codes = sorted({str(c).strip().upper() for c in codes or [] if str(c).strip()})
+    if not codes:
+        return 0
+    with sqlite3.connect(db_path or DEFAULT_DB_PATH) as conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS official_no_trade "
+                     "(ticker TEXT, date TEXT, reason TEXT, "
+                     "PRIMARY KEY(ticker,date))")
+        conn.executemany(
+            "INSERT OR REPLACE INTO official_no_trade VALUES(?,?,?)",
+            [(c, str(day)[:10], reason) for c in codes])
+    return len(codes)
 
 def fetch_and_backfill_official(day, db_path=None, session=None):
     """v2.9.93：自動更新實際串接——抓 TWSE/TPEx 官方收盤表（OHLCV）
@@ -90,6 +108,7 @@ def fetch_and_backfill_official(day, db_path=None, session=None):
              parse_tpex_daily_rows))
     total_written = total_skipped = 0
     missing, dates = [], {}
+    official_codes, invalid_codes = set(), set()
     fallback_used = []
     for market, url, params, parser in jobs:
         try:
@@ -109,15 +128,22 @@ def fetch_and_backfill_official(day, db_path=None, session=None):
                     _time.sleep(1 + _try)
             if getattr(resp, "raise_for_status", None):
                 resp.raise_for_status()
-            rows, meta = parser(resp.json(), day)
+            try:
+                rows, meta = parser(resp.json(), day, include_all=True)
+            except TypeError:
+                rows, meta = parser(resp.json(), day)
             dates[market] = meta["date"]
             if meta["date"] != day.isoformat():
                 raise ValueError(
                     f"官方表日期 {meta['date']} 非應有收盤日 {day}，不補寫")
+            official_codes.update(str(r.get("code")) for r in rows)
+            invalid_codes.update(meta.get("invalid_codes") or [])
+            _record_official_no_trade(meta.get("invalid_codes"),
+                                      meta["date"], db_path=db_path)
             res = backfill_official_bars(rows, meta["date"], db_path=db_path)
             total_written += res["written"]; total_skipped += res["skipped"]
         except Exception as exc:
-            # v2.10.4：上櫃主來源 525/逾時/日期不符時，改抓 TPEx
+            # v2.10.5：上櫃主來源 525/逾時/日期不符時，改抓 TPEx
             # OpenAPI 每日收盤快照替代（日期須等於應有收盤日）；
             # 替代也失敗才列缺項，兩來源失敗原因合併明示。
             if market == "上櫃":
@@ -131,6 +157,11 @@ def fetch_and_backfill_official(day, db_path=None, session=None):
                     if _meta2["reason"]:
                         raise ValueError(_meta2["reason"])
                     dates[market] = _meta2["date"]
+                    official_codes.update(str(r.get("code")) for r in _rows2)
+                    invalid_codes.update(_meta2.get("invalid_codes") or [])
+                    _record_official_no_trade(
+                        _meta2.get("invalid_codes"), _meta2["date"],
+                        db_path=db_path)
                     _res2 = backfill_official_bars(
                         _rows2, _meta2["date"], db_path=db_path)
                     total_written += _res2["written"]
@@ -147,17 +178,28 @@ def fetch_and_backfill_official(day, db_path=None, session=None):
                     continue
             missing.append(f"{market}官方收盤表缺項（{type(exc).__name__}: {str(exc)[:100]}）")
     # 失敗分類清單：補K後仍落後的 actionable 檔逐檔明示（上限 60）
-    still_lagging = []
+    still_lagging, still_details = [], []
     try:
         from engines.auto_update import classify_lagging
         _cl = classify_lagging(db_path or DEFAULT_DB_PATH, day.isoformat())
         still_lagging = _cl.get("actionable", [])[:60]
+        for _c in still_lagging:
+            if _c in invalid_codes:
+                _r = "官方表有列但無成交/OHLC缺值（停牌或無成交）"
+            elif _c in official_codes:
+                _r = "官方表有有效列但未寫入（既有列衝突/OHLC不齊）"
+            elif missing:
+                _r = "官方來源缺項，未能對應（見缺項原因）"
+            else:
+                _r = "官方收盤表無此代碼（新上市/市場別/代碼對應待查）"
+            still_details.append({"code": _c, "reason": _r})
     except Exception:
         still_lagging = []
     return {"written": total_written, "skipped": total_skipped,
             "date": day.isoformat(), "dates": dates,
             "missing_reasons": missing, "fallback_used": fallback_used,
             "still_lagging": still_lagging,
+            "still_lagging_details": still_details,
             "still_lagging_count": len(still_lagging)}
 
 
