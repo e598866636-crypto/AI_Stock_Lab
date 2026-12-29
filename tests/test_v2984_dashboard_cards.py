@@ -3,7 +3,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 def test_guard_thresholds():
     app=(ROOT/"app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.10.5"' in app
+    assert 'APP_VERSION = "v2.10.6"' in app
     # overview guard must exceed stale v82/v83 module logic
     assert app.count("min_logic_version=94)") >= 1
     ui=(ROOT/"engines/ui_overview_workspace.py").read_text(encoding="utf-8")
