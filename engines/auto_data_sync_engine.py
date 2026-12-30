@@ -43,7 +43,7 @@ ProgressCallback = Optional[Callable[[Dict[str, Any]], None]]
 class AutoDataSyncEngine:
     DEFAULT_DB_PATH = DatabaseEngine.DEFAULT_DB_PATH
     DEFAULT_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    LOGIC_VERSION = 111  # v2.11.1 同步狀態依歷史回填＋台北時間統一
+    LOGIC_VERSION = 111  # v2.11.2 同步狀態依歷史回填＋台北時間統一
     DEEP_BARS_MIN = 120  # 榜單納入門檻；低於此視為淺層須加深
     DOWNLOAD_WORKERS = 4  # 批次並行下載上限（寫入仍串行，防限速）
     DEFAULT_BATCH_SIZE = 25
@@ -218,7 +218,7 @@ class AutoDataSyncEngine:
 
     @classmethod
     def backfill_source_success_from_history(cls, db_path: Optional[str] = None) -> list:
-        """v2.11.1 啟動/讀取時依既有同步歷史回填來源成功紀錄。
+        """v2.11.2 啟動/讀取時依既有同步歷史回填來源成功紀錄。
 
         舊版 degraded 不寫 last_success，新版部署後若未觸發同步，
         「尚無成功紀錄」與歷史 DEGRADED 會永久殘留。本方法掃描
@@ -285,7 +285,7 @@ class AutoDataSyncEngine:
                         (source_key, "ok" if info["clean"] else "degraded",
                          info["finished_at"], info["finished_at"],
                          info["record_count"], info["source_data_date"],
-                         "依既有同步歷史回填成功紀錄（v2.11.1，未重新同步）"))
+                         "依既有同步歷史回填成功紀錄（v2.11.2，未重新同步）"))
                     filled.append(source_key)
                 elif not meta.get("last_success_at"):
                     new_status = ("ok" if info["clean"] and
@@ -297,7 +297,7 @@ class AutoDataSyncEngine:
                         "record_count=COALESCE(record_count,?), "
                         "source_data_date=COALESCE(source_data_date,?), "
                         "message=COALESCE(message,'') || '｜依既有同步歷史回填"
-                        "成功紀錄（v2.11.1，未重新同步）' WHERE source_key=?",
+                        "成功紀錄（v2.11.2，未重新同步）' WHERE source_key=?",
                         (new_status, info["finished_at"], info["record_count"],
                          info["source_data_date"], source_key))
                     filled.append(source_key)
@@ -321,11 +321,11 @@ class AutoDataSyncEngine:
         _recover = getattr(DatabaseEngine, "recover_stale_running_syncs", None)
         if callable(_recover):
             try:
-                # v2.11.1 起 last_attempt_at 統一台北時間，回收同鐘比較。
+                # v2.11.2 起 last_attempt_at 統一台北時間，回收同鐘比較。
                 _recover(db_path=db_path)
             except Exception:
                 logger.exception('suppressed exception in %s', __name__)
-        # v2.11.1：新版未觸發同步時，依既有歷史回填成功紀錄，
+        # v2.11.2：新版未觸發同步時，依既有歷史回填成功紀錄，
         # 不讓舊 DEGRADED／尚無成功紀錄永久殘留。
         try:
             cls.backfill_source_success_from_history(db_path=db_path)

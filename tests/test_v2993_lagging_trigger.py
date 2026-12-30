@@ -14,6 +14,6 @@ def test_no_lagging_no_run_when_fresh():
     assert not d["should_run"]
 def test_app_official_first_and_recalc():
     app=(ROOT/"app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.11.1"' in app
+    assert 'APP_VERSION = "v2.11.2"' in app
     assert app.index("fetch_and_backfill_official") < app.index("AutoDataSyncEngine.run(")
     assert "落後檔數 {_lag_round_before}" in app
