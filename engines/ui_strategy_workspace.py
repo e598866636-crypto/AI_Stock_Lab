@@ -7,13 +7,19 @@ _ensure_fresh_module／LOGIC_VERSION 守衛載入，防雲端熱重載舊模組
 ImportError。
 """
 
-LOGIC_VERSION = 95  # v2.11.7 補抓後重篩/漲跌缺項明示
+LOGIC_VERSION = 96  # v2.11.8 補抓後重篩/漲跌缺項明示
 
 
 def render_strategy_workspace(st, *, _auto_update_snapshot, _intraday_cached,
                               _df_display, display_text, _set_navigation_mode,
                               _render_wantgoo_links):
-    from engines.operation_desk import HORIZONS, RISK_RULES, attach_intraday_prices, select_picks
+    # v2.11.8：operation_desk 無守衛 from-import 會沿用雲端舊模組
+    # （近漲停/流動性新過濾未生效根源），強制 reload 至新邏輯。
+    import engines.operation_desk as _od
+    if getattr(_od, "LOGIC_VERSION", 0) < 118:
+        import importlib as _il_od; _od = _il_od.reload(_od)
+    HORIZONS, RISK_RULES = _od.HORIZONS, _od.RISK_RULES
+    attach_intraday_prices, select_picks = _od.attach_intraday_prices, _od.select_picks
     st.markdown("### 🎯 Anna 策略候選")
     st.caption("策略候選清單（Anna 依公開資料與量化條件篩選）")
     st.caption("Anna 從台股挑選短線／隔日沖／波段／長線候選，附理由、參考進場區間、參考停損、目標與失效條件。"
@@ -26,9 +32,9 @@ def render_strategy_workspace(st, *, _auto_update_snapshot, _intraday_cached,
         from engines.config import DEFAULT_DB_PATH as _DBP2
         _db_mtime2 = _os2.path.getmtime(_DBP2) if _os2.path.exists(_DBP2) else 0
         @st.cache_data(ttl=600, show_spinner=False)
-        def _desk_scan(_mtime):
+        def _desk_scan(_mtime, _logic):
             return _ts2.scan_cached_strength()
-        _scan = _desk_scan(_db_mtime2)
+        _scan = _desk_scan(_db_mtime2, LOGIC_VERSION)
         if _scan is not None and not _scan.empty:
             _fresh2 = _ts2.scan_freshness(_scan)
             if _fresh2["status"] == "stale":

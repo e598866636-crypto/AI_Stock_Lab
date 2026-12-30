@@ -59,7 +59,7 @@ def _qfii_row(code, name, issued, held, pct, reason=""):
 
 
 def test_sbl_parse_lots_and_adjustment_excluded():
-    assert LOGIC_VERSION == 117
+    assert LOGIC_VERSION == 118
     rows = parse_sbl_rows(_sbl_payload())
     assert [r["code"] for r in rows] == ["2330", "2317", "1101"]
     tsmc = rows[0]
