@@ -6,7 +6,7 @@
 最新日非代表日（眾數日）者排除並計數。條件逐項列示、不合成
 新分數；型態為狀態描述，非買賣建議，單根/單日型態需次日確認。
 """
-LOGIC_VERSION = 120  # v2.11.8
+LOGIC_VERSION = 121  # v2.11.8
 
 BOARDS = ("bullish_engulfing", "bearish_engulfing", "long_lower_shadow",
           "long_upper_shadow", "doji")

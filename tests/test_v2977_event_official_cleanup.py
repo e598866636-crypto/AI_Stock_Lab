@@ -9,8 +9,8 @@ APP = (ROOT / "app.py").read_text(encoding="utf-8")
 
 
 def test_version_synced():
-    assert 'APP_VERSION = "v2.12.0"' in APP
-    assert "v2.12.0" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.12.1"' in APP
+    assert "v2.12.1" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
     assert (ROOT / "CHANGELOG_v2.9.77.md").exists()
 
 
