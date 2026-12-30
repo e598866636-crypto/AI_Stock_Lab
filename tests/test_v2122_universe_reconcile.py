@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v2.12.5 母體對帳：非代表日在納入外、趨勢差額分列、一致快照。"""
+"""v2.12.6 母體對帳：非代表日在納入外、趨勢差額分列、一致快照。"""
 import sqlite3
 from pathlib import Path
 
@@ -52,7 +52,7 @@ def test_trend_universe_nonrep_split(tmp_path):
 def test_wiring_and_version():
     ui = (ROOT / "engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert "LOGIC_VERSION = 125" in ui and "universe_caption" in ui
+    assert "LOGIC_VERSION = 126" in ui and "universe_caption" in ui
     assert "snapshot_db_path" in ui and "_snap_path" in ui
     assert "949 vs" not in ui
-    assert 'APP_VERSION = "v2.12.5"' in app and "min_logic_version=125" in app
+    assert 'APP_VERSION = "v2.12.6"' in app and "min_logic_version=126" in app

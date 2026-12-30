@@ -9,7 +9,7 @@
 (3) 前高/收盤 >= 8 倍且近20日無量或收盤全平（停滯異常）。
 命中者排除並計數，代號全列回傳、UI 僅列前20並標示。
 """
-LOGIC_VERSION = 125
+LOGIC_VERSION = 126
 MAX_DAILY_MOVE_PCT = 11.0
 EXTREME_RATIO = 10.0
 STALE_RATIO = 8.0

@@ -84,10 +84,10 @@ def test_vol_ratio_none_displayed_explicitly():
 
 def test_version_and_guards():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.12.5"' in app
-    assert "min_logic_version=125" in app
+    assert 'APP_VERSION = "v2.12.6"' in app
+    assert "min_logic_version=126" in app
     assert "min_logic_version=96" in app
-    assert "v2.12.5" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert "v2.12.6" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
     sr = (ROOT / "engines/support_resistance_board.py").read_text(
         encoding="utf-8")
-    assert "LOGIC_VERSION = 125" in sr
+    assert "LOGIC_VERSION = 126" in sr

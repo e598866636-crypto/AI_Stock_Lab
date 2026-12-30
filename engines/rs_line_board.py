@@ -6,20 +6,20 @@ U/D Volume Ratio、歷史波動率百分位使用方式，原創實作。
 只用本機快取日K與 ^TWII；基準缺失明示不可算，不以舊值冒充。
 條件逐項列示、不合成新分數；狀態描述，非買賣建議。
 """
-LOGIC_VERSION = 125  # v2.11.8
+LOGIC_VERSION = 126  # v2.11.8
 
 BOARDS = ("rs_leading", "ud_volume", "low_vol_percentile")
 
 
 def _hv_percentile(close):
-    """HV20 今日值在過去252個HV20中的百分位；樣本不足回 (None, n)。"""
+    """HV20 今日值在近250個HV20（含今日恰250）中的百分位；樣本不足回 (None, n)。"""
     import numpy as np
     rets = np.log(close[1:] / close[:-1])
     if len(rets) < 40:
         return None, 0
     hv = np.array([rets[i - 19:i + 1].std(ddof=1) * (252 ** 0.5)
                    for i in range(19, len(rets))])
-    window = hv[-252:]
+    window = hv[-250:]
     if len(window) < 20:
         return None, len(window)
     pct = float((window <= window[-1]).mean() * 100)
@@ -96,6 +96,7 @@ def build_rs_line_boards(prices, names=None, min_bars=120, top_n=20):
             "距52週高%": round(dist_hi, 2) if dist_hi is not None else None,
             "漲跌量比50日": round(ud, 2) if ud is not None else None,
             "HV百分位": hv_pct, "HV樣本": hv_n,
+            "相對MA60%": round(float((close[-1] / ma60 - 1) * 100), 2) if ma60 > 0 else None,
             "日期": as_of,
             "_rs_lead": bool(rs_new_high and dist_hi is not None
                              and dist_hi <= -3),

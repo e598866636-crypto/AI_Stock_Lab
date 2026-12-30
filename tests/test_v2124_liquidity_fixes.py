@@ -18,7 +18,7 @@ def test_threshold_discriminates_and_zero_volume_disclosed():
     rows = _series("3333", 10.0, lambda i: 0 if i >= 125 else 50_000)
     rows += _series("4444", 10.0, lambda i: 5_000_000)
     r = build_liquidity_boards(pd.DataFrame(rows))
-    assert LOGIC_VERSION == 125
+    assert LOGIC_VERSION == 126
     low = r["boards"]["low_liquidity_amihud"]
     assert list(low["代號"]) == ["3333"]
     row = low.iloc[0]
@@ -40,5 +40,5 @@ def test_wiring_labels():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
     assert "低流動性高衝擊（Amihud≥0.20/億元" in ui
     assert "零量日不進Amihud分母" in ui and "前40日=近20日之前40個交易日" in ui
-    assert "LOGIC_VERSION = 125" in ui
-    assert 'APP_VERSION = "v2.12.5"' in app and "min_logic_version=125" in app
+    assert "LOGIC_VERSION = 126" in ui
+    assert 'APP_VERSION = "v2.12.6"' in app and "min_logic_version=126" in app

@@ -53,7 +53,7 @@ def test_partial_success_writes_last_success(tmp_path):
 def test_version_guards():
     app=(ROOT/"app.py").read_text(encoding="utf-8")
     ui=(ROOT/"engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.12.5"' in app and "min_logic_version=125" in app
-    assert "LOGIC_VERSION = 125" in ui
+    assert 'APP_VERSION = "v2.12.6"' in app and "min_logic_version=126" in app
+    assert "LOGIC_VERSION = 126" in ui
     assert "待下次同步驗證" in app and "台北時間" in app
     assert "跳空低開" in ui
