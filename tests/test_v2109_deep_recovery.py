@@ -1,4 +1,4 @@
-# v2.10.9 深度覆蓋恢復加速
+# v2.11.0 深度覆蓋恢復加速
 from datetime import datetime
 from engines.auto_update import auto_update_decision, ROUND_TICKERS, MAX_AUTO_ROUNDS, LOGIC_VERSION
 from engines.auto_data_sync_engine import AutoDataSyncEngine as E

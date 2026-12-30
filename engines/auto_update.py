@@ -26,13 +26,13 @@ try:
 except Exception:  # pragma: no cover
     TAIPEI_TZ = None
 
-LOGIC_VERSION = 109  # v2.10.9 深度恢復加速：每輪450檔/最多4輪＋進度預估
+LOGIC_VERSION = 109  # v2.11.0 深度恢復加速：每輪450檔/最多4輪＋進度預估
 MARKET_CLOSE = time(13, 30)          # 台股收盤（Asia/Taipei）
 DATA_READY_TIME = time(15, 0)        # 官方收盤資料公布寬限：13:30-15:00 官方日K/榜單未齊，不判全市場落後
 CACHE_TARGET_TICKERS = 850           # 全市場榜可用門檻（深度覆蓋檔數）
 DEEP_BARS_MIN = 120                  # 榜單納入門檻（K線根數）
-ROUND_TICKERS = 450                  # v2.10.9 每輪同步上限（批次並行下載後提高）
-MAX_AUTO_ROUNDS = 4                  # v2.10.9 自動輪替上限，達標/無成長即停
+ROUND_TICKERS = 450                  # v2.11.0 每輪同步上限（批次並行下載後提高）
+MAX_AUTO_ROUNDS = 4                  # v2.11.0 自動輪替上限，達標/無成長即停
 
 
 def taipei_now(now: Optional[datetime] = None) -> datetime:
@@ -164,7 +164,7 @@ def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
             pass
     need = (cache_gap > 0 or stale or lagging > 0) and not throttled
     if cache_gap > 0:
-        # v2.10.9：深度缺口大時規劃滿 4 輪×450 檔，單次互動容量
+        # v2.11.0：深度缺口大時規劃滿 4 輪×450 檔，單次互動容量
         # 1,800 檔足以由雲端重啟（深度≈66）一次補到 850 門檻；
         # app 達標/無成長即提前停止，不浪費。快取不足不受節流限制。
         rounds = MAX_AUTO_ROUNDS
@@ -190,7 +190,7 @@ def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
         "next_expected_update": next_expected_update(local).isoformat(timespec="minutes"),
         "checked_at": local.isoformat(timespec="seconds"),
         "publication_pending": publication_pending(local),
-        # v2.10.9 進度預估：以每輪 450 檔、85% 成功加深率估算
+        # v2.11.0 進度預估：以每輪 450 檔、85% 成功加深率估算
         # 尚需輪數（估計值，實際以每輪深度覆蓋變化為準）。
         "round_tickers": ROUND_TICKERS,
         "estimated_rounds_to_target": (

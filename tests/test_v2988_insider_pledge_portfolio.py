@@ -75,5 +75,5 @@ def test_portfolio_risk_concentration_correlation_limit():
 
 def test_version_88():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.10.9"' in app
-    assert "v2.10.9" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.11.0"' in app
+    assert "v2.11.0" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
