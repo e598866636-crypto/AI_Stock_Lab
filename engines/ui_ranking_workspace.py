@@ -7,7 +7,7 @@ ImportError。v2.9.73 另加排行結果條件簽章提示（舊數字不冒充�
 """
 import plotly.graph_objects as fgo
 
-LOGIC_VERSION = 112  # v2.11.2 K線型態榜（吞噬/長影線/十字星）
+LOGIC_VERSION = 113  # v2.11.3 全榜符合/顯示計數統一明示
 
 MIN_BOARD_UNIVERSE = 300  # 低於此母體，空結果不可解讀為全市場
 
@@ -28,6 +28,54 @@ def empty_board_message(label, eligible):
                 "全市場門檻），目前無符合股票；母體不足，"
                 "不可解讀為全市場結果。")
     return f"{label}：今日無符合股票（納入 {n} 檔，空結果、非資料缺項）。"
+
+
+def board_count_label(label, total, shown):
+    """榜單截斷明示：符合 X 檔、顯示 Y 檔（截斷時不可誤讀為全數）。"""
+    try:
+        total = max(0, int(total))
+    except (TypeError, ValueError):
+        total = shown
+    shown = max(0, int(shown or 0))
+    total = max(total, shown)
+    if total > shown:
+        return f"{label}（符合 {total} 檔・顯示前 {shown} 檔）"
+    return f"{label}（符合 {total} 檔・全數顯示）"
+
+
+def render_board_tabs(st, labels, result, df_display):
+    """統一渲染快取榜單分頁：分頁標題與表上 caption 皆標符合/顯示計數。
+
+    counts 缺失（舊模組）時以顯示列數為符合數並明示未提供截斷前總數，
+    不把截斷列數冒充全數。"""
+    boards = result.get("boards") or {}
+    counts = result.get("counts") or {}
+    eligible = result.get("eligible", 0)
+    titles = []
+    for key, label in labels.items():
+        shown = len(boards.get(key, []))
+        titles.append(board_count_label(label, counts.get(key, shown), shown)
+                      if key in counts else f"{label}（顯示 {shown} 檔）")
+    for tab, (key, label) in zip(st.tabs(titles), labels.items()):
+        with tab:
+            board = boards.get(key)
+            shown = 0 if board is None else len(board)
+            if key in counts:
+                st.caption(board_count_label(label, counts[key], shown)
+                           + "；排序取前段，截斷不代表其餘不符合。")
+            else:
+                st.caption(f"{label}：顯示 {shown} 檔"
+                           "（來源未提供截斷前符合總數）。")
+            if board is None or board.empty:
+                st.info(empty_board_message(label, eligible))
+            else:
+                st.dataframe(df_display(board), width="stretch",
+                             hide_index=True)
+                st.download_button(
+                    "⬇️ 下載本榜顯示列 (CSV)",
+                    data=board.to_csv(index=False).encode("utf-8-sig"),
+                    file_name=f"tqai_board_{key}.csv", mime="text/csv",
+                    key=f"dl_board_{key}_{abs(hash(label)) % 99999}")
 
 
 def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
@@ -162,14 +210,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
             _labels = {"new_high": "52週新高", "new_low": "52週新低",
                        "rel_volume": "相對量≥2倍", "gap_up": "跳空上漲≥3%",
                        "gap_down": "跳空下跌≤-3%"}
-            _tabs = st.tabs(list(_labels.values()))
-            for _tab, (_key, _label) in zip(_tabs, _labels.items()):
-                with _tab:
-                    _b = _ab["boards"][_key]
-                    if _b.empty:
-                        st.info(empty_board_message(_label, _ab['eligible']))
-                    else:
-                        st.dataframe(df_display(_b), width="stretch", hide_index=True)
+            render_board_tabs(st, _labels, _ab, df_display)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
             st.caption(f"異常榜單暫無法產生：{_e}")
     with st.expander("🧩 型態掃描（波動收縮・口袋樞紐・量縮回檔・樞紐突破）"):
@@ -178,7 +219,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "最新日非代表日（眾數日）者排除並計數；狀態描述、非買賣建議。")
         try:
             from engines import setup_scanner as _ss
-            if getattr(_ss, "LOGIC_VERSION", 0) < 101:
+            if getattr(_ss, "LOGIC_VERSION", 0) < 113:
                 import importlib; _ss = importlib.reload(_ss)
             @st.cache_data(ttl=600, show_spinner=False)
             def _ss_cached(_mtime):
@@ -190,14 +231,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                         "pocket_pivot": "口袋樞紐（上漲量>前10日下跌最大量）",
                         "quiet_pullback": "量縮回檔（守MA60・貼MA20・量比≤0.7）",
                         "pivot_breakout": "樞紐突破（收盤>20日高・相對量≥1.5）"}
-            _stabs = st.tabs(list(_slabels.values()))
-            for _tab, (_key, _label) in zip(_stabs, _slabels.items()):
-                with _tab:
-                    _b2 = _sb["boards"][_key]
-                    if _b2.empty:
-                        st.info(empty_board_message(_label, _sb['eligible']))
-                    else:
-                        st.dataframe(df_display(_b2), width="stretch", hide_index=True)
+            render_board_tabs(st, _slabels, _sb, df_display)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
             st.caption(f"型態掃描暫無法產生：{_e}")
     with st.expander("📈 RS 線領先榜（RS創高先行・漲跌量比・低波動百分位）"):
@@ -206,7 +240,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "HV百分位為歷史波動分位非隱含波動。狀態描述、非買賣建議。")
         try:
             from engines import rs_line_board as _rsb
-            if getattr(_rsb, "LOGIC_VERSION", 0) < 102:
+            if getattr(_rsb, "LOGIC_VERSION", 0) < 113:
                 import importlib; _rsb = importlib.reload(_rsb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _rsb_cached(_mtime):
@@ -220,14 +254,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                 _rlabels = {"rs_leading": "RS先行（RS創250日高・股價距52週高>3%）",
                             "ud_volume": "漲跌量比≥1.5且站上MA60",
                             "low_vol_percentile": "低波動百分位≤20且站上MA60"}
-                _rtabs = st.tabs(list(_rlabels.values()))
-                for _tab, (_key, _label) in zip(_rtabs, _rlabels.items()):
-                    with _tab:
-                        _b3 = _rb["boards"][_key]
-                        if _b3.empty:
-                            st.info(empty_board_message(_label, _rb['eligible']))
-                        else:
-                            st.dataframe(df_display(_b3), width="stretch", hide_index=True)
+                render_board_tabs(st, _rlabels, _rb, df_display)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
             st.caption(f"RS 線領先榜暫無法產生：{_e}")
     with st.expander("🔥 連漲連跌・乖離極端・量價背離（本機快取）"):
@@ -236,7 +263,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "最新日非代表日（眾數日）者排除並計數；狀態描述、非買賣建議。")
         try:
             from engines import momentum_streak_board as _msb
-            if getattr(_msb, "LOGIC_VERSION", 0) < 106:
+            if getattr(_msb, "LOGIC_VERSION", 0) < 113:
                 import importlib; _msb = importlib.reload(_msb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _msb_cached(_mtime):
@@ -247,14 +274,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
             _mlabels = {"up_streak": "連漲≥3天", "down_streak": "連跌≥3天",
                         "deviation_extreme": "乖離MA60絕對值≥15%",
                         "price_volume_divergence": "量價背離（20日新高/新低量縮）"}
-            _mtabs = st.tabs(list(_mlabels.values()))
-            for _tab, (_key, _label) in zip(_mtabs, _mlabels.items()):
-                with _tab:
-                    _b4 = _mb2["boards"][_key]
-                    if _b4.empty:
-                        st.info(empty_board_message(_label, _mb2['eligible']))
-                    else:
-                        st.dataframe(df_display(_b4), width="stretch", hide_index=True)
+            render_board_tabs(st, _mlabels, _mb2, df_display)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
             st.caption(f"連漲連跌榜暫無法產生：{_e}")
     with st.expander("🕳️ 未回補缺口・均線排列・均線糾結（本機快取）"):
@@ -266,7 +286,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "最新日非代表日（眾數日）者排除並計數；狀態描述、非買賣建議。")
         try:
             from engines import gap_ma_board as _gmb
-            if getattr(_gmb, "LOGIC_VERSION", 0) < 107:
+            if getattr(_gmb, "LOGIC_VERSION", 0) < 113:
                 import importlib; _gmb = importlib.reload(_gmb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _gmb_cached(_mtime):
@@ -279,14 +299,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                         "ma_bull_alignment": "均線多頭排列",
                         "ma_bear_alignment": "均線空頭排列",
                         "ma_convergence": "均線糾結（差距≤3%）"}
-            _gtabs = st.tabs(list(_glabels.values()))
-            for _tab, (_key, _label) in zip(_gtabs, _glabels.items()):
-                with _tab:
-                    _b5 = _gb["boards"][_key]
-                    if _b5.empty:
-                        st.info(empty_board_message(_label, _gb['eligible']))
-                    else:
-                        st.dataframe(df_display(_b5), width="stretch", hide_index=True)
+            render_board_tabs(st, _glabels, _gb, df_display)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
             st.caption(f"未回補缺口/均線榜暫無法產生：{_e}")
     with st.expander("📊 爆量長紅長黑・連續量增（本機快取）"):
@@ -298,7 +311,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "不合成新分數，最新日非代表日者排除並計數；狀態描述、非買賣建議。")
         try:
             from engines import volume_event_board as _veb
-            if getattr(_veb, "LOGIC_VERSION", 0) < 111:
+            if getattr(_veb, "LOGIC_VERSION", 0) < 113:
                 import importlib; _veb = importlib.reload(_veb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _veb_cached(_mtime):
@@ -308,14 +321,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                        f"（K線≥120根、排除ETF）｜非代表日排除 {_vb['excluded_nonrep']} 檔")
             _vlabels = {"volume_long_red": "爆量長紅", "volume_long_black": "爆量長黑",
                         "rising_volume_up": "連續量增上漲", "rising_volume_down": "連續量增下跌"}
-            _vtabs = st.tabs(list(_vlabels.values()))
-            for _tab, (_key, _label) in zip(_vtabs, _vlabels.items()):
-                with _tab:
-                    _b6 = _vb["boards"][_key]
-                    if _b6.empty:
-                        st.info(empty_board_message(_label, _vb['eligible']))
-                    else:
-                        st.dataframe(df_display(_b6), width="stretch", hide_index=True)
+            render_board_tabs(st, _vlabels, _vb, df_display)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
             st.caption(f"爆量量價榜暫無法產生：{_e}")
     with st.expander("🕯️ K線型態・吞噬・長影線・十字星（本機快取）"):
@@ -327,7 +333,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "最新日非代表日者排除並計數。")
         try:
             from engines import candlestick_board as _csb
-            if getattr(_csb, "LOGIC_VERSION", 0) < 112:
+            if getattr(_csb, "LOGIC_VERSION", 0) < 113:
                 import importlib; _csb = importlib.reload(_csb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _csb_cached(_mtime):
@@ -338,14 +344,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
             _clabels = {"bullish_engulfing": "多頭吞噬", "bearish_engulfing": "空頭吞噬",
                         "long_lower_shadow": "長下影線（支撐觀察）",
                         "long_upper_shadow": "長上影線（壓力觀察）", "doji": "十字星"}
-            _ctabs = st.tabs(list(_clabels.values()))
-            for _tab, (_key, _label) in zip(_ctabs, _clabels.items()):
-                with _tab:
-                    _b7 = _cb["boards"][_key]
-                    if _b7.empty:
-                        st.info(empty_board_message(_label, _cb['eligible']))
-                    else:
-                        st.dataframe(df_display(_b7), width="stretch", hide_index=True)
+            render_board_tabs(st, _clabels, _cb, df_display)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
             st.caption(f"K線型態榜暫無法產生：{_e}")
     with st.expander("🧾 官方榜單（借券・融資融券/券資比・外資持股比・ETF折溢價・月營收加速）"):
@@ -355,7 +354,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
         if st.button("抓取官方榜單", key="market_boards_btn"):
             try:
                 from engines import market_boards as _mb
-                if getattr(_mb, "LOGIC_VERSION", 0) < 107:
+                if getattr(_mb, "LOGIC_VERSION", 0) < 113:
                     import importlib; _mb = importlib.reload(_mb)
                 _boards = {}
                 _boards["sbl"] = _mb.fetch_sbl_board()
@@ -401,6 +400,9 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                         st.caption(f"資料日/時間 {data.get('date') or data.get('as_of') or data.get('revenue_month') or ''}｜{data.get('definition','')}"
                                    + (f"｜{data['fallback_note']}" if data.get("fallback_note") else ""))
                         rows = data.get(key) or []
+                        _total = (data.get("counts") or {}).get(key, len(rows))
+                        st.caption(board_count_label("本榜", _total, len(rows))
+                                   + "；排序取前段，截斷不代表其餘不符合。")
                         if rows:
                             import pandas as _pd
                             st.dataframe(df_display(_pd.DataFrame(rows)), width="stretch", hide_index=True)
@@ -417,6 +419,9 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                 if _qf.get("status") == "ok":
                     import pandas as _pd
                     st.caption(f"{_qf.get('previous_date','')} → {_qf.get('date','')}（pp 變化，絕對值排序）")
+                    st.caption(board_count_label(
+                        "外資持股比變化", _qf.get("compared", len(_qf.get("rows") or [])),
+                        len(_qf.get("rows") or [])))
                     if _qf.get("rows"):
                         st.dataframe(df_display(_pd.DataFrame(_qf["rows"])), width="stretch", hide_index=True)
                 else:
@@ -464,7 +469,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
 
             rk_col1, rk_col2 = st.columns(2)
             with rk_col1:
-                st.markdown(f"#### 🟢 {category} 買超前 N 名")
+                st.markdown(f"#### 🟢 {category} 買超（顯示前 {len(buy_df)} 名／上市 {rank_result['total_stocks']} 檔母體）")
                 st.dataframe(df_display(buy_df), width="stretch", hide_index=True)
                 st.download_button(
                     "⬇️ 下載買超名單 (CSV)",
@@ -474,7 +479,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                     key="dl_buy_csv",
                 )
             with rk_col2:
-                st.markdown(f"#### 🔴 {category} 賣超前 N 名")
+                st.markdown(f"#### 🔴 {category} 賣超（顯示前 {len(sell_df)} 名／上市 {rank_result['total_stocks']} 檔母體）")
                 st.dataframe(df_display(sell_df), width="stretch", hide_index=True)
                 st.download_button(
                     "⬇️ 下載賣超名單 (CSV)",

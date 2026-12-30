@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""K線型態榜：吞噬・長影線・十字星（v2.11.2）。
+"""K線型態榜：吞噬・長影線・十字星（v2.11.3）。
 
 概念借鏡公開工具 K 線型態使用方式（實體/影線比例、吞噬組合、
 量能與均線位置驗證），原創實作。只用本機快取日K（調整後口徑）；
 最新日非代表日（眾數日）者排除並計數。條件逐項列示、不合成
 新分數；型態為狀態描述，非買賣建議，單根/單日型態需次日確認。
 """
-LOGIC_VERSION = 112
+LOGIC_VERSION = 113  # v2.11.3 榜單符合/顯示計數
 
 BOARDS = ("bullish_engulfing", "bearish_engulfing", "long_lower_shadow",
           "long_upper_shadow", "doji")
@@ -16,7 +16,8 @@ def build_candlestick_boards(prices, names=None, min_bars=120, top_n=20):
     import pandas as pd
     names = names or {}
     empty = {"as_of": None, "eligible": 0, "excluded_nonrep": 0,
-             "boards": {k: pd.DataFrame() for k in BOARDS}}
+             "boards": {k: pd.DataFrame() for k in BOARDS},
+             "counts": {k: 0 for k in BOARDS}}
     if prices is None or len(prices) == 0:
         return empty
     df = prices.copy()
@@ -77,7 +78,10 @@ def build_candlestick_boards(prices, names=None, min_bars=120, top_n=20):
         return empty
     base = pd.DataFrame(rows)
 
+    _totals = []
+
     def _board(mask, sort_cols, ascending=False):
+        _totals.append(int(mask.sum()))
         out = base[mask].sort_values(sort_cols, ascending=ascending)
         return out.drop(columns=["_bull", "_bear"]).head(top_n).reset_index(drop=True)
 
@@ -103,7 +107,8 @@ def build_candlestick_boards(prices, names=None, min_bars=120, top_n=20):
     }
     _ = vr
     return {"as_of": as_of, "eligible": len(base),
-            "excluded_nonrep": excluded, "boards": boards}
+            "excluded_nonrep": excluded, "boards": boards,
+            "counts": dict(zip(boards, _totals))}
 
 
 def scan_candlestick_boards(db_path=None, top_n=20):

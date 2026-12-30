@@ -3,7 +3,7 @@
 吸收、原創實作。只用本機快取日K計算 52 週新高/新低、相對成交量、
 跳空缺口榜；最新日非榜單代表日（眾數日）的股票排除並計數明示，
 不把舊資料冒充今日異常。狀態描述，非買賣建議。"""
-LOGIC_VERSION = 103
+LOGIC_VERSION = 113  # v2.11.3 榜單符合/顯示計數
 
 
 def build_anomaly_board(prices, names=None, min_bars=120, top_n=20):
@@ -14,6 +14,8 @@ def build_anomaly_board(prices, names=None, min_bars=120, top_n=20):
     names = names or {}
     empty = {"as_of": None, "eligible": 0, "excluded_stale": 0,
              "boards": {k: pd.DataFrame() for k in
+                        ("new_high", "new_low", "rel_volume", "gap_up", "gap_down")},
+             "counts": {k: 0 for k in
                         ("new_high", "new_low", "rel_volume", "gap_up", "gap_down")}}
     if prices is None or len(prices) == 0:
         return empty
@@ -56,8 +58,12 @@ def build_anomaly_board(prices, names=None, min_bars=120, top_n=20):
         empty.update({"as_of": as_of, "excluded_stale": excluded})
         return empty
     base = pd.DataFrame(rows)
+    _totals = []
+
     def _board(mask, sort_col, ascending=False):
-        out = base[mask].sort_values(sort_col, ascending=ascending).head(top_n)
+        _sub = base[mask]
+        _totals.append(len(_sub))
+        out = _sub.sort_values(sort_col, ascending=ascending).head(top_n)
         return out.drop(columns=["_new_high", "_new_low"]).reset_index(drop=True)
     boards = {
         "new_high": _board(base["_new_high"], "漲跌%"),
@@ -67,7 +73,8 @@ def build_anomaly_board(prices, names=None, min_bars=120, top_n=20):
         "gap_down": _board(base["跳空%"].fillna(0) <= -3, "跳空%", ascending=True),
     }
     return {"as_of": as_of, "eligible": len(base),
-            "excluded_stale": excluded, "boards": boards}
+            "excluded_stale": excluded, "boards": boards,
+            "counts": dict(zip(boards, _totals))}
 
 
 def scan_anomaly_board(db_path=None, top_n=20):

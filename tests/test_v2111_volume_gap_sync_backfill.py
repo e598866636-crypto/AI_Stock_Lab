@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v2.11.2：爆量榜跳空分欄＋同步歷史回填＋台北時間。"""
+"""v2.11.3：爆量榜跳空分欄＋同步歷史回填＋台北時間。"""
 import json, pathlib, sqlite3
 import pandas as pd
 from engines.volume_event_board import build_volume_event_boards
@@ -53,7 +53,7 @@ def test_partial_success_writes_last_success(tmp_path):
 def test_version_guards():
     app=(ROOT/"app.py").read_text(encoding="utf-8")
     ui=(ROOT/"engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.11.2"' in app and "min_logic_version=112" in app
-    assert "LOGIC_VERSION = 112" in ui
+    assert 'APP_VERSION = "v2.11.3"' in app and "min_logic_version=113" in app
+    assert "LOGIC_VERSION = 113" in ui
     assert "待下次同步驗證" in app and "台北時間" in app
     assert "跳空低開" in ui

@@ -6,7 +6,7 @@ U/D Volume Ratio、歷史波動率百分位使用方式，原創實作。
 只用本機快取日K與 ^TWII；基準缺失明示不可算，不以舊值冒充。
 條件逐項列示、不合成新分數；狀態描述，非買賣建議。
 """
-LOGIC_VERSION = 103
+LOGIC_VERSION = 113  # v2.11.3 榜單符合/顯示計數
 
 BOARDS = ("rs_leading", "ud_volume", "low_vol_percentile")
 
@@ -32,7 +32,8 @@ def build_rs_line_boards(prices, names=None, min_bars=120, top_n=20):
     names = names or {}
     empty = {"as_of": None, "eligible": 0, "excluded_nonrep": 0,
              "benchmark_ok": False,
-             "boards": {k: pd.DataFrame() for k in BOARDS}}
+             "boards": {k: pd.DataFrame() for k in BOARDS},
+             "counts": {k: 0 for k in BOARDS}}
     if prices is None or len(prices) == 0:
         return empty
     df = prices.copy()
@@ -102,7 +103,10 @@ def build_rs_line_boards(prices, names=None, min_bars=120, top_n=20):
     base = pd.DataFrame(rows)
     flags = ["_rs_lead", "_ud", "_lowvol"]
 
+    _totals = []
+
     def _board(flag, sort_col, ascending=False):
+        _totals.append(int(base[flag].sum()))
         out = base[base[flag]].sort_values(sort_col, ascending=ascending)
         return out.drop(columns=flags).head(top_n).reset_index(drop=True)
 
@@ -113,7 +117,8 @@ def build_rs_line_boards(prices, names=None, min_bars=120, top_n=20):
     }
     return {"as_of": as_of, "eligible": len(base),
             "excluded_nonrep": excluded, "benchmark_ok": True,
-            "boards": boards}
+            "boards": boards,
+            "counts": dict(zip(boards, _totals))}
 
 
 def scan_rs_line_boards(db_path=None, top_n=20):

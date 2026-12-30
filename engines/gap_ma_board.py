@@ -7,7 +7,7 @@
 榜單明示）；最新日非代表日（眾數日）者排除並計數；條件逐項列示、
 不合成新分數；狀態描述，非買賣建議。
 """
-LOGIC_VERSION = 107
+LOGIC_VERSION = 113  # v2.11.3 榜單符合/顯示計數
 
 BOARDS = ("unfilled_gap_up", "unfilled_gap_down", "ma_bull_alignment",
           "ma_bear_alignment", "ma_convergence")
@@ -52,7 +52,8 @@ def build_gap_ma_boards(prices, names=None, min_bars=120, top_n=20):
     import pandas as pd
     names = names or {}
     empty = {"as_of": None, "eligible": 0, "excluded_nonrep": 0,
-             "boards": {k: pd.DataFrame() for k in BOARDS}}
+             "boards": {k: pd.DataFrame() for k in BOARDS},
+             "counts": {k: 0 for k in BOARDS}}
     if prices is None or len(prices) == 0:
         return empty
     df = prices.copy()
@@ -131,8 +132,11 @@ def build_gap_ma_boards(prices, names=None, min_bars=120, top_n=20):
     base = pd.DataFrame(rows)
     flags = [c for c in base.columns if c.startswith("_")]
 
+    _totals = []
+
     def _gap_board(prefix):
         sub = base[base[f"_{prefix}_days"].notna()].copy()
+        _totals.append(len(sub))
         sub = sub.sort_values(f"_{prefix}_dist",
                               ascending=(prefix == "up"))
         out = sub[["代號", "名稱", "收盤"]].copy()
@@ -146,6 +150,7 @@ def build_gap_ma_boards(prices, names=None, min_bars=120, top_n=20):
         return out.head(top_n).reset_index(drop=True)
 
     def _ma_board(mask, sort_col, ascending):
+        _totals.append(int(mask.sum()))
         out = base[mask].sort_values(sort_col, ascending=ascending)
         cols = ["代號", "名稱", "收盤", "MA5", "MA10", "MA20", "MA60",
                 "MA120", "均線差距%", "60日漲幅%", "量比20日", "日期"]
@@ -160,7 +165,8 @@ def build_gap_ma_boards(prices, names=None, min_bars=120, top_n=20):
                                     "_spread", True),
     }
     return {"as_of": as_of, "eligible": len(base),
-            "excluded_nonrep": excluded, "boards": boards}
+            "excluded_nonrep": excluded, "boards": boards,
+            "counts": dict(zip(boards, _totals))}
 
 
 def scan_gap_ma_boards(db_path=None, top_n=20):
