@@ -1,4 +1,4 @@
-"""v2.10.6：HHI介面、TPEx OpenAPI替代、估值重試可達。"""
+"""v2.10.7：HHI介面、TPEx OpenAPI替代、估值重試可達。"""
 import sqlite3
 from pathlib import Path
 from engines.official_close_backfill import (

@@ -50,6 +50,15 @@ ETF 折溢價、月營收加速。原創實作，只用官方公開端點，缺�
   極小基期公司官方年增% 可達數十萬 % 而佔據榜首（實測 11511），
   本模組不設任意門檻過濾，逐列附當月營收（千元）供判讀基期大小。
 
+- 融資融券彙總 TWSE MI_MARGN（selectType=STOCK，只含股票排 ETF，
+  2026-12-30 實測資料日 2026-12-29 共 1,069 列含合計）：新版格式
+  為 tables 兩表，[0]=信用交易統計、[1]=融資融券彙總，fields=
+  [代號,名稱,買進,賣出,現金償還,前日餘額,今日餘額,次一營業日限額,
+  買進,賣出,現券償還,前日餘額,今日餘額,次一營業日限額,資券互抵,註記]
+  （前段融資、後段融券，單位：張）；恆等式 融資 前日+買進-賣出
+  -現金償還=今日、融券 前日+賣出-買進-現券償還=今日，實測
+  1,068 檔全數成立，不成立列剔除並計數。舊版 data/fields 格式
+  已無資料（chip_engine 同步修復）。
 fetch 函數失敗一律回 {"status": "unavailable", "reason": ...}，
 不拋例外；getter 可注入（回傳已解析 JSON / 文字）供測試不打網路。
 """
@@ -61,16 +70,18 @@ from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
 
-LOGIC_VERSION = 100  # v2.10.0 營收榜名稱 clean_name 備援（創新板）
+LOGIC_VERSION = 107  # v2.10.7 融資融券彙總榜（MI_MARGN tables 格式）
 
 _TAIPEI = timezone(timedelta(hours=8))
-_UA = {"User-Agent": "TQAI/2.10.0 (official open data)"}
+_UA = {"User-Agent": "TQAI/2.10.7 (official open data)"}
 
 SBL_URL = ("https://www.twse.com.tw/rwd/zh/marginTrading/TWT93U"
            "?response=json&date={date}")
 QFII_URL = ("https://www.twse.com.tw/rwd/zh/fund/MI_QFIIS"
             "?response=json&date={date}&selectType=ALLBUT0999")
 ETF_NAV_URL = "https://mis.twse.com.tw/stock/data/all_etf.txt"
+MARGIN_URL = ("https://www.twse.com.tw/rwd/zh/marginTrading/MI_MARGN"
+              "?response=json&date={date}&selectType=STOCK")
 REVENUE_URLS = (
     "https://openapi.twse.com.tw/v1/opendata/t187ap05_L",
     "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O",
@@ -647,3 +658,165 @@ def fetch_revenue_acceleration_board(top_n=20, names=None, *, getter=None,
         return _unavailable(source, "月營收解析後無可用列", missing=missing,
                             acceleration=[], deceleration=[])
     return {**board, "source": source, "missing": missing}
+
+
+# ------------------------------------------------------------ 融資融券榜
+MARGIN_DEFINITION = ("融資增減（張）=融資今日餘額－前日餘額、增減%以"
+                     "前日餘額為分母；券資比%=融券今日餘額÷融資今日"
+                     "餘額×100（融資餘額≥1,000張才入券資比榜，避免"
+                     "小分母失真）；僅上市股票（selectType=STOCK，"
+                     "排 ETF），上櫃不在此來源、明示不冒充全市場")
+
+
+def parse_margin_rows(payload):
+    """純函數：MI_MARGN payload -> 融資融券列 list[dict]（單位：張）。
+
+    只認 tables 中 fields 含代號的融資融券彙總表；合計列
+    （代號空白）剔除；恆等式不成立列剔除（計數見
+    _parse_margin_rows_counted，供 fetch 層對帳明示）。
+    """
+    rows, _invalid = _parse_margin_rows_counted(payload)
+    return rows
+
+
+def _parse_margin_rows_counted(payload):
+    if not isinstance(payload, dict):
+        return [], 0
+    table = None
+    for t in payload.get("tables") or []:
+        if not isinstance(t, dict):
+            continue
+        fields = [str(f).strip() for f in (t.get("fields") or [])]
+        if "代號" in fields and len(fields) >= 14:
+            table = t
+            break
+    if table is None:
+        return [], 0
+    date = _normalize_date(payload.get("date"))
+    date = (f"{date[:4]}-{date[4:6]}-{date[6:]}" if date else None)
+    rows, invalid = [], 0
+    for raw in table.get("data") or []:
+        if not isinstance(raw, (list, tuple)) or len(raw) < 14:
+            invalid += 1
+            continue
+        code = str(raw[0]).strip()
+        if not code or code == "合計":
+            continue  # 合計列，非個股
+        vals = [_num(raw[i]) for i in range(2, 14)]
+        if any(v is None for v in vals):
+            invalid += 1
+            continue
+        (m_buy, m_sell, m_cash, m_prev, m_today, _m_limit,
+         s_buy, s_sell, s_repay, s_prev, s_today, _s_limit) = vals
+        if (m_prev + m_buy - m_sell - m_cash != m_today
+                or s_prev + s_sell - s_buy - s_repay != s_today):
+            invalid += 1
+            continue
+        rows.append({
+            "code": code,
+            "name": str(raw[1]).strip(),
+            "date": date,
+            "margin_buy_lots": int(m_buy),
+            "margin_sell_lots": int(m_sell),
+            "margin_prev_lots": int(m_prev),
+            "margin_balance_lots": int(m_today),
+            "margin_change_lots": int(m_today - m_prev),
+            "margin_change_pct": (round((m_today / m_prev - 1) * 100, 2)
+                                  if m_prev > 0 else None),
+            "short_prev_lots": int(s_prev),
+            "short_balance_lots": int(s_today),
+            "short_change_lots": int(s_today - s_prev),
+            "short_margin_ratio_pct": (round(s_today / m_today * 100, 2)
+                                       if m_today > 0 else None),
+        })
+    return rows, invalid
+
+
+def margin_boards(rows, top_n=20, invalid_rows=0):
+    """純函數：融資融券列 -> 融資增/減、融券增、券資比四榜。"""
+    rows = [r for r in (rows or []) if isinstance(r, dict)
+            and _num(r.get("margin_change_lots")) is not None]
+    n = _top_n(top_n)
+
+    def _sorted(sub, key):
+        return [dict(r) for r in sorted(sub, key=key)[:n]]
+
+    return {
+        "status": "ok" if rows else "empty",
+        "definition": MARGIN_DEFINITION,
+        "date": rows[0].get("date") if rows else None,
+        "eligible": len(rows),
+        "invalid_rows": int(invalid_rows or 0),
+        "margin_increase": _sorted(
+            (r for r in rows if r["margin_change_lots"] > 0),
+            lambda r: (-r["margin_change_lots"], r["code"])),
+        "margin_decrease": _sorted(
+            (r for r in rows if r["margin_change_lots"] < 0),
+            lambda r: (r["margin_change_lots"], r["code"])),
+        "short_increase": _sorted(
+            (r for r in rows if r["short_change_lots"] > 0),
+            lambda r: (-r["short_change_lots"], r["code"])),
+        "short_ratio": _sorted(
+            (r for r in rows
+             if r["margin_balance_lots"] >= 1000
+             and (r.get("short_margin_ratio_pct") or 0) >= 20),
+            lambda r: (-r["short_margin_ratio_pct"], r["code"])),
+    }
+
+
+def fetch_margin_board(date=None, top_n=20, *, getter=None, timeout=20):
+    """抓 MI_MARGN 並回融資融券四榜；未指定日期回退找最近已公布日。
+
+    融資融券約晚間才公布，今日未公布時依序回退前 5 個曆日，
+    榜單明示實際資料日與回退原因；全失敗回 unavailable，
+    不以空榜冒充。僅上市股票，上櫃不在此來源。
+    """
+    source = "TWSE 融資融券彙總 MI_MARGN（上市股票）"
+    ymd = _normalize_date(date)
+    if ymd is None:
+        return _unavailable(source, f"日期格式不符：{date!r}",
+                            margin_increase=[], margin_decrease=[],
+                            short_increase=[], short_ratio=[])
+    attempts = [ymd]
+    if date is None:
+        base = datetime.strptime(ymd, "%Y%m%d").date()
+        attempts += [(base - timedelta(days=i)).strftime("%Y%m%d")
+                     for i in range(1, 6)]
+    last_error = None
+    for attempt in attempts:
+        try:
+            payload = (getter or _default_get_json)(
+                MARGIN_URL.format(date=attempt), timeout=timeout)
+        except _FETCH_ERRORS as exc:
+            logger.warning("market_boards margin fetch failed %s: %s",
+                           attempt, type(exc).__name__)
+            last_error = _unavailable(
+                source, f"抓取失敗：{type(exc).__name__}", date=attempt)
+            continue
+        if not isinstance(payload, dict) or payload.get("stat") != "OK":
+            last_error = _unavailable(
+                source,
+                f"官方回傳非 OK：{(payload or {}).get('stat') or '無 stat'}",
+                date=attempt)
+            continue
+        rows, invalid = _parse_margin_rows_counted(payload)
+        board = margin_boards(rows, top_n=top_n, invalid_rows=invalid)
+        if board["status"] != "ok":
+            last_error = _unavailable(
+                source, "官方資料解析後無可用列（可能尚未公布或非交易日）",
+                date=attempt)
+            continue
+        result = {**board, "source": source,
+                  "date": board.get("date") or attempt}
+        if attempt != ymd:
+            result["requested_date"] = ymd
+            result["fallback_note"] = (
+                f"{ymd} 融資融券尚未公布（晚間公布），"
+                f"顯示最近已公布交易日 {attempt}")
+        return result
+    return {**(last_error or _unavailable(source, "抓取失敗")),
+            "date": ymd, "attempted_dates": attempts,
+            "reason": ((last_error or {}).get("reason", "抓取失敗")
+                       + f"；已嘗試 {attempts[0]}~{attempts[-1]} 皆未公布"),
+            "margin_increase": [], "margin_decrease": [],
+            "short_increase": [], "short_ratio": []}

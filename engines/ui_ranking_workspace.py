@@ -7,7 +7,7 @@ ImportError。v2.9.73 另加排行結果條件簽章提示（舊數字不冒充�
 """
 import plotly.graph_objects as fgo
 
-LOGIC_VERSION = 106  # v2.10.6 連漲連跌/乖離/量價背離榜
+LOGIC_VERSION = 107  # v2.10.7 未回補缺口/均線排列糾結＋融資融券榜
 
 
 def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
@@ -237,17 +237,50 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                         st.dataframe(df_display(_b4), width="stretch", hide_index=True)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
             st.caption(f"連漲連跌榜暫無法產生：{_e}")
-    with st.expander("🧾 官方榜單（借券加空/回補・外資持股比變化・ETF折溢價・月營收加速）"):
+    with st.expander("🕳️ 未回補缺口・均線排列・均線糾結（本機快取）"):
+        st.caption("概念借鏡公開工具跳空缺口支撐壓力、均線多空排列與均線糾結使用方式，"
+                   "原創實作：近60根內寬度≥1%且未回補缺口（調整後口徑，"
+                   "除權息缺口已被調整、不等於原始成交缺口）、"
+                   "收盤>MA5>10>20>60>120且MA60上彎（空頭排列反之）、"
+                   "MA5/10/20/60差距≤3%糾結；條件逐項列示不合成新分數，"
+                   "最新日非代表日（眾數日）者排除並計數；狀態描述、非買賣建議。")
+        try:
+            from engines import gap_ma_board as _gmb
+            if getattr(_gmb, "LOGIC_VERSION", 0) < 107:
+                import importlib; _gmb = importlib.reload(_gmb)
+            @st.cache_data(ttl=600, show_spinner=False)
+            def _gmb_cached(_mtime):
+                return _gmb.scan_gap_ma_boards()
+            _gb = _gmb_cached(_db_mtime)
+            st.caption(f"榜單代表日 {_gb['as_of'] or '無'}｜納入 {_gb['eligible']} 檔"
+                       f"（K線≥120根、排除ETF）｜非代表日排除 {_gb['excluded_nonrep']} 檔")
+            _glabels = {"unfilled_gap_up": "向上未回補缺口（支撐觀察，近緣近者先）",
+                        "unfilled_gap_down": "向下未回補缺口（壓力觀察，近緣近者先）",
+                        "ma_bull_alignment": "均線多頭排列",
+                        "ma_bear_alignment": "均線空頭排列",
+                        "ma_convergence": "均線糾結（差距≤3%）"}
+            _gtabs = st.tabs(list(_glabels.values()))
+            for _tab, (_key, _label) in zip(_gtabs, _glabels.items()):
+                with _tab:
+                    _b5 = _gb["boards"][_key]
+                    if _b5.empty:
+                        st.info(f"{_label}：今日無符合股票（空結果、非資料缺項）。")
+                    else:
+                        st.dataframe(df_display(_b5), width="stretch", hide_index=True)
+        except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
+            st.caption(f"未回補缺口/均線榜暫無法產生：{_e}")
+    with st.expander("🧾 官方榜單（借券・融資融券/券資比・外資持股比・ETF折溢價・月營收加速）"):
         st.caption("TWSE/MIS 官方公開資料原創計算；借券淨額=賣出-還券（排除調整）、"
                    "外資持股比變化需每日快照累積兩日、ETF 為預估淨值折溢價、"
                    "營收加速=年增-累計年增。狀態描述非買賣建議，缺項明示。")
         if st.button("抓取官方榜單", key="market_boards_btn"):
             try:
                 from engines import market_boards as _mb
-                if getattr(_mb, "LOGIC_VERSION", 0) < 100:
+                if getattr(_mb, "LOGIC_VERSION", 0) < 107:
                     import importlib; _mb = importlib.reload(_mb)
                 _boards = {}
                 _boards["sbl"] = _mb.fetch_sbl_board()
+                _boards["margin"] = _mb.fetch_margin_board()
                 _boards["etf"] = _mb.fetch_etf_premium_board()
                 _rev_names = {}
                 import sqlite3 as _sq_r
@@ -275,7 +308,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                 st.caption(f"官方榜單暫無法產生：{_e}")
         _b = st.session_state.get("market_boards")
         if _b:
-            _tabs = st.tabs(["借券加空", "借券回補", "外資持股比變化", "ETF溢價", "ETF折價", "營收加速"])
+            _tabs = st.tabs(["借券加空", "借券回補", "融資增加", "融資減少", "融券增加", "券資比高", "外資持股比變化", "ETF溢價", "ETF折價", "營收加速"])
             def _show(tab, data, key, empty):
                 with tab:
                     if not isinstance(data, dict) or data.get("status") not in ("ok", "accumulating"):
@@ -296,8 +329,12 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                             st.info(empty)
             _show(_tabs[0], _b.get("sbl"), "shorting", "借券加空榜無資料")
             _show(_tabs[1], _b.get("sbl"), "covering", "借券回補榜無資料")
+            _show(_tabs[2], _b.get("margin"), "margin_increase", "融資增加榜無資料（僅上市）")
+            _show(_tabs[3], _b.get("margin"), "margin_decrease", "融資減少榜無資料（僅上市）")
+            _show(_tabs[4], _b.get("margin"), "short_increase", "融券增加榜無資料（僅上市）")
+            _show(_tabs[5], _b.get("margin"), "short_ratio", "券資比榜無資料（僅上市）")
             _qf = _b.get("qfii") or {}
-            with _tabs[2]:
+            with _tabs[6]:
                 if _qf.get("status") == "ok":
                     import pandas as _pd
                     st.caption(f"{_qf.get('previous_date','')} → {_qf.get('date','')}（pp 變化，絕對值排序）")
@@ -305,9 +342,9 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                         st.dataframe(df_display(_pd.DataFrame(_qf["rows"])), width="stretch", hide_index=True)
                 else:
                     st.info("外資持股比變化：快照累積中（每日快照入口累積兩日後顯示），不編造。")
-            _show(_tabs[3], _b.get("etf"), "premium", "ETF溢價榜無資料")
-            _show(_tabs[4], _b.get("etf"), "discount", "ETF折價榜無資料")
-            _show(_tabs[5], _b.get("rev"), "acceleration", "營收加速榜無資料")
+            _show(_tabs[7], _b.get("etf"), "premium", "ETF溢價榜無資料")
+            _show(_tabs[8], _b.get("etf"), "discount", "ETF折價榜無資料")
+            _show(_tabs[9], _b.get("rev"), "acceleration", "營收加速榜無資料")
     render_wantgoo_links(keys={"industry","ranking","adl","foreign_rank","major_rank","dividend_yield"})
     st.divider()
     if rank_btn:

@@ -1,4 +1,4 @@
-"""v2.10.6：連漲連跌・乖離極端・量價背離榜。"""
+"""v2.10.7：連漲連跌・乖離極端・量價背離榜。"""
 from pathlib import Path
 
 import pandas as pd
@@ -64,10 +64,10 @@ def test_nonrep_excluded_and_empty():
 
 def test_version_and_ui_wiring():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.10.6"' in app
-    assert "min_logic_version=106" in app
+    assert 'APP_VERSION = "v2.10.7"' in app
+    assert "min_logic_version=107" in app
     ui = (ROOT / "engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
-    assert "LOGIC_VERSION = 106" in ui
+    assert "LOGIC_VERSION = 107" in ui
     assert "momentum_streak_board" in ui and "連漲連跌" in ui
     eng = (ROOT / "engines/momentum_streak_board.py").read_text(encoding="utf-8")
     assert "LOGIC_VERSION = 106" in eng
