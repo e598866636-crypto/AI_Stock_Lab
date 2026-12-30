@@ -8,7 +8,7 @@ ER20=|20日淨變動|/20日每日|變動|總和（0~1，越高路徑越直，
 非預測分數）。條件逐項列示、不合成新分數；狀態描述非買賣建議。
 異常列排除同九榜共用口徑（engines.anomaly_filter）。
 """
-LOGIC_VERSION = 123  # v2.12.1 多週期動能一致性/趨勢效率榜
+LOGIC_VERSION = 124  # v2.12.1 多週期動能一致性/趨勢效率榜
 BOARDS = ("all_horizon_up", "all_horizon_down",
           "short_strong_long_weak", "trend_efficiency")
 

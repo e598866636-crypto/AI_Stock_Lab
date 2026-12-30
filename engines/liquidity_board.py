@@ -1,14 +1,20 @@
 # -*- coding: utf-8 -*-
-"""流動性・衝擊成本榜（v2.12.3）。
+"""流動性・衝擊成本榜（v2.12.4）。
 
 概念借鏡公開文獻 Amihud 非流動性指標與成交值/零量天數使用方式，
 原創實作。只用本機快取調整後日K：Amihud20=近20日平均
 |日報酬|/成交值（億元），越高單位成交值造成的價格衝擊越大；
 成交值以收盤價×成交股數估計（調整後口徑，明示非官方成交值）。
+單位鑑別：Amihud 以「每億元成交值」計，|日報酬|2%÷成交值0.1億元=0.20，
+故低流動性高衝擊門檻 Amihud≥0.20 且均成交值<0.5億元（舊門檻0.05
+在成交值<1億母體幾乎全數通過、無鑑別力）。零量日（成交值0）不進
+Amihud 分母與平均天數，另以近20日零量天數揭露；前40日均成交值=
+近20日之前40個交易日（第-60至-21根），改善榜另設基期下限
+前40日均成交值≥0.1億元，避免極小基期倍數灌水。
 條件逐項列示、不合成新分數；狀態描述非買賣建議。
 異常列排除同共用口徑（engines.anomaly_filter）。
 """
-LOGIC_VERSION = 123  # v2.12.3 流動性/衝擊成本榜
+LOGIC_VERSION = 124  # v2.12.4 流動性榜門檻/精度/口徑修正
 BOARDS = ("high_liquidity", "low_liquidity_amihud",
           "liquidity_improving", "zero_volume_risk")
 
@@ -73,13 +79,14 @@ def build_liquidity_boards(prices, names=None, min_bars=120, top_n=20):
             "代號": str(ticker), "名稱": names.get(str(ticker), ""),
             "收盤": round(float(c[-1]), 2),
             "漲跌%（對前收）": round(float((c[-1] / c[-2] - 1) * 100), 2),
-            "近20日均成交值估計(億元)": round(amt20, 3),
-            "前40日均成交值估計(億元)": round(amt_prev, 3),
+            "近20日均成交值估計(億元)": round(amt20, 4),
+            "前40日均成交值估計(億元)": round(amt_prev, 4),
             "成交值變化倍數": (round(amt20 / amt_prev, 2)
                                if amt_prev > 0 else None),
-            "Amihud非流動性20": (round(amihud, 4)
+            "Amihud非流動性20(每億元)": (round(amihud, 6)
                                   if amihud is not None else None),
             "近20日零量天數": zero20,
+            "Amihud計算天數(排除零量日)": len(ratios),
             "量比20日": round(vol_ratio, 2) if vol_ratio is not None else None,
             "日期": as_of,
         })
@@ -103,14 +110,15 @@ def build_liquidity_boards(prices, names=None, min_bars=120, top_n=20):
         "high_liquidity": _board(
             base["近20日均成交值估計(億元)"] >= 5,
             ["近20日均成交值估計(億元)"], [False]),
-        # 低流動性衝擊：Amihud≥0.05 且均成交值<1億元
+        # 低流動性高衝擊：Amihud≥0.20/億元 且均成交值<0.5億元
         "low_liquidity_amihud": _board(
-            (base["Amihud非流動性20"] >= 0.05)
-            & (base["近20日均成交值估計(億元)"] < 1),
-            ["Amihud非流動性20"], [False]),
-        # 流動性改善：成交值倍數≥2 且均成交值≥0.5億元
+            (base["Amihud非流動性20(每億元)"] >= 0.20)
+            & (base["近20日均成交值估計(億元)"] < 0.5),
+            ["Amihud非流動性20(每億元)"], [False]),
+        # 流動性改善：倍數≥2、均成交值≥0.5億、基期前40日≥0.1億
         "liquidity_improving": _board(
             (base["成交值變化倍數"] >= 2)
+            & (base["前40日均成交值估計(億元)"] >= 0.1)
             & (base["近20日均成交值估計(億元)"] >= 0.5),
             ["成交值變化倍數"], [False]),
         # 零量風險：近20日零量≥3天

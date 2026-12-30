@@ -1,4 +1,4 @@
-"""v2.12.3 多週期動能一致性・趨勢效率榜測試。"""
+"""v2.12.4 多週期動能一致性・趨勢效率榜測試。"""
 import pathlib
 import pandas as pd
 from engines.multi_horizon_momentum_board import build_multi_horizon_boards, LOGIC_VERSION
@@ -38,9 +38,9 @@ def test_boards_and_anomaly_exclusion():
 def test_empty_and_wiring():
     r = build_multi_horizon_boards(pd.DataFrame())
     assert r["eligible"] == 0 and all(v == 0 for v in r["counts"].values())
-    assert LOGIC_VERSION == 123
+    assert LOGIC_VERSION == 124
     ui = (ROOT / "engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
-    assert "multi_horizon_momentum_board" in ui and "LOGIC_VERSION = 123" in ui
+    assert "multi_horizon_momentum_board" in ui and "LOGIC_VERSION = 124" in ui
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.12.3"' in app and "min_logic_version=123" in app
-    assert "v2.12.3" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.12.4"' in app and "min_logic_version=124" in app
+    assert "v2.12.4" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
