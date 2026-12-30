@@ -5,7 +5,7 @@
 只用本機快取日K；最新日非代表日（眾數日）者排除並計數。
 條件逐項列示、不合成新分數；狀態描述，非買賣建議。
 """
-LOGIC_VERSION = 106
+LOGIC_VERSION = 113  # v2.11.3 榜單符合/顯示計數
 
 BOARDS = ("up_streak", "down_streak", "deviation_extreme",
           "price_volume_divergence")
@@ -39,7 +39,8 @@ def build_momentum_streak_boards(prices, names=None, min_bars=120,
     import pandas as pd
     names = names or {}
     empty = {"as_of": None, "eligible": 0, "excluded_nonrep": 0,
-             "boards": {k: pd.DataFrame() for k in BOARDS}}
+             "boards": {k: pd.DataFrame() for k in BOARDS},
+             "counts": {k: 0 for k in BOARDS}}
     if prices is None or len(prices) == 0:
         return empty
     df = prices.copy()
@@ -99,7 +100,10 @@ def build_momentum_streak_boards(prices, names=None, min_bars=120,
     base = pd.DataFrame(rows)
     flags = ["_dir", "_dev_abs"]
 
+    _totals = []
+
     def _board(mask, sort_cols, ascending=False):
+        _totals.append(int(mask.sum()))
         out = base[mask].sort_values(sort_cols, ascending=ascending)
         return out.drop(columns=flags).head(top_n).reset_index(drop=True)
 
@@ -114,7 +118,8 @@ def build_momentum_streak_boards(prices, names=None, min_bars=120,
                                           "量比20日", True),
     }
     return {"as_of": as_of, "eligible": len(base),
-            "excluded_nonrep": excluded, "boards": boards}
+            "excluded_nonrep": excluded, "boards": boards,
+            "counts": dict(zip(boards, _totals))}
 
 
 def scan_momentum_streak_boards(db_path=None, top_n=20):

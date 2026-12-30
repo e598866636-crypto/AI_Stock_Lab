@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v2.11.2：爆量長紅長黑・連續量增榜＋同步狀態一致性。"""
+"""v2.11.3：爆量長紅長黑・連續量增榜＋同步狀態一致性。"""
 import pathlib
 
 import pandas as pd
@@ -49,12 +49,12 @@ def test_empty_universe():
 def test_version_and_guards():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
     ui = (ROOT / "engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.11.2"' in app
-    assert "min_logic_version=112" in app
-    assert "LOGIC_VERSION = 112" in ui
+    assert 'APP_VERSION = "v2.11.3"' in app
+    assert "min_logic_version=113" in app
+    assert "LOGIC_VERSION = 113" in ui
     assert "volume_event_board" in ui
-    assert "TQAI Pro Enterprise v2.11.2" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
-    assert "v2.11.2" in (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "v2.11.2" in (ROOT / "替換說明.md").read_text(encoding="utf-8")
+    assert "TQAI Pro Enterprise v2.11.3" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert "v2.11.3" in (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "v2.11.3" in (ROOT / "替換說明.md").read_text(encoding="utf-8")
     sync = (ROOT / "engines/auto_data_sync_engine.py").read_text(encoding="utf-8")
     assert "status_reason" in sync and "warnings" in sync

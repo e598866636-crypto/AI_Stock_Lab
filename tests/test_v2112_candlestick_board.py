@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v2.11.2 K線型態榜測試。"""
+"""v2.11.3 K線型態榜測試。"""
 import pathlib
 
 import pandas as pd
@@ -53,10 +53,10 @@ def test_nonrep_excluded_and_empty():
 
 
 def test_version_and_wiring():
-    assert LOGIC_VERSION == 112
+    assert LOGIC_VERSION == 113
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.11.2"' in app
-    assert "min_logic_version=112)" in app
+    assert 'APP_VERSION = "v2.11.3"' in app
+    assert "min_logic_version=113)" in app
     ui = (ROOT / "engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
-    assert "candlestick_board" in ui and "LOGIC_VERSION = 112" in ui
-    assert "v2.11.2" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert "candlestick_board" in ui and "LOGIC_VERSION = 113" in ui
+    assert "v2.11.3" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")

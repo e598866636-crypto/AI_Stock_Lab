@@ -70,7 +70,7 @@ from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
 
-LOGIC_VERSION = 107  # v2.10.8 融資融券彙總榜（MI_MARGN tables 格式）
+LOGIC_VERSION = 113  # v2.11.3 官方榜符合/顯示計數
 
 _TAIPEI = timezone(timedelta(hours=8))
 _UA = {"User-Agent": "TQAI/2.10.7 (official open data)"}
@@ -191,10 +191,11 @@ def sbl_boards(rows, top_n=20):
     rows = [r for r in (rows or []) if isinstance(r, dict)
             and _num(r.get("net_lots")) is not None]
     n = _top_n(top_n)
-    shorting = sorted((dict(r) for r in rows if r["net_lots"] > 0),
-                      key=lambda r: (-r["net_lots"], r["code"]))[:n]
-    covering = sorted((dict(r) for r in rows if r["net_lots"] < 0),
-                      key=lambda r: (r["net_lots"], r["code"]))[:n]
+    _short_all = sorted((dict(r) for r in rows if r["net_lots"] > 0),
+                        key=lambda r: (-r["net_lots"], r["code"]))
+    _cover_all = sorted((dict(r) for r in rows if r["net_lots"] < 0),
+                        key=lambda r: (r["net_lots"], r["code"]))
+    shorting, covering = _short_all[:n], _cover_all[:n]
     return {
         "status": "ok" if rows else "empty",
         "definition": SBL_DEFINITION,
@@ -203,6 +204,7 @@ def sbl_boards(rows, top_n=20):
         "unchanged": sum(1 for r in rows if r["net_lots"] == 0),
         "shorting": shorting,   # 加空榜
         "covering": covering,   # 回補榜
+        "counts": {"shorting": len(_short_all), "covering": len(_cover_all)},
     }
 
 
@@ -327,6 +329,8 @@ def foreign_holding_change(today, prior=None, top_n=20):
                            key=lambda r: (-r["change_pp"], r["code"]))[:n],
         "decrease": sorted((r for r in changes if r["change_pp"] < 0),
                            key=lambda r: (r["change_pp"], r["code"]))[:n],
+        "counts": {"increase": sum(1 for r in changes if r["change_pp"] > 0),
+                   "decrease": sum(1 for r in changes if r["change_pp"] < 0)},
     }
 
 
@@ -411,6 +415,8 @@ def etf_premium_board(rows, top_n=20):
                           key=lambda r: (-r["premium_pct"], r["code"]))[:n],
         "discount": sorted((r for r in eligible if r["premium_pct"] < 0),
                            key=lambda r: (r["premium_pct"], r["code"]))[:n],
+        "counts": {"premium": sum(1 for r in eligible if r["premium_pct"] > 0),
+                   "discount": sum(1 for r in eligible if r["premium_pct"] < 0)},
     }
 
 
@@ -478,6 +484,10 @@ def revenue_acceleration_board(rev_dict, top_n=20, names=None):
         "deceleration": sorted(
             (r for r in rows if r["acceleration_pp"] < 0),
             key=lambda r: _sort_key(r, 1))[:n],
+        "counts": {"acceleration": sum(1 for r in rows
+                                       if r["acceleration_pp"] > 0),
+                   "deceleration": sum(1 for r in rows
+                                       if r["acceleration_pp"] < 0)},
     }
 
 
@@ -738,8 +748,12 @@ def margin_boards(rows, top_n=20, invalid_rows=0):
             and _num(r.get("margin_change_lots")) is not None]
     n = _top_n(top_n)
 
-    def _sorted(sub, key):
-        return [dict(r) for r in sorted(sub, key=key)[:n]]
+    _counts = {}
+
+    def _sorted(name, sub, key):
+        _all = sorted(sub, key=key)
+        _counts[name] = len(_all)
+        return [dict(r) for r in _all[:n]]
 
     return {
         "status": "ok" if rows else "empty",
@@ -747,20 +761,21 @@ def margin_boards(rows, top_n=20, invalid_rows=0):
         "date": rows[0].get("date") if rows else None,
         "eligible": len(rows),
         "invalid_rows": int(invalid_rows or 0),
-        "margin_increase": _sorted(
+        "margin_increase": _sorted("margin_increase",
             (r for r in rows if r["margin_change_lots"] > 0),
             lambda r: (-r["margin_change_lots"], r["code"])),
-        "margin_decrease": _sorted(
+        "margin_decrease": _sorted("margin_decrease",
             (r for r in rows if r["margin_change_lots"] < 0),
             lambda r: (r["margin_change_lots"], r["code"])),
-        "short_increase": _sorted(
+        "short_increase": _sorted("short_increase",
             (r for r in rows if r["short_change_lots"] > 0),
             lambda r: (-r["short_change_lots"], r["code"])),
-        "short_ratio": _sorted(
+        "short_ratio": _sorted("short_ratio",
             (r for r in rows
              if r["margin_balance_lots"] >= 1000
              and (r.get("short_margin_ratio_pct") or 0) >= 20),
             lambda r: (-r["short_margin_ratio_pct"], r["code"])),
+        "counts": _counts,
     }
 
 

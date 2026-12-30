@@ -3,7 +3,7 @@
 Pocket Pivot、量縮回檔、樞紐突破使用方式，原創實作。只用本機
 快取日K，條件逐項列示、不合成新分數；最新日非代表日（眾數日）者排除並
 計數明示。狀態描述，非買賣建議。"""
-LOGIC_VERSION = 103
+LOGIC_VERSION = 113  # v2.11.3 榜單符合/顯示計數
 
 BOARDS = ("volatility_contraction", "pocket_pivot",
           "quiet_pullback", "pivot_breakout")
@@ -15,7 +15,8 @@ def build_setup_boards(prices, names=None, min_bars=120, top_n=20):
     import pandas as pd
     names = names or {}
     empty = {"as_of": None, "eligible": 0, "excluded_stale": 0,
-             "boards": {k: pd.DataFrame() for k in BOARDS}}
+             "boards": {k: pd.DataFrame() for k in BOARDS},
+             "counts": {k: 0 for k in BOARDS}}
     if prices is None or len(prices) == 0:
         return empty
     df = prices.copy()
@@ -90,7 +91,10 @@ def build_setup_boards(prices, names=None, min_bars=120, top_n=20):
     base = pd.DataFrame(rows)
     flags = ["_vc", "_pp", "_qp", "_pb"]
 
+    _totals = []
+
     def _board(flag, sort_col, ascending=True):
+        _totals.append(int(base[flag].sum()))
         out = base[base[flag]].sort_values(sort_col, ascending=ascending)
         return out.drop(columns=flags).head(top_n).reset_index(drop=True)
 
@@ -101,7 +105,8 @@ def build_setup_boards(prices, names=None, min_bars=120, top_n=20):
         "pivot_breakout": _board("_pb", "相對量", False),
     }
     return {"as_of": as_of, "eligible": len(base),
-            "excluded_stale": excluded, "boards": boards}
+            "excluded_stale": excluded, "boards": boards,
+            "counts": dict(zip(boards, _totals))}
 
 
 def scan_setup_boards(db_path=None, top_n=20):

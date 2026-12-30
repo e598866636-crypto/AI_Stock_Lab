@@ -47,14 +47,14 @@ def test_next_expected_update():
 def test_decision_empty_cache_runs_bounded_rounds():
     d = auto_update_decision(0, None, now=datetime(2026, 12, 21, 16, 2))
     assert d["should_run"] is True
-    assert d["rounds"] == 4  # v2.11.2 每輪450檔、最多4輪
+    assert d["rounds"] == 4  # v2.11.3 每輪450檔、最多4輪
     assert d["cache_gap"] == 850
 
 
 def test_decision_partial_cache_rounds():
     d = auto_update_decision(594, "2026-12-18", now=datetime(2026, 12, 21, 16, 2))
     assert d["should_run"] is True
-    assert d["rounds"] == 4  # v2.11.2 每輪450檔、最多4輪
+    assert d["rounds"] == 4  # v2.11.3 每輪450檔、最多4輪
     assert d["stale"] is True
 
 
