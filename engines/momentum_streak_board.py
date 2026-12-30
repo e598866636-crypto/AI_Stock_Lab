@@ -5,7 +5,7 @@
 只用本機快取日K；最新日非代表日（眾數日）者排除並計數。
 條件逐項列示、不合成新分數；狀態描述，非買賣建議。
 """
-LOGIC_VERSION = 123  # v2.11.8
+LOGIC_VERSION = 124  # v2.11.8
 
 BOARDS = ("up_streak", "down_streak", "deviation_extreme",
           "price_volume_divergence")

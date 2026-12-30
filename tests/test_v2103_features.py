@@ -75,7 +75,7 @@ def test_tpex_retry_and_app_wiring():
     src = (ROOT / "engines/official_close_backfill.py").read_text(encoding="utf-8")
     assert "_attempts = 3" in src and "分批落庫" in src
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.12.3"' in app
+    assert 'APP_VERSION = "v2.12.4"' in app
     assert "sync_benchmarks" in app and "valuation_record_date" in app
     stock = (ROOT / "engines/ui_stock_workspace.py").read_text(encoding="utf-8")
     assert "ui_stock_chip_sections" in stock
