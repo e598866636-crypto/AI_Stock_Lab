@@ -24,7 +24,7 @@ import requests
 from engines.logging_config import get_logger
 logger = get_logger(__name__)
 
-LOGIC_VERSION = 102
+LOGIC_VERSION = 115  # v2.11.5 外資快照自動寫入
 
 # chip 回補上限（交易日）：官方各區塊可得範圍不一（VIX 月檔僅近約
 # 3 個月，見 chip_report 註記），逾窗區塊列 missing 明示、不補造；
@@ -263,6 +263,38 @@ def record_sbl_snapshot(rows, snapshot_date=None, db_path=None,
     return _record_board_snapshot("sbl", rows, snapshot_date, db_path, source)
 
 
+def ensure_qfii_snapshot(db_path=None, expected_date=None) -> dict:
+    """確保外資持股快照已累積（v2.11.5 自動寫入入口）。
+
+    根源：快照原只由 scripts/daily_snapshot.py 寫入，雲端從未執行、
+    官方榜按鈕只讀 board_snapshot_changes，故永遠 0/2。現供每日
+    閉環與按鈕呼叫：已有 >= expected_date 快照則跳過不重抓，
+    否則抓最近已公布日寫入（同日冪等覆寫）。
+    """
+    ensure_board_snapshot_tables(db_path=db_path)
+    conn = _connect(db_path)
+    try:
+        latest = conn.execute(
+            "SELECT MAX(date) FROM qfii_snapshots").fetchone()[0]
+        n_dates = conn.execute(
+            "SELECT COUNT(DISTINCT date) FROM qfii_snapshots").fetchone()[0]
+    finally:
+        conn.close()
+    exp = _norm_date(expected_date) if expected_date else None
+    if latest and exp and str(latest)[:10] >= exp:
+        return {"status": "skipped_existing", "date": str(latest)[:10],
+                "snapshot_dates": int(n_dates),
+                "detail": f"已有 {str(latest)[:10]} 快照，不重抓。"}
+    result = _step_board_snapshot("qfii", db_path)
+    conn = _connect(db_path)
+    try:
+        result["snapshot_dates"] = int(conn.execute(
+            "SELECT COUNT(DISTINCT date) FROM qfii_snapshots").fetchone()[0])
+    finally:
+        conn.close()
+    return result
+
+
 def board_snapshot_changes(kind, db_path=None, top_n=20) -> dict:
     """變化榜：最新一日 vs 前一快照日，兩日皆有列的個股才計算變化。
 
@@ -419,8 +451,13 @@ def _step_board_snapshot(kind, db_path=None) -> dict:
                 "detail": (f"engines.market_boards 無{label}抓取函數"
                            f"（探測 {'/'.join(_BOARD_FETCHERS[kind])}）；"
                            f"已建立 {table} 待接累積，不捏造數據。")}
-    rows, payload_date, source, unavailable = _unwrap_board_payload(
-        _call_board_fetcher(fn, db_path))
+    # v2.11.5：qfii 不傳今日日期，讓 fetch_qfii_rows 回退最近已公布日；
+    # 傳 date=today 會停用回退，公布前必失敗、快照停在 0/2。
+    if kind == "qfii" and fn_name == "fetch_qfii_rows":
+        payload = fn()
+    else:
+        payload = _call_board_fetcher(fn, db_path)
+    rows, payload_date, source, unavailable = _unwrap_board_payload(payload)
     if unavailable:
         return {"status": "unavailable", "table": table, "rows": 0,
                 "detail": unavailable}

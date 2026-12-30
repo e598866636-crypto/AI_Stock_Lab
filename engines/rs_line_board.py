@@ -6,7 +6,7 @@ U/D Volume Ratio、歷史波動率百分位使用方式，原創實作。
 只用本機快取日K與 ^TWII；基準缺失明示不可算，不以舊值冒充。
 條件逐項列示、不合成新分數；狀態描述，非買賣建議。
 """
-LOGIC_VERSION = 114  # v2.11.4 母體/計數一致性
+LOGIC_VERSION = 115  # v2.11.5 計數對帳/快照自動寫入
 
 BOARDS = ("rs_leading", "ud_volume", "low_vol_percentile")
 

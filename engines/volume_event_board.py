@@ -5,7 +5,7 @@
 最新日非代表日（眾數日）者排除並計數。條件逐項列示、不合成
 新分數；狀態描述，非買賣建議。
 """
-LOGIC_VERSION = 114  # v2.11.4 母體口徑統一（收盤K≥120）
+LOGIC_VERSION = 115  # v2.11.5 計數對帳/快照自動寫入
 
 BOARDS = ("volume_long_red", "volume_long_black", "rising_volume_up",
           "rising_volume_down")
@@ -15,7 +15,8 @@ def build_volume_event_boards(prices, names=None, min_bars=120, top_n=20):
     import pandas as pd
     names = names or {}
     empty = {"as_of": None, "eligible": 0, "computable": 0,
-             "excluded_incomplete_ohlc": 0, "excluded_nonrep": 0,
+             "excluded_incomplete_ohlc": 0, "excluded_invalid_price": 0,
+             "excluded_nonrep": 0,
              "boards": {k: pd.DataFrame() for k in BOARDS},
              "counts": {k: 0 for k in BOARDS}}
     if prices is None or len(prices) == 0:
@@ -32,6 +33,7 @@ def build_volume_event_boards(prices, names=None, min_bars=120, top_n=20):
     from engines.representative_date import modal_date
     as_of, _ = modal_date(latest)
     rows, excluded, eligible, incomplete = [], 0, 0, 0
+    invalid_price = 0
     for ticker, grp in df.groupby("ticker"):
         if len(grp) < min_bars:
             continue
@@ -48,6 +50,7 @@ def build_volume_event_boards(prices, names=None, min_bars=120, top_n=20):
         c = grp["close"].to_numpy(dtype=float)
         v = grp["volume"].fillna(0).to_numpy(dtype=float)
         if c[-2] <= 0 or o[-1] <= 0:
+            invalid_price += 1  # v2.11.5 差額對帳：計入母體須計排除
             continue
         chg = (c[-1] / c[-2] - 1) * 100
         body = (c[-1] - o[-1]) / o[-1] * 100
@@ -77,7 +80,10 @@ def build_volume_event_boards(prices, names=None, min_bars=120, top_n=20):
             "_rising": rising_vol,
         })
     if not rows:
-        empty.update({"as_of": as_of, "excluded_nonrep": excluded})
+        empty.update({"as_of": as_of, "eligible": eligible,
+                      "excluded_incomplete_ohlc": incomplete,
+                      "excluded_invalid_price": invalid_price,
+                      "excluded_nonrep": excluded})
         return empty
     base = pd.DataFrame(rows)
 
@@ -107,6 +113,7 @@ def build_volume_event_boards(prices, names=None, min_bars=120, top_n=20):
     }
     return {"as_of": as_of, "eligible": eligible, "computable": len(base),
             "excluded_incomplete_ohlc": incomplete,
+            "excluded_invalid_price": invalid_price,
             "excluded_nonrep": excluded, "boards": boards,
             "counts": dict(zip(boards, _totals))}
 
