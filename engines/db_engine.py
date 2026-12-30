@@ -11,7 +11,7 @@ except Exception:
 
 
 def taipei_now() -> datetime:
-    """台北時間 naive（v2.11.1：同步時間統一台北，雲端 UTC 不再混用）。"""
+    """台北時間 naive（v2.11.2：同步時間統一台北，雲端 UTC 不再混用）。"""
     return (datetime.now(_TAIPEI_TZ).replace(tzinfo=None)
             if _TAIPEI_TZ else datetime.now())
 

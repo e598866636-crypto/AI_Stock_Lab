@@ -7,7 +7,7 @@ ImportError。v2.9.73 另加排行結果條件簽章提示（舊數字不冒充�
 """
 import plotly.graph_objects as fgo
 
-LOGIC_VERSION = 111  # v2.11.1 爆量榜實體/漲跌/跳空分欄
+LOGIC_VERSION = 112  # v2.11.2 K線型態榜（吞噬/長影線/十字星）
 
 MIN_BOARD_UNIVERSE = 300  # 低於此母體，空結果不可解讀為全市場
 
@@ -318,6 +318,36 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                         st.dataframe(df_display(_b6), width="stretch", hide_index=True)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
             st.caption(f"爆量量價榜暫無法產生：{_e}")
+    with st.expander("🕯️ K線型態・吞噬・長影線・十字星（本機快取）"):
+        st.caption("概念借鏡公開工具K線型態使用方式，原創實作：吞噬=今日實體包覆昨日實體"
+                   "且方向相反、實體≥1%；長下/上影=影線≥50%振幅、振幅≥2%、"
+                   "對側影線≤25%；十字星=實體≤10%振幅、振幅≥1.5%。"
+                   "附量比20日與MA20位置供驗證，條件逐項列示不合成新分數；"
+                   "調整後日K口徑，型態為狀態描述、需次日確認、非買賣建議；"
+                   "最新日非代表日者排除並計數。")
+        try:
+            from engines import candlestick_board as _csb
+            if getattr(_csb, "LOGIC_VERSION", 0) < 112:
+                import importlib; _csb = importlib.reload(_csb)
+            @st.cache_data(ttl=600, show_spinner=False)
+            def _csb_cached(_mtime):
+                return _csb.scan_candlestick_boards()
+            _cb = _csb_cached(_db_mtime)
+            st.caption(f"榜單代表日 {_cb['as_of'] or '無'}｜納入 {_cb['eligible']} 檔"
+                       f"（K線≥120根、排除ETF）｜非代表日排除 {_cb['excluded_nonrep']} 檔")
+            _clabels = {"bullish_engulfing": "多頭吞噬", "bearish_engulfing": "空頭吞噬",
+                        "long_lower_shadow": "長下影線（支撐觀察）",
+                        "long_upper_shadow": "長上影線（壓力觀察）", "doji": "十字星"}
+            _ctabs = st.tabs(list(_clabels.values()))
+            for _tab, (_key, _label) in zip(_ctabs, _clabels.items()):
+                with _tab:
+                    _b7 = _cb["boards"][_key]
+                    if _b7.empty:
+                        st.info(empty_board_message(_label, _cb['eligible']))
+                    else:
+                        st.dataframe(df_display(_b7), width="stretch", hide_index=True)
+        except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
+            st.caption(f"K線型態榜暫無法產生：{_e}")
     with st.expander("🧾 官方榜單（借券・融資融券/券資比・外資持股比・ETF折溢價・月營收加速）"):
         st.caption("TWSE/MIS 官方公開資料原創計算；借券淨額=賣出-還券（排除調整）、"
                    "外資持股比變化需每日快照累積兩日、ETF 為預估淨值折溢價、"
