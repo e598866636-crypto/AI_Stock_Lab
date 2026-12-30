@@ -3,6 +3,17 @@ import os
 import sqlite3
 import uuid
 from datetime import datetime, timedelta
+try:
+    from zoneinfo import ZoneInfo
+    _TAIPEI_TZ = ZoneInfo("Asia/Taipei")
+except Exception:
+    _TAIPEI_TZ = None
+
+
+def taipei_now() -> datetime:
+    """台北時間 naive（v2.11.1：同步時間統一台北，雲端 UTC 不再混用）。"""
+    return (datetime.now(_TAIPEI_TZ).replace(tzinfo=None)
+            if _TAIPEI_TZ else datetime.now())
 
 import numpy as np
 import pandas as pd
@@ -479,7 +490,7 @@ class DatabaseEngine:
                     last_attempt_at=excluded.last_attempt_at, last_success_at=excluded.last_success_at,
                     record_count=excluded.record_count, source_data_date=excluded.source_data_date,
                     message=excluded.message""",
-                (datetime.now().isoformat(timespec="seconds"), datetime.now().isoformat(timespec="seconds"),
+                (taipei_now().isoformat(timespec="seconds"), taipei_now().isoformat(timespec="seconds"),
                  int(len(save_df)), source_data_date, "全市場名錄原子更新成功"))
             conn.commit()
         except Exception:
@@ -512,9 +523,15 @@ class DatabaseEngine:
 
     @staticmethod
     def record_data_source_sync(source_key: str, status: str, record_count=None,
-                                source_data_date: str = None, message: str = None, db_path: str = None):
-        """紀錄外部資料源同步狀態；失敗也記錄 last_attempt，但不覆蓋 last_success。"""
-        now = datetime.now().isoformat(timespec="seconds")
+                                source_data_date: str = None, message: str = None, db_path: str = None,
+                                success: bool = None):
+        """紀錄外部資料源同步狀態（時間統一台北）。
+
+        last_success 語意＝最近一次成功取得資料：status='ok' 或
+        success=True（degraded 但有實際更新的部分成功）都寫入；
+        純失敗只記 last_attempt、不覆蓋 last_success。"""
+        now = taipei_now().isoformat(timespec="seconds")
+        _success = (status == "ok") if success is None else bool(success)
         conn = DatabaseEngine.get_connection(db_path)
         try:
             conn.execute("""INSERT INTO data_source_sync
@@ -522,11 +539,12 @@ class DatabaseEngine:
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(source_key) DO UPDATE SET
                     status=excluded.status, last_attempt_at=excluded.last_attempt_at,
-                    last_success_at=CASE WHEN excluded.status='ok' THEN excluded.last_attempt_at ELSE data_source_sync.last_success_at END,
-                    record_count=CASE WHEN excluded.status='ok' THEN excluded.record_count ELSE data_source_sync.record_count END,
-                    source_data_date=CASE WHEN excluded.status='ok' THEN excluded.source_data_date ELSE data_source_sync.source_data_date END,
+                    last_success_at=CASE WHEN ? THEN excluded.last_attempt_at ELSE data_source_sync.last_success_at END,
+                    record_count=CASE WHEN ? THEN excluded.record_count ELSE data_source_sync.record_count END,
+                    source_data_date=CASE WHEN ? THEN excluded.source_data_date ELSE data_source_sync.source_data_date END,
                     message=excluded.message""",
-                (str(source_key), str(status), now, now if status == "ok" else None, record_count, source_data_date, message))
+                (str(source_key), str(status), now, now if _success else None, record_count, source_data_date, message,
+                 1 if _success else 0, 1 if _success else 0, 1 if _success else 0))
             conn.commit()
         finally:
             conn.close()
@@ -548,9 +566,10 @@ class DatabaseEngine:
         回傳被回收的 source_key 清單。讀取/啟動路徑呼叫（冪等）。"""
         limit = (DatabaseEngine.RUNNING_STALE_MINUTES
                  if max_age_minutes is None else max(0, int(max_age_minutes)))
-        current = now if isinstance(now, datetime) else datetime.now()
+        current = now if isinstance(now, datetime) else taipei_now()
         if current.tzinfo is not None:
-            current = current.astimezone().replace(tzinfo=None)
+            current = (current.astimezone(_TAIPEI_TZ).replace(tzinfo=None)
+                       if _TAIPEI_TZ else current.replace(tzinfo=None))
         conn = DatabaseEngine.get_connection(db_path)
         recovered = []
         try:
@@ -567,7 +586,8 @@ class DatabaseEngine:
                         attempt_dt = datetime.fromisoformat(
                             text.replace("Z", "+00:00"))
                         if attempt_dt.tzinfo is not None:
-                            attempt_dt = attempt_dt.astimezone().replace(tzinfo=None)
+                            attempt_dt = (attempt_dt.astimezone(_TAIPEI_TZ).replace(tzinfo=None)
+                                          if _TAIPEI_TZ else attempt_dt.replace(tzinfo=None))
                 except (TypeError, ValueError):
                     attempt_dt = None
                 age_minutes = ((current - attempt_dt).total_seconds() / 60

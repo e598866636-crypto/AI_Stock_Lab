@@ -23,8 +23,8 @@ def _series(ticker, closes, vols=None, spread=0.02, start="2025-01-01"):
 def test_logic_and_version():
     assert LOGIC_VERSION == 103
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.11.0"' in app
-    assert "min_logic_version=110" in app
+    assert 'APP_VERSION = "v2.11.1"' in app
+    assert "min_logic_version=111" in app
 
 
 def test_pocket_pivot_and_breakout():
