@@ -73,4 +73,4 @@ def test_oos_quarterly_schedule_insufficient():
 def test_macro_workspace_extracted():
     src = open("app.py", encoding="utf-8").read()
     assert "from engines.ui_macro_workspace import render_macro_workspace" in src
-    assert 'APP_VERSION = "v2.10.7"' in src
+    assert 'APP_VERSION = "v2.10.8"' in src

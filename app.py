@@ -259,7 +259,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.10.7"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.10.8"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -386,6 +386,45 @@ def _daily_ledger_and_quarantine(expected_date, latest_date):
     except Exception as _qe:
         st.caption(f"無效列自動隔離未完成（{type(_qe).__name__}），"
                    "可到資料管理・品質頁籤手動修復。")
+    # v2.10.8 TDCC 快照自動抓取：本機無快照（雲端重啟清零）或
+    # 最新快照逾 10 天時自動同步，不再只等手動按鈕（品質 DEGRADED
+    # 「尚無集保持股快照」殘留根源）。失敗明示不擋其他閉環。
+    try:
+        import sqlite3 as _sq_t
+        _tdcc_latest = None
+        try:
+            _ct = _sq_t.connect(DatabaseEngine.DEFAULT_DB_PATH)
+            try:
+                _r = _ct.execute(
+                    "SELECT MAX(date) FROM shareholding_snapshot_history").fetchone()
+                _tdcc_latest = _r[0] if _r else None
+            finally:
+                _ct.close()
+        except _sq_t.Error:
+            _tdcc_latest = None
+        from datetime import date as _d_t, timedelta as _td_t
+        _tdcc_stale = True
+        if _tdcc_latest:
+            try:
+                _tdcc_stale = (_d_t.fromisoformat(str(expected_date)[:10])
+                               - _d_t.fromisoformat(str(_tdcc_latest)[:10])
+                               ) > _td_t(days=10)
+            except ValueError:
+                _tdcc_stale = True
+        if _tdcc_stale and not st.session_state.get("tdcc_auto_attempted"):
+            st.session_state["tdcc_auto_attempted"] = True
+            _holder = ChipEngine._fetch_shareholding_distribution_full(
+                use_cache=False)
+            if _holder is not None and not _holder.empty:
+                st.caption(f"👥 TDCC 集保持股快照已自動同步 {len(_holder)} 列"
+                           "（週資料，累積兩期後可算持股變化）。")
+                st.cache_data.clear()
+            else:
+                st.caption("👥 TDCC 集保持股快照自動同步未取得有效資料"
+                           "（來源異常明示缺項），下次開啟再試。")
+    except Exception as _te:
+        st.caption(f"TDCC 快照自動同步未完成（{type(_te).__name__}），"
+                   "可到資料管理手動同步。")
     if _valuation_only:
         pass  # 隔離/凍結皆冪等自守衛，重點是下方估值重試
     elif not latest_date or str(latest_date)[:10] < str(expected_date)[:10]:
@@ -475,13 +514,14 @@ def _run_program_auto_update():
     try:
         _au_mod = _ensure_fresh_module("engines.auto_update",
                                        ("auto_update_decision", "classify_lagging"),
-                                       min_logic_version=99)
+                                       min_logic_version=108)
         auto_update_decision = _au_mod.auto_update_decision
         _stats, _latest, _last_attempt = _auto_update_snapshot()
         _decision = auto_update_decision(_stats.get("cached_tickers"), _latest,
                                          already_attempted=False,
                                          last_attempt_at=_last_attempt,
-                                         lagging_count=_stats.get("lagging_count", 0))
+                                         lagging_count=_stats.get("lagging_count", 0),
+                                         deep_tickers=_stats.get("deep_tickers"))
         st.session_state["auto_update_decision"] = _decision
         if not _decision["should_run"]:
             st.session_state["auto_update_attempted"] = True
@@ -529,7 +569,9 @@ def _run_program_auto_update():
             except Exception as _bf_e:
                 st.write(f"官方收盤表補K未完成（{type(_bf_e).__name__}: {_bf_e}），"
                          "改以輪替同步補齊。")
-            if int(_stats.get("lagging_count") or 0) == 0 and int(_stats.get("cached_tickers") or 0) >= 850:
+            # v2.10.8 達標以深度覆蓋計：官方補K一檔一列灌大檔數
+            # 不得停輪替（雲端重啟後榜單母體 0 的根源）。
+            if int(_stats.get("lagging_count") or 0) == 0 and int(_stats.get("deep_tickers") or 0) >= 850:
                 _reached = True
             for _i in range(0 if _reached else _rounds):
                 _lag_round_before = int(_stats.get("lagging_count") or 0)
@@ -547,12 +589,12 @@ def _run_program_auto_update():
                          f"落後檔數 {_lag_round_before} → {int(_stats2.get('lagging_count') or 0)}"
                          f"（狀態 {display_text(_res.get('status'), missing='未知')}）")
                 _now_cached = int(_stats2.get("cached_tickers") or 0)
-                if _now_cached >= 850 and \
+                if int(_stats2.get("deep_tickers") or 0) >= 850 and \
                         int(_stats2.get("lagging_count") or 0) == 0 and \
                         str(_latest2 or "") >= _decision["expected_date"]:
                     _reached = True
                     break
-                if _now_cached <= _prev_cached and int(_stats2.get("lagging_count") or 0) >= _lag_round_before and _i >= 1:
+                if int(_stats2.get("deep_tickers") or 0) <= int(_stats.get("deep_tickers") or 0) and _now_cached <= _prev_cached and int(_stats2.get("lagging_count") or 0) >= _lag_round_before and _i >= 1:
                     st.write("本輪快取無成長，停止自動輪替（來源可能節流）；"
                              "可稍後重新開啟或到資料管理・同步頁籤手動同步。")
                     _reached = True  # 無成長才鎖定 session，避免每次互動重跑
@@ -574,6 +616,19 @@ def _run_program_auto_update():
         st.session_state["auto_update_result"] = _results
         _stats_f, _latest_f, _ = _auto_update_snapshot()
         _daily_ledger_and_quarantine(_decision["expected_date"], _latest_f)
+        # v2.10.8 同步後再隔離：本輪同步/補K新寫入的無效列不得
+        # 殘留到品質檢查（隔離原只在同步前跑一次）。
+        try:
+            _dme2 = _ensure_fresh_module(
+                "engines.data_maintenance_engine",
+                ("DataMaintenanceEngine",), min_logic_version=95)
+            _q2 = _dme2.DataMaintenanceEngine.auto_quarantine_if_invalid(
+                db_path=DatabaseEngine.DEFAULT_DB_PATH)
+            if _q2.get("quarantined_rows"):
+                st.caption(f"🧹 同步後無效 OHLCV 已自動隔離 "
+                           f"{_q2['quarantined_rows']} 列（可逆封存）。")
+        except Exception:
+            pass
         st.cache_data.clear()
     except Exception as _e:
         st.warning(f"程式自動更新未完成（{type(_e).__name__}: {_e}）；"
@@ -1548,7 +1603,7 @@ if mode == "🏆 市場排行":
     # 熱重載守衛比照 _ensure_fresh_module/LOGIC_VERSION，避免雲端 ImportError
     _rank_mod = _ensure_fresh_module(
         "engines.ui_ranking_workspace", ("render_ranking_workspace",),
-        min_logic_version=107)
+        min_logic_version=108)
     _rank_mod.render_ranking_workspace(
         st, rank_btn=rank_btn, rank_top_n=rank_top_n, chip_engine=ChipEngine,
         stale_guard=_stale_guard, stale_done=_stale_done,

@@ -10,7 +10,7 @@ from engines.logging_config import get_logger
 
 logger = get_logger(__name__)
 
-LOGIC_VERSION = 107  # v2.10.7 MI_MARGN tables 新格式（舊 data/fields 已無資料）
+LOGIC_VERSION = 107  # v2.10.8 MI_MARGN tables 新格式（舊 data/fields 已無資料）
 
 
 class ChipEngine:
@@ -270,7 +270,7 @@ class ChipEngine:
         if data.get("stat") != "OK":
             return pd.DataFrame()
 
-        # v2.10.7：TWSE 新版回 tables 兩表（[0]信用交易統計、
+        # v2.10.8：TWSE 新版回 tables 兩表（[0]信用交易統計、
         # [1]融資融券彙總），舊 data/fields 已無資料，個股融資
         # 快照原會全空。彙總表 fields 前段融資、後段融券且重名，
         # 依位置改名為明確欄名，並補融資增減/融券增減供下游使用；

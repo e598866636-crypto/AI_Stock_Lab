@@ -730,6 +730,8 @@ def render_stock_workspace(st, *, analysis_ticker, use_cache,
                 st.caption("ℹ️ 暫無三大法人買賣超資料（可能為上櫃股票或近期非交易日）。")
 
             if margin:
+                st.caption(f"💳 融資融券資料日期：{margin.get('date') or '未知（來源未標示）'}"
+                           "（TWSE 融資融券彙總，非即時）")
                 cm1, cm2 = st.columns(2)
                 cm1.metric("💳 融資餘額變化 (張)", f"{margin['margin_change']/1000:,.1f}", help=f"目前餘額 {margin['margin_balance']/1000:,.0f} 張")
                 cm2.metric("📉 融券餘額變化 (張)", f"{margin['short_change']/1000:,.1f}", help=f"目前餘額 {margin['short_balance']/1000:,.0f} 張")

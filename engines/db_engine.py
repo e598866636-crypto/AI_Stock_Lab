@@ -353,9 +353,17 @@ class DatabaseEngine:
             ticker_count = cur.fetchone()[0]
             cur.execute("SELECT COUNT(*) FROM stock_prices")
             row_count = cur.fetchone()[0]
+            # v2.10.8 深度覆蓋：K線>=120根（榜單納入門檻）檔數；
+            # 官方補K一檔一列的淺層檔不計入覆蓋達標。
+            cur.execute("SELECT COUNT(*) FROM (SELECT ticker FROM stock_prices "
+                        "WHERE ticker NOT LIKE '^%' GROUP BY ticker "
+                        "HAVING COUNT(*) >= 120)")
+            deep_count = cur.fetchone()[0]
         finally:
             conn.close()
-        return {"cached_tickers": ticker_count, "total_rows": row_count}
+        return {"cached_tickers": ticker_count, "total_rows": row_count,
+                "deep_tickers": deep_count,
+                "shallow_tickers": max(0, ticker_count - deep_count)}
 
     # ==========================================
     # 股票代碼/名稱目錄快取（配合 StockDirectoryEngine）

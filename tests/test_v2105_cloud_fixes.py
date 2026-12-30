@@ -1,4 +1,4 @@
-"""v2.10.7：HHI重算、落後分類、估值重抓、計數口徑。"""
+"""v2.10.8：HHI重算、落後分類、估值重抓、計數口徑。"""
 import sqlite3
 from pathlib import Path
 
@@ -65,7 +65,7 @@ def test_backfill_include_all_and_no_trade(tmp_path):
 
 def test_valuation_and_counts_wired():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.10.7"' in app
+    assert 'APP_VERSION = "v2.10.8"' in app
     assert "名錄列數（非快取檔數）" in app
     assert "_t.time() - _last_v < 600" in app
     of = (ROOT / "engines/official_fundamentals.py").read_text(encoding="utf-8")
