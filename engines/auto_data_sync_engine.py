@@ -43,7 +43,7 @@ ProgressCallback = Optional[Callable[[Dict[str, Any]], None]]
 class AutoDataSyncEngine:
     DEFAULT_DB_PATH = DatabaseEngine.DEFAULT_DB_PATH
     DEFAULT_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    LOGIC_VERSION = 109  # v2.10.9 淺層全歷史加深＋批次並行下載
+    LOGIC_VERSION = 109  # v2.11.0 淺層全歷史加深＋批次並行下載
     DEEP_BARS_MIN = 120  # 榜單納入門檻；低於此視為淺層須加深
     DOWNLOAD_WORKERS = 4  # 批次並行下載上限（寫入仍串行，防限速）
     DEFAULT_BATCH_SIZE = 25
@@ -529,7 +529,7 @@ class AutoDataSyncEngine:
 
     @classmethod
     def _price_depths(cls, tickers: Sequence[str], db_path: Optional[str] = None) -> Dict[str, int]:
-        """v2.10.9 每檔 K 線根數（深度）。官方補K一檔一列的淺層檔
+        """v2.11.0 每檔 K 線根數（深度）。官方補K一檔一列的淺層檔
         最新日雖新鮮、根數卻 <120，榜單無法納入，必須加深。"""
         if not tickers:
             return {}
@@ -656,7 +656,7 @@ class AutoDataSyncEngine:
         if not latest:
             return True
         if depths is not None and int(depths.get(ticker, 0)) < cls.DEEP_BARS_MIN:
-            return True  # v2.10.9 淺層檔日期新鮮也要加深，否則榜單母體永遠不足
+            return True  # v2.11.0 淺層檔日期新鮮也要加深，否則榜單母體永遠不足
         try:
             age_days = ((as_of or cls._now().date()) - date.fromisoformat(str(latest)[:10])).days
         except (TypeError, ValueError):
@@ -672,7 +672,7 @@ class AutoDataSyncEngine:
 
     @classmethod
     def _queue_sort_key(cls, item, latest_dates, depths=None):
-        """v2.10.9 輪替佇列：落後既有檔（最舊優先）→淺層檔（根數少
+        """v2.11.0 輪替佇列：落後既有檔（最舊優先）→淺層檔（根數少
         優先加深）→缺資料新檔→深度新鮮檔；同層普通股先於 ETF
         （榜單排除 ETF，加深名額先給普通股）。"""
         ticker = str(item.get("ticker", ""))
@@ -1009,7 +1009,7 @@ class AutoDataSyncEngine:
             return {"status": "error", "message": message, "universe_size": 0, "selected": 0, "updated": 0, "failed": []}
         selected, rotation = cls._select_for_sync(items, universe, int(max_tickers), db_path=db_path)
         universe_size = len(items)
-        # v2.10.9 根源修復：淺層檔（<120根，如官方補K一列）改全歷史
+        # v2.11.0 根源修復：淺層檔（<120根，如官方補K一列）改全歷史
         # bootstrap 抓 2 年；舊版當增量只抓最近 7 天，永遠加深不了，
         # 雲端重啟後深度覆蓋恢復極慢（66→60 母體）。
         depths = cls._price_depths([item["ticker"] for item in selected], db_path)
@@ -1060,7 +1060,7 @@ class AutoDataSyncEngine:
             "deepening_selected": len(new_items), "download_workers": cls.DOWNLOAD_WORKERS,
         }
         completed = 0
-        # v2.10.9 批次並行下載（最多 4 路、錯開啟動防限速），
+        # v2.11.0 批次並行下載（最多 4 路、錯開啟動防限速），
         # 解析/寫入仍於主執行緒串行，DB 安全且順序確定。
         from concurrent.futures import ThreadPoolExecutor
         def _fetch(idx_batch):
@@ -1184,10 +1184,24 @@ class AutoDataSyncEngine:
             summary["batch_quality_issue_count"] and final_anomaly_rows == 0
             and int(summary["source_quality_counts"].get("required_columns_missing_responses", 0) or 0) == 0
             and summary["single_symbol_fallback_recovered"] > 0)
+        # v2.11.0：已排除的無效來源列不污染已保存資料；全數更新成功且
+        # 無失敗時狀態為 ok（警告另列），last_success 正常記錄，
+        # 不再永久 degraded＋「尚無成功紀錄」矛盾。
+        summary["warnings"] = []
+        if summary["invalid_source_rows"]:
+            summary["warnings"].append(
+                f"排除無效／未來來源列 {summary['invalid_source_rows']} 筆（未保存）")
+        if final_anomaly_rows:
+            summary["warnings"].append(f"來源品質異常列 {final_anomaly_rows} 筆（已排除）")
         if summary["updated"] == 0:
             summary["status"] = "error"
-        elif summary["failed"] or summary["invalid_source_rows"] or final_anomaly_rows:
+            summary["status_reason"] = "本輪無任何檔更新成功"
+        elif summary["failed"]:
             summary["status"] = "degraded"
+            summary["status_reason"] = f"失敗 {len(summary['failed'])} 檔"
+        else:
+            summary["status"] = "ok"
+            summary["status_reason"] = ("全數更新成功" + ("；" + "；".join(summary["warnings"]) if summary["warnings"] else ""))
         message = (f"更新 {summary['updated']}/{summary['selected']} 檔，寫入 {summary['bars_saved']} 根日 K；"
                    f"失敗 {len(summary['failed'])} 檔；無效／未來來源列 {summary['invalid_source_rows']} 筆；"
                    f"重複日期 {summary['source_quality_counts'].get('duplicate_date_rows', 0)} 筆；"
@@ -1500,8 +1514,12 @@ class AutoDataSyncEngine:
             if errors:
                 summary["status"] = "degraded" if any(v.get("status") in {"ok", "skipped", "degraded"}
                                                        for v in summary["sources"].values() if isinstance(v, dict)) else "error"
+                summary["status_reason"] = "異常來源：" + "、".join(errors)
             elif summary.get("data_quality", {}).get("status") in {"blocked", "stale", "degraded"}:
                 summary["status"] = "degraded"
+                summary["status_reason"] = f"資料品質 {summary['data_quality']['status']}"
+            else:
+                summary["status_reason"] = "各來源正常、資料品質 OK"
             summary["finished_at"] = cls._now().isoformat(timespec="seconds")
             summary["errors"] = errors
             if progress:

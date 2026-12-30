@@ -7,7 +7,7 @@ ImportError。v2.9.73 另加排行結果條件簽章提示（舊數字不冒充�
 """
 import plotly.graph_objects as fgo
 
-LOGIC_VERSION = 108  # v2.10.8 空榜分級（母體0/不足不冒充全市場空結果）
+LOGIC_VERSION = 110  # v2.11.0 爆量長紅長黑・連續量增榜
 
 MIN_BOARD_UNIVERSE = 300  # 低於此母體，空結果不可解讀為全市場
 
@@ -289,6 +289,33 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                         st.dataframe(df_display(_b5), width="stretch", hide_index=True)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
             st.caption(f"未回補缺口/均線榜暫無法產生：{_e}")
+    with st.expander("📊 爆量長紅長黑・連續量增（本機快取）"):
+        st.caption("概念借鏡公開工具量價事件使用方式，原創實作：爆量=量比20日≥2、"
+                   "長紅/長黑=實體≥3%且實體佔振幅≥60%、連續量增=近3日量逐日遞增"
+                   "且末日量比≥1.2；條件逐項列示不合成新分數，最新日非代表日者"
+                   "排除並計數；狀態描述、非買賣建議。")
+        try:
+            from engines import volume_event_board as _veb
+            if getattr(_veb, "LOGIC_VERSION", 0) < 110:
+                import importlib; _veb = importlib.reload(_veb)
+            @st.cache_data(ttl=600, show_spinner=False)
+            def _veb_cached(_mtime):
+                return _veb.scan_volume_event_boards()
+            _vb = _veb_cached(_db_mtime)
+            st.caption(f"榜單代表日 {_vb['as_of'] or '無'}｜納入 {_vb['eligible']} 檔"
+                       f"（K線≥120根、排除ETF）｜非代表日排除 {_vb['excluded_nonrep']} 檔")
+            _vlabels = {"volume_long_red": "爆量長紅", "volume_long_black": "爆量長黑",
+                        "rising_volume_up": "連續量增上漲", "rising_volume_down": "連續量增下跌"}
+            _vtabs = st.tabs(list(_vlabels.values()))
+            for _tab, (_key, _label) in zip(_vtabs, _vlabels.items()):
+                with _tab:
+                    _b6 = _vb["boards"][_key]
+                    if _b6.empty:
+                        st.info(empty_board_message(_label, _vb['eligible']))
+                    else:
+                        st.dataframe(df_display(_b6), width="stretch", hide_index=True)
+        except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
+            st.caption(f"爆量量價榜暫無法產生：{_e}")
     with st.expander("🧾 官方榜單（借券・融資融券/券資比・外資持股比・ETF折溢價・月營收加速）"):
         st.caption("TWSE/MIS 官方公開資料原創計算；借券淨額=賣出-還券（排除調整）、"
                    "外資持股比變化需每日快照累積兩日、ETF 為預估淨值折溢價、"

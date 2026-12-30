@@ -143,7 +143,9 @@ def test_invalid_ohlcv_source_rows_are_not_saved(tmp_path, monkeypatch):
     result = AutoDataSyncEngine.sync_price_universe("directory", 1, 1, str(db))
     assert result["updated"] == 1
     assert result["invalid_source_rows"] == 1
-    assert result["status"] == "degraded"
+    # v2.11.0：無效列已排除未保存、全數更新成功 → ok＋警告另列
+    assert result["status"] == "ok"
+    assert result["warnings"]
     conn = sqlite3.connect(db)
     try:
         assert conn.execute("SELECT COUNT(*) FROM stock_prices").fetchone()[0] == 1
