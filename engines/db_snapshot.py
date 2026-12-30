@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""一致快照（v2.12.2）：排行全榜共用同一 DB 快照取樣。
+"""一致快照（v2.12.3）：排行全榜共用同一 DB 快照取樣。
 
 同步進行中 DB 持續寫入，各榜若各自即時讀 DB，母體/代表日會因
 取樣時點不同而對不上（趨勢母體差額說明與實際不符）。以 sqlite
 backup API 在單一讀交易內複製快照檔，同輪全榜讀同一快照；
 快照以來源檔 mtime_ns+size 簽章命名，來源變更才重建。
 """
-LOGIC_VERSION = 122
+LOGIC_VERSION = 123
 import hashlib, os, sqlite3, tempfile
 
 def db_signature(path):
