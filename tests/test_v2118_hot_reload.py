@@ -41,6 +41,6 @@ def test_board_cache_keys_include_logic_version():
 
 def test_app_guards_bumped():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.12.4"' in app
-    assert "min_logic_version=124" in app
+    assert 'APP_VERSION = "v2.12.5"' in app
+    assert "min_logic_version=125" in app
     assert "min_logic_version=96" in app

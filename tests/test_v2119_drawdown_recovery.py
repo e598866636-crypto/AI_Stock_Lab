@@ -28,9 +28,9 @@ def test_recovery_board_and_anomaly_exclusion():
 def test_empty_and_wiring():
     r=build_drawdown_recovery_boards(pd.DataFrame())
     assert r["eligible"]==0 and all(v==0 for v in r["counts"].values())
-    assert LOGIC_VERSION==124
+    assert LOGIC_VERSION==125
     ui=(ROOT/"engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
-    assert "drawdown_recovery_board" in ui and "LOGIC_VERSION = 124" in ui
+    assert "drawdown_recovery_board" in ui and "LOGIC_VERSION = 125" in ui
     app=(ROOT/"app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.12.4"' in app and "min_logic_version=124" in app
-    assert "v2.12.4" in (ROOT/"VERSION.txt").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.12.5"' in app and "min_logic_version=125" in app
+    assert "v2.12.5" in (ROOT/"VERSION.txt").read_text(encoding="utf-8")
