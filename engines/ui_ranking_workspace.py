@@ -7,7 +7,7 @@ ImportError。v2.9.73 另加排行結果條件簽章提示（舊數字不冒充�
 """
 import plotly.graph_objects as fgo
 
-LOGIC_VERSION = 114  # v2.11.4 母體/計數一致性
+LOGIC_VERSION = 115  # v2.11.5 計數對帳/快照自動寫入
 
 MIN_BOARD_UNIVERSE = 300  # 低於此母體，空結果不可解讀為全市場
 
@@ -99,6 +99,15 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
         if not _scan.empty:
             _fresh = _ts.scan_freshness(_scan)
             (st.warning if _fresh["status"] == "stale" else st.caption)(_fresh["message"])
+            _uni = getattr(_scan, "attrs", {}).get("universe") or {}
+            if _uni:
+                st.caption(
+                    f"母體對帳：趨勢交集納入 {_uni.get('total', len(_scan))} 檔"
+                    f"（K線≥80根、排除ETF；其中≥120根 {_uni.get('bars_ge_120', '?')} 檔、"
+                    f"80–119根 {_uni.get('bars_80_119', '?')} 檔）；其他快取榜以"
+                    "K線≥120根計，兩者差額即80–119根檔數"
+                    "（如趨勢949 vs 其他榜946差3），非資料遺漏；"
+                    "非代表日排除另計於各榜。")
         if _scan.empty:
             st.info("本機快取資料不足，先到資料管理・同步頁籤更新行情。")
         else:
@@ -201,7 +210,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "異常僅為狀態描述、非買賣建議，催化劑請至 MOPS 查證。")
         try:
             from engines import anomaly_board as _abm
-            if getattr(_abm, "LOGIC_VERSION", 0) < 114:
+            if getattr(_abm, "LOGIC_VERSION", 0) < 115:
                 import importlib; _abm = importlib.reload(_abm)
             _scan_ab = _abm.scan_anomaly_board
             @st.cache_data(ttl=600, show_spinner=False)
@@ -222,7 +231,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "最新日非代表日（眾數日）者排除並計數；狀態描述、非買賣建議。")
         try:
             from engines import setup_scanner as _ss
-            if getattr(_ss, "LOGIC_VERSION", 0) < 114:
+            if getattr(_ss, "LOGIC_VERSION", 0) < 115:
                 import importlib; _ss = importlib.reload(_ss)
             @st.cache_data(ttl=600, show_spinner=False)
             def _ss_cached(_mtime):
@@ -243,7 +252,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "HV百分位為歷史波動分位非隱含波動。狀態描述、非買賣建議。")
         try:
             from engines import rs_line_board as _rsb
-            if getattr(_rsb, "LOGIC_VERSION", 0) < 114:
+            if getattr(_rsb, "LOGIC_VERSION", 0) < 115:
                 import importlib; _rsb = importlib.reload(_rsb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _rsb_cached(_mtime):
@@ -266,7 +275,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "最新日非代表日（眾數日）者排除並計數；狀態描述、非買賣建議。")
         try:
             from engines import momentum_streak_board as _msb
-            if getattr(_msb, "LOGIC_VERSION", 0) < 114:
+            if getattr(_msb, "LOGIC_VERSION", 0) < 115:
                 import importlib; _msb = importlib.reload(_msb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _msb_cached(_mtime):
@@ -289,7 +298,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "最新日非代表日（眾數日）者排除並計數；狀態描述、非買賣建議。")
         try:
             from engines import gap_ma_board as _gmb
-            if getattr(_gmb, "LOGIC_VERSION", 0) < 114:
+            if getattr(_gmb, "LOGIC_VERSION", 0) < 115:
                 import importlib; _gmb = importlib.reload(_gmb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _gmb_cached(_mtime):
@@ -314,7 +323,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "不合成新分數，最新日非代表日者排除並計數；狀態描述、非買賣建議。")
         try:
             from engines import volume_event_board as _veb
-            if getattr(_veb, "LOGIC_VERSION", 0) < 114:
+            if getattr(_veb, "LOGIC_VERSION", 0) < 115:
                 import importlib; _veb = importlib.reload(_veb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _veb_cached(_mtime):
@@ -323,7 +332,9 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
             st.caption(f"榜單代表日 {_vb['as_of'] or '無'}｜納入 {_vb['eligible']} 檔"
                        f"（收盤K線≥120根、排除ETF，與其他榜同口徑）｜"
                        f"可算 {_vb.get('computable', _vb['eligible'])} 檔"
-                       f"（近2日開盤缺漏排除 {_vb.get('excluded_incomplete_ohlc', 0)} 檔）｜"
+                       f"（排除：近2日開盤缺漏 {_vb.get('excluded_incomplete_ohlc', 0)}、"
+                       f"前收/開盤無效 {_vb.get('excluded_invalid_price', 0)} 檔；"
+                       f"納入=可算+排除對帳）｜"
                        f"非代表日排除 {_vb['excluded_nonrep']} 檔")
             _vlabels = {"volume_long_red": "爆量長紅", "volume_long_black": "爆量長黑",
                         "rising_volume_up": "連續量增上漲", "rising_volume_down": "連續量增下跌"}
@@ -339,7 +350,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "最新日非代表日者排除並計數。")
         try:
             from engines import candlestick_board as _csb
-            if getattr(_csb, "LOGIC_VERSION", 0) < 114:
+            if getattr(_csb, "LOGIC_VERSION", 0) < 115:
                 import importlib; _csb = importlib.reload(_csb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _csb_cached(_mtime):
@@ -348,7 +359,10 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
             st.caption(f"榜單代表日 {_cb['as_of'] or '無'}｜納入 {_cb['eligible']} 檔"
                        f"（收盤K線≥120根、排除ETF，與其他榜同口徑）｜"
                        f"型態可算 {_cb.get('computable', _cb['eligible'])} 檔"
-                       f"（近2日OHLC不完整排除 {_cb.get('excluded_incomplete_ohlc', 0)} 檔）｜"
+                       f"（排除：近2日OHLC不完整 {_cb.get('excluded_incomplete_ohlc', 0)}、"
+                       f"高低相等無振幅 {_cb.get('excluded_flat_range', 0)}、"
+                       f"前收/開盤無效 {_cb.get('excluded_invalid_price', 0)} 檔；"
+                       f"納入=可算+排除對帳）｜"
                        f"非代表日排除 {_cb['excluded_nonrep']} 檔")
             _clabels = {"bullish_engulfing": "多頭吞噬", "bearish_engulfing": "空頭吞噬",
                         "long_lower_shadow": "長下影線（支撐觀察）",
@@ -363,7 +377,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
         if st.button("抓取官方榜單", key="market_boards_btn"):
             try:
                 from engines import market_boards as _mb
-                if getattr(_mb, "LOGIC_VERSION", 0) < 114:
+                if getattr(_mb, "LOGIC_VERSION", 0) < 115:
                     import importlib; _mb = importlib.reload(_mb)
                 _boards = {}
                 _boards["sbl"] = _mb.fetch_sbl_board()
@@ -386,7 +400,11 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                 _boards["rev"] = _mb.fetch_revenue_acceleration_board(
                     names=_rev_names)
                 try:
-                    from engines.snapshot_schedule import board_snapshot_changes
+                    # v2.11.5：按鈕先抓取寫入快照再讀變化（舊版只讀，
+                    # 雲端無排程寫入故永遠累積中 0/2）
+                    from engines.snapshot_schedule import (
+                        board_snapshot_changes, ensure_qfii_snapshot)
+                    _boards["qfii_snapshot"] = ensure_qfii_snapshot()
                     _boards["qfii"] = board_snapshot_changes("qfii")
                 except (ImportError, OSError, ValueError, TypeError, AttributeError) as _e:
                     _boards["qfii"] = {"status": "unavailable", "reason": str(_e)}
@@ -439,6 +457,14 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                 else:
                     _dates = _qf.get("snapshot_dates") or []
                     _counts = _qf.get("snapshot_counts") or {}
+                    _snap = _b.get("qfii_snapshot") or {}
+                    if _snap.get("status") == "ok":
+                        st.caption(f"本次已自動寫入外資持股快照 {_snap.get('date')} "
+                                   f"{_snap.get('rows', 0)} 檔，累積 "
+                                   f"{_snap.get('snapshot_dates', len(_dates))}/2 日。")
+                    elif _snap.get("status") in ("unavailable", "error"):
+                        st.caption("本次外資持股快照抓取未成功："
+                                   f"{_snap.get('detail', '來源未公布')}；下次抓取再試。")
                     _detail = "、".join(f"{d}（{_counts.get(d, '?')} 檔）" for d in _dates) or "尚無快照日"
                     st.info(f"外資持股比變化：快照累積中（已累積 {len(_dates)}/2 日：{_detail}；"
                             "符合 0 檔、顯示 0 檔，需兩日快照才計算 pp 變化），不編造。")

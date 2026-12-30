@@ -7,7 +7,7 @@
 榜單明示）；最新日非代表日（眾數日）者排除並計數；條件逐項列示、
 不合成新分數；狀態描述，非買賣建議。
 """
-LOGIC_VERSION = 114  # v2.11.4 母體/計數一致性
+LOGIC_VERSION = 115  # v2.11.5 計數對帳/快照自動寫入
 
 BOARDS = ("unfilled_gap_up", "unfilled_gap_down", "ma_bull_alignment",
           "ma_bear_alignment", "ma_convergence")

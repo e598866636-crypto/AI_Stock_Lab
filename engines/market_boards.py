@@ -70,7 +70,7 @@ from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
 
-LOGIC_VERSION = 114  # v2.11.4 母體/計數一致性
+LOGIC_VERSION = 115  # v2.11.5 計數對帳/快照自動寫入
 
 _TAIPEI = timezone(timedelta(hours=8))
 _UA = {"User-Agent": "TQAI/2.10.7 (official open data)"}
@@ -596,16 +596,34 @@ def fetch_qfii_rows(date=None, *, getter=None, timeout=20):
     ymd = _normalize_date(date)
     if ymd is None:
         return _unavailable(source, f"日期格式不符：{date!r}", rows=[])
-    payload, error = _fetch_twse_table(
-        QFII_URL.format(date=ymd), source, getter, timeout)
-    if error:
-        return {**error, "date": error.get("date") or ymd, "rows": []}
-    rows = parse_qfii_rows(payload)
-    if not rows:
-        return _unavailable(source, "官方資料解析後無可用列", date=ymd,
-                            rows=[])
-    return {"status": "ok", "source": source,
-            "date": payload.get("date") or ymd, "rows": rows}
+    # v2.11.5：未指定日期時回退前5曆日找最近已公布日（同借券榜）；
+    # 舊版只查今日，盤中/公布前必失敗，快照永遠累積不到。
+    attempts = [ymd]
+    if date is None:
+        base = datetime.strptime(ymd, "%Y%m%d").date()
+        attempts += [(base - timedelta(days=i)).strftime("%Y%m%d")
+                     for i in range(1, 6)]
+    last_error = None
+    for attempt in attempts:
+        payload, error = _fetch_twse_table(
+            QFII_URL.format(date=attempt), source, getter, timeout)
+        if error:
+            last_error = error
+            continue
+        rows = parse_qfii_rows(payload)
+        if not rows:
+            last_error = _unavailable(source, "官方資料解析後無可用列",
+                                      date=attempt, rows=[])
+            continue
+        result = {"status": "ok", "source": source,
+                  "date": payload.get("date") or attempt, "rows": rows}
+        if attempt != ymd:
+            result["requested_date"] = ymd
+            result["fallback_note"] = (
+                f"{ymd} 外資持股尚未公布，顯示最近已公布交易日 {attempt}")
+        return result
+    return {**(last_error or _unavailable(source, "抓取失敗")),
+            "date": ymd, "attempted_dates": attempts, "rows": []}
 
 
 def fetch_foreign_holding_board(date=None, prior_rows=None, top_n=20, *,

@@ -6,7 +6,7 @@
 最新日非代表日（眾數日）者排除並計數。條件逐項列示、不合成
 新分數；型態為狀態描述，非買賣建議，單根/單日型態需次日確認。
 """
-LOGIC_VERSION = 114  # v2.11.4 母體口徑統一（收盤K≥120）
+LOGIC_VERSION = 115  # v2.11.5 計數對帳/快照自動寫入
 
 BOARDS = ("bullish_engulfing", "bearish_engulfing", "long_lower_shadow",
           "long_upper_shadow", "doji")
@@ -16,7 +16,8 @@ def build_candlestick_boards(prices, names=None, min_bars=120, top_n=20):
     import pandas as pd
     names = names or {}
     empty = {"as_of": None, "eligible": 0, "computable": 0,
-             "excluded_incomplete_ohlc": 0, "excluded_nonrep": 0,
+             "excluded_incomplete_ohlc": 0, "excluded_invalid_price": 0,
+             "excluded_flat_range": 0, "excluded_nonrep": 0,
              "boards": {k: pd.DataFrame() for k in BOARDS},
              "counts": {k: 0 for k in BOARDS}}
     if prices is None or len(prices) == 0:
@@ -34,6 +35,7 @@ def build_candlestick_boards(prices, names=None, min_bars=120, top_n=20):
     from engines.representative_date import modal_date
     as_of, _ = modal_date(latest)
     rows, excluded, eligible, incomplete = [], 0, 0, 0
+    invalid_price = flat_range = 0
     for ticker, grp in df.groupby("ticker"):
         if len(grp) < min_bars:
             continue
@@ -50,7 +52,14 @@ def build_candlestick_boards(prices, names=None, min_bars=120, top_n=20):
         lo = grp["low"].to_numpy(dtype=float)
         c = grp["close"].to_numpy(dtype=float)
         v = grp["volume"].fillna(0).to_numpy(dtype=float)
-        if c[-2] <= 0 or o[-1] <= 0 or h[-1] <= lo[-1]:
+        # 差額對帳（v2.11.5）：此類計入母體必須計排除原因，
+        # 否則納入946/可算883/排除0差63無說明（多為無成交
+        # 高低相等之平盤列）。eligible=computable+各排除原因。
+        if c[-2] <= 0 or o[-1] <= 0:
+            invalid_price += 1
+            continue
+        if h[-1] <= lo[-1]:
+            flat_range += 1
             continue
         rng = h[-1] - lo[-1]
         body = abs(c[-1] - o[-1])
@@ -83,6 +92,8 @@ def build_candlestick_boards(prices, names=None, min_bars=120, top_n=20):
     if not rows:
         empty.update({"as_of": as_of, "eligible": eligible,
                       "excluded_incomplete_ohlc": incomplete,
+                      "excluded_invalid_price": invalid_price,
+                      "excluded_flat_range": flat_range,
                       "excluded_nonrep": excluded})
         return empty
     base = pd.DataFrame(rows)
@@ -117,6 +128,8 @@ def build_candlestick_boards(prices, names=None, min_bars=120, top_n=20):
     _ = vr
     return {"as_of": as_of, "eligible": eligible, "computable": len(base),
             "excluded_incomplete_ohlc": incomplete,
+            "excluded_invalid_price": invalid_price,
+            "excluded_flat_range": flat_range,
             "excluded_nonrep": excluded, "boards": boards,
             "counts": dict(zip(boards, _totals))}
 

@@ -259,7 +259,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.11.4"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.11.5"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -497,6 +497,30 @@ def _daily_ledger_and_quarantine(expected_date, latest_date):
                            f"{str(expected_date)[:10]}，已依快照日期落庫不冒充。")
     except Exception as _ve:
         st.caption(f"估值快照每日累積未完成（{type(_ve).__name__}），"
+                   "下次開啟再試，不影響其他每日閉環。")
+    # v2.11.5 外資持股快照自動寫入：原只靠 scripts/daily_snapshot.py
+    # 排程，雲端從未執行、官方榜只讀，故變化榜永遠累積中 0/2。
+    # 每日閉環抓最近已公布日寫入（已有應有收盤日快照跳過、同日冪等）。
+    try:
+        if not st.session_state.get("qfii_snapshot_attempted"):
+            st.session_state["qfii_snapshot_attempted"] = True
+            _ss_mod = _ensure_fresh_module(
+                "engines.snapshot_schedule", ("ensure_qfii_snapshot",),
+                min_logic_version=115)
+            _qr = _ss_mod.ensure_qfii_snapshot(
+                db_path=DatabaseEngine.DEFAULT_DB_PATH,
+                expected_date=str(expected_date)[:10])
+            st.session_state["daily_qfii_result"] = _qr
+            if _qr.get("status") == "ok":
+                st.caption(f"🌐 外資持股快照已累積 {_qr.get('date')} "
+                           f"{_qr.get('rows', 0)} 檔"
+                           f"（{_qr.get('snapshot_dates', '?')}/2 日，"
+                           "滿兩日官方榜顯示持股比變化）。")
+            elif _qr.get("status") in ("unavailable", "error"):
+                st.caption("外資持股快照今日未記錄："
+                           f"{_qr.get('detail', '官方尚未公布')}，下次開啟再試。")
+    except Exception as _qe2:
+        st.caption(f"外資持股快照每日累積未完成（{type(_qe2).__name__}），"
                    "下次開啟再試，不影響其他每日閉環。")
 
 def _run_program_auto_update():
@@ -1612,7 +1636,7 @@ if mode == "🏆 市場排行":
     # 熱重載守衛比照 _ensure_fresh_module/LOGIC_VERSION，避免雲端 ImportError
     _rank_mod = _ensure_fresh_module(
         "engines.ui_ranking_workspace", ("render_ranking_workspace",),
-        min_logic_version=114)
+        min_logic_version=115)
     _rank_mod.render_ranking_workspace(
         st, rank_btn=rank_btn, rank_top_n=rank_top_n, chip_engine=ChipEngine,
         stale_guard=_stale_guard, stale_done=_stale_done,

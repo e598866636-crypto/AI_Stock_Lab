@@ -145,6 +145,7 @@ def scan_cached_strength(db_path: str = None, min_bars: int = 80, exclude_etf: b
     finally:
         conn.close()
     rows = []
+    _bars_80_119 = _bars_ge_120 = 0  # v2.11.5 母體對帳計數
     for ticker, grp in prices.groupby("ticker"):
         if ticker.startswith("^") or len(grp) < min_bars:
             continue
@@ -173,6 +174,10 @@ def scan_cached_strength(db_path: str = None, min_bars: int = 80, exclude_etf: b
         def _num(v, nd=2):
             return round(float(v), nd) if v is not None and pd.notna(v) else None
 
+        if len(grp) >= 120:
+            _bars_ge_120 += 1
+        else:
+            _bars_80_119 += 1
         rows.append({
             "代號": ticker,
             "名稱": names.get(str(ticker), ""),
@@ -190,7 +195,14 @@ def scan_cached_strength(db_path: str = None, min_bars: int = 80, exclude_etf: b
         })
     if not rows:
         return pd.DataFrame()
-    return pd.DataFrame(rows).sort_values("trend_score", ascending=False).reset_index(drop=True)
+    out = pd.DataFrame(rows).sort_values(
+        "trend_score", ascending=False).reset_index(drop=True)
+    # 趨勢母體 K線>=80、其他快取榜 >=120：差額=80-119根檔數，
+    # 附 attrs 供 UI 對帳明示（如 949 vs 946 差 3）。
+    out.attrs["universe"] = {"min_bars": min_bars, "total": len(out),
+                             "bars_80_119": _bars_80_119,
+                             "bars_ge_120": _bars_ge_120}
+    return out
 
 
 def scan_freshness(scan, expected_date=None) -> dict:
