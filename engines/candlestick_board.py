@@ -6,7 +6,7 @@
 最新日非代表日（眾數日）者排除並計數。條件逐項列示、不合成
 新分數；型態為狀態描述，非買賣建議，單根/單日型態需次日確認。
 """
-LOGIC_VERSION = 115  # v2.11.5 計數對帳/快照自動寫入
+LOGIC_VERSION = 116  # v2.11.6 計數對帳/快照自動寫入
 
 BOARDS = ("bullish_engulfing", "bearish_engulfing", "long_lower_shadow",
           "long_upper_shadow", "doji")
@@ -52,7 +52,7 @@ def build_candlestick_boards(prices, names=None, min_bars=120, top_n=20):
         lo = grp["low"].to_numpy(dtype=float)
         c = grp["close"].to_numpy(dtype=float)
         v = grp["volume"].fillna(0).to_numpy(dtype=float)
-        # 差額對帳（v2.11.5）：此類計入母體必須計排除原因，
+        # 差額對帳（v2.11.6）：此類計入母體必須計排除原因，
         # 否則納入946/可算883/排除0差63無說明（多為無成交
         # 高低相等之平盤列）。eligible=computable+各排除原因。
         if c[-2] <= 0 or o[-1] <= 0:

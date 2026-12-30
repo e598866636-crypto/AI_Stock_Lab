@@ -33,9 +33,9 @@ TPEX_PAYLOAD = {"stat": "ok", "date": "20261224", "tables": [{
 
 
 def test_version_2982():
-    assert 'APP_VERSION = "v2.11.5"' in (ROOT / "app.py").read_text(encoding="utf-8")
-    assert "v2.11.5" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
-    assert "v2.11.5" in (ROOT / "README.md").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.11.6"' in (ROOT / "app.py").read_text(encoding="utf-8")
+    assert "v2.11.6" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert "v2.11.6" in (ROOT / "README.md").read_text(encoding="utf-8")
 
 
 def test_parse_daily_rows_excludes_etf_and_sign():

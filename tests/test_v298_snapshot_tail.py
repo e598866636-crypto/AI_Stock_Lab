@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 def test_board_snapshot_record_aliases_update_and_changes(tmp_path):
     db = str(tmp_path / "t.db")
-    assert snap.LOGIC_VERSION == 115
+    assert snap.LOGIC_VERSION == 116
     r1 = snap.record_qfii_snapshot(
         [{"證券代號": "2330.TW", "證券名稱": "台積電",
           "外資持股股數": "1,000,000", "外資持股比率": "70.5%"},
