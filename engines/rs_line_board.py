@@ -6,7 +6,7 @@ U/D Volume Ratio、歷史波動率百分位使用方式，原創實作。
 只用本機快取日K與 ^TWII；基準缺失明示不可算，不以舊值冒充。
 條件逐項列示、不合成新分數；狀態描述，非買賣建議。
 """
-LOGIC_VERSION = 119  # v2.11.8
+LOGIC_VERSION = 120  # v2.11.8
 
 BOARDS = ("rs_leading", "ud_volume", "low_vol_percentile")
 
@@ -31,6 +31,7 @@ def build_rs_line_boards(prices, names=None, min_bars=120, top_n=20):
     import pandas as pd
     names = names or {}
     empty = {"as_of": None, "eligible": 0, "excluded_nonrep": 0,
+             "excluded_anomaly_unadjusted": 0, "anomaly_tickers": [],
              "benchmark_ok": False,
              "boards": {k: pd.DataFrame() for k in BOARDS},
              "counts": {k: 0 for k in BOARDS}}
@@ -55,11 +56,18 @@ def build_rs_line_boards(prices, names=None, min_bars=120, top_n=20):
         empty.update({"as_of": as_of})
         return empty
     rows, excluded = [], 0
+    anomaly, anomaly_tickers = 0, []
     for ticker, grp in stocks.groupby("ticker"):
         if len(grp) < min_bars:
             continue
         if str(grp["date"].iloc[-1]) != as_of:
             excluded += 1
+            continue
+        from engines.anomaly_filter import anomaly_reason as _anom
+        if _anom(grp["close"].tolist(),
+                 grp["volume"].tolist() if "volume" in grp.columns else None):
+            anomaly += 1
+            anomaly_tickers.append(str(ticker))
             continue
         g = grp[grp["date"].isin(bench_close)]
         if len(g) < min_bars:
@@ -97,7 +105,10 @@ def build_rs_line_boards(prices, names=None, min_bars=120, top_n=20):
                             and close[-1] > ma60),
         })
     if not rows:
-        empty.update({"as_of": as_of, "excluded_nonrep": excluded,
+        empty.update({"as_of": as_of, "eligible": anomaly, "computable": 0,
+                      "excluded_nonrep": excluded,
+                      "excluded_anomaly_unadjusted": anomaly,
+                      "anomaly_tickers": anomaly_tickers,
                       "benchmark_ok": True})
         return empty
     base = pd.DataFrame(rows)
@@ -115,7 +126,9 @@ def build_rs_line_boards(prices, names=None, min_bars=120, top_n=20):
         "ud_volume": _board("_ud", "漲跌量比50日"),
         "low_vol_percentile": _board("_lowvol", "HV百分位", True),
     }
-    return {"as_of": as_of, "eligible": len(base),
+    return {"as_of": as_of, "eligible": len(base) + anomaly, "computable": len(base),
+            "excluded_anomaly_unadjusted": anomaly,
+            "anomaly_tickers": anomaly_tickers,
             "excluded_nonrep": excluded, "benchmark_ok": True,
             "boards": boards,
             "counts": dict(zip(boards, _totals))}

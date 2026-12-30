@@ -54,10 +54,10 @@ def test_label_and_wiring():
     assert board_count_label("多頭吞噬", 25, 20) == \
         "多頭吞噬（符合 25 檔・顯示前 20 檔）"
     assert board_count_label("十字星", 3, 3) == "十字星（符合 3 檔・全數顯示）"
-    assert LOGIC_VERSION == 119
+    assert LOGIC_VERSION == 120
     ui = (ROOT / "engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
     assert ui.count("render_board_tabs(st, _") == 9
     assert "下載本榜顯示列" in ui
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.11.9"' in app
-    assert "min_logic_version=119)" in app
+    assert 'APP_VERSION = "v2.12.0"' in app
+    assert "min_logic_version=120)" in app

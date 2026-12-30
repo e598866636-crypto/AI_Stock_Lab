@@ -5,7 +5,7 @@
 只用本機快取日K；最新日非代表日（眾數日）者排除並計數。
 條件逐項列示、不合成新分數；狀態描述，非買賣建議。
 """
-LOGIC_VERSION = 119  # v2.11.8
+LOGIC_VERSION = 120  # v2.11.8
 
 BOARDS = ("up_streak", "down_streak", "deviation_extreme",
           "price_volume_divergence")
@@ -39,6 +39,7 @@ def build_momentum_streak_boards(prices, names=None, min_bars=120,
     import pandas as pd
     names = names or {}
     empty = {"as_of": None, "eligible": 0, "excluded_nonrep": 0,
+             "excluded_anomaly_unadjusted": 0, "anomaly_tickers": [],
              "boards": {k: pd.DataFrame() for k in BOARDS},
              "counts": {k: 0 for k in BOARDS}}
     if prices is None or len(prices) == 0:
@@ -54,11 +55,18 @@ def build_momentum_streak_boards(prices, names=None, min_bars=120,
     from engines.representative_date import modal_date
     as_of, _ = modal_date(latest)
     rows, excluded = [], 0
+    anomaly, anomaly_tickers = 0, []
     for ticker, grp in df.groupby("ticker"):
         if len(grp) < min_bars:
             continue
         if str(grp["date"].iloc[-1]) != as_of:
             excluded += 1
+            continue
+        from engines.anomaly_filter import anomaly_reason as _anom
+        if _anom(grp["close"].tolist(),
+                 grp["volume"].tolist() if "volume" in grp.columns else None):
+            anomaly += 1
+            anomaly_tickers.append(str(ticker))
             continue
         close = grp["close"].to_numpy(dtype=float)
         high = grp["high"].fillna(grp["close"]).to_numpy(dtype=float)
@@ -95,7 +103,10 @@ def build_momentum_streak_boards(prices, names=None, min_bars=120,
             "_dev_abs": abs(dev60) if dev60 is not None else 0.0,
         })
     if not rows:
-        empty.update({"as_of": as_of, "excluded_nonrep": excluded})
+        empty.update({"as_of": as_of, "eligible": anomaly, "computable": 0,
+                      "excluded_nonrep": excluded,
+                      "excluded_anomaly_unadjusted": anomaly,
+                      "anomaly_tickers": anomaly_tickers})
         return empty
     base = pd.DataFrame(rows)
     flags = ["_dir", "_dev_abs"]
@@ -117,7 +128,9 @@ def build_momentum_streak_boards(prices, names=None, min_bars=120,
         "price_volume_divergence": _board(base["背離型態"] != "",
                                           "量比20日", True),
     }
-    return {"as_of": as_of, "eligible": len(base),
+    return {"as_of": as_of, "eligible": len(base) + anomaly, "computable": len(base),
+            "excluded_anomaly_unadjusted": anomaly,
+            "anomaly_tickers": anomaly_tickers,
             "excluded_nonrep": excluded, "boards": boards,
             "counts": dict(zip(boards, _totals))}
 

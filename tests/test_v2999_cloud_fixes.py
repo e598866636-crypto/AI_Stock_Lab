@@ -68,7 +68,7 @@ def test_revenue_names():
 
 def test_version_and_status_labels():
     app=(ROOT/"app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.11.9"' in app
+    assert 'APP_VERSION = "v2.12.0"' in app
     assert "最近執行狀態（該次執行）" in app
     assert "目前資料健康狀態" in app
     assert "應有收盤日：" in app

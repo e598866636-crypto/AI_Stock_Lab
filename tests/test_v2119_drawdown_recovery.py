@@ -1,4 +1,4 @@
-"""v2.11.9 回撤修復・波動調整動能榜測試。"""
+"""v2.12.0 回撤修復・波動調整動能榜測試。"""
 import pathlib
 import pandas as pd
 from engines.drawdown_recovery_board import build_drawdown_recovery_boards, LOGIC_VERSION
@@ -28,9 +28,9 @@ def test_recovery_board_and_anomaly_exclusion():
 def test_empty_and_wiring():
     r=build_drawdown_recovery_boards(pd.DataFrame())
     assert r["eligible"]==0 and all(v==0 for v in r["counts"].values())
-    assert LOGIC_VERSION==119
+    assert LOGIC_VERSION==120
     ui=(ROOT/"engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
-    assert "drawdown_recovery_board" in ui and "LOGIC_VERSION = 119" in ui
+    assert "drawdown_recovery_board" in ui and "LOGIC_VERSION = 120" in ui
     app=(ROOT/"app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.11.9"' in app and "min_logic_version=119" in app
-    assert "v2.11.9" in (ROOT/"VERSION.txt").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.12.0"' in app and "min_logic_version=120" in app
+    assert "v2.12.0" in (ROOT/"VERSION.txt").read_text(encoding="utf-8")

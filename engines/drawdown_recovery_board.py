@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""回撤修復・波動調整動能榜（v2.11.9）。
+"""回撤修復・波動調整動能榜（v2.12.0）。
 
 概念借鏡公開工具最大回撤、修復進度與風險調整報酬使用方式，
 原創實作。只用本機快取調整後收盤K：近250根最高收盤為前高，
@@ -10,7 +10,7 @@ Sharpe，不扣無風險利率，明示口徑）。條件逐項列示、不合�
 新分數；狀態描述非買賣建議。單日|漲跌|>11%視為歷史未調整/
 異常列排除（同支撐壓力榜口徑）。
 """
-LOGIC_VERSION = 119  # v2.11.9 回撤修復/波動調整動能榜
+LOGIC_VERSION = 120  # v2.12.0 回撤修復/波動調整動能榜
 MAX_DAILY_MOVE_PCT = 11.0
 BOARDS = ("recovery_in_progress", "near_recovery",
           "deep_drawdown", "vol_adj_momentum")
@@ -53,8 +53,9 @@ def build_drawdown_recovery_boards(prices, names=None, min_bars=120,
             invalid += 1
             continue
         win = c[-250:]
-        moves = abs(win[1:] / win[:-1] - 1) * 100
-        if len(moves) and float(moves.max()) > MAX_DAILY_MOVE_PCT:
+        from engines.anomaly_filter import anomaly_reason as _anom
+        if _anom(c.tolist(),
+                 grp["volume"].tolist() if "volume" in grp.columns else None):
             anomaly += 1
             anomaly_tickers.append(str(ticker))
             continue
@@ -99,7 +100,7 @@ def build_drawdown_recovery_boards(prices, names=None, min_bars=120,
         empty.update({"as_of": as_of, "eligible": eligible,
                       "excluded_invalid_price": invalid,
                       "excluded_anomaly_unadjusted": anomaly,
-                      "anomaly_tickers": anomaly_tickers[:20],
+                      "anomaly_tickers": anomaly_tickers,
                       "excluded_nonrep": excluded})
         return empty
     base = pd.DataFrame(rows)
@@ -131,7 +132,7 @@ def build_drawdown_recovery_boards(prices, names=None, min_bars=120,
     return {"as_of": as_of, "eligible": eligible, "computable": len(base),
             "excluded_invalid_price": invalid,
             "excluded_anomaly_unadjusted": anomaly,
-            "anomaly_tickers": anomaly_tickers[:20],
+            "anomaly_tickers": anomaly_tickers,
             "excluded_nonrep": excluded, "boards": boards,
             "counts": dict(zip(boards, totals))}
 

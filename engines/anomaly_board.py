@@ -3,7 +3,7 @@
 吸收、原創實作。只用本機快取日K計算 52 週新高/新低、相對成交量、
 跳空缺口榜；最新日非榜單代表日（眾數日）的股票排除並計數明示，
 不把舊資料冒充今日異常。狀態描述，非買賣建議。"""
-LOGIC_VERSION = 119  # v2.11.8
+LOGIC_VERSION = 120  # v2.11.8
 
 
 def build_anomaly_board(prices, names=None, min_bars=120, top_n=20):
@@ -13,6 +13,7 @@ def build_anomaly_board(prices, names=None, min_bars=120, top_n=20):
     import pandas as pd
     names = names or {}
     empty = {"as_of": None, "eligible": 0, "excluded_stale": 0,
+             "excluded_anomaly_unadjusted": 0, "anomaly_tickers": [],
              "boards": {k: pd.DataFrame() for k in
                         ("new_high", "new_low", "rel_volume", "gap_up", "gap_down")},
              "counts": {k: 0 for k in
@@ -28,11 +29,18 @@ def build_anomaly_board(prices, names=None, min_bars=120, top_n=20):
     from engines.representative_date import modal_date
     as_of, _ = modal_date(latest)  # 眾數日=代表日（全站統一口徑）
     rows, excluded = [], 0
+    anomaly, anomaly_tickers = 0, []
     for ticker, grp in df.groupby("ticker"):
         if str(ticker).startswith("^") or len(grp) < min_bars:
             continue
         if str(grp["date"].iloc[-1]) != as_of:
             excluded += 1
+            continue
+        from engines.anomaly_filter import anomaly_reason as _anom
+        if _anom(grp["close"].tolist(),
+                 grp["volume"].tolist() if "volume" in grp.columns else None):
+            anomaly += 1
+            anomaly_tickers.append(str(ticker))
             continue
         last, prev = grp.iloc[-1], grp.iloc[-2]
         prior = grp.iloc[-253:-1]  # 前 252 根（不含今日）
@@ -55,7 +63,10 @@ def build_anomaly_board(prices, names=None, min_bars=120, top_n=20):
             "日期": as_of,
         })
     if not rows:
-        empty.update({"as_of": as_of, "excluded_stale": excluded})
+        empty.update({"as_of": as_of, "eligible": anomaly, "computable": 0,
+                      "excluded_stale": excluded,
+                      "excluded_anomaly_unadjusted": anomaly,
+                      "anomaly_tickers": anomaly_tickers})
         return empty
     base = pd.DataFrame(rows)
     _totals = []
@@ -72,7 +83,9 @@ def build_anomaly_board(prices, names=None, min_bars=120, top_n=20):
         "gap_up": _board(base["跳空%"].fillna(0) >= 3, "跳空%"),
         "gap_down": _board(base["跳空%"].fillna(0) <= -3, "跳空%", ascending=True),
     }
-    return {"as_of": as_of, "eligible": len(base),
+    return {"as_of": as_of, "eligible": len(base) + anomaly, "computable": len(base),
+            "excluded_anomaly_unadjusted": anomaly,
+            "anomaly_tickers": anomaly_tickers,
             "excluded_stale": excluded, "boards": boards,
             "counts": dict(zip(boards, _totals))}
 

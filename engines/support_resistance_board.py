@@ -8,7 +8,7 @@
 根數計並列「視窗根數」明示。條件逐項列示、不合成新分數；
 位置為狀態描述，非買賣建議，突破/跌破需量能與次日確認。
 """
-LOGIC_VERSION = 119  # v2.11.8 未調整/異常列偵測排除
+LOGIC_VERSION = 120  # v2.11.8 未調整/異常列偵測排除
 
 # 台股單日漲跌幅上限 10%（含跳動單位進位約 10.x%）；調整後收盤
 # 出現單日 |漲跌| > 11% 代表歷史未調整（減資/分割/除權未回溯）
@@ -54,14 +54,12 @@ def build_support_resistance_boards(prices, names=None, min_bars=120,
         if c[-1] <= 0 or c[-2] <= 0:
             invalid += 1
             continue
-        win_all = c[-250:]
-        prev = win_all[:-1]
-        if len(prev) and (prev > 0).all():
-            moves = abs(win_all[1:] / prev - 1) * 100
-            if len(moves) and float(moves.max()) > MAX_DAILY_MOVE_PCT:
-                anomaly += 1
-                anomaly_tickers.append(str(ticker))
-                continue
+        from engines.anomaly_filter import anomaly_reason as _anom
+        if _anom(c.tolist(),
+                 grp["volume"].tolist() if "volume" in grp.columns else None):
+            anomaly += 1
+            anomaly_tickers.append(str(ticker))
+            continue
         prior120 = c[-121:-1] if len(c) >= 121 else c[:-1]
         resistance = float(prior120.max())
         support = float(prior120.min())
@@ -94,7 +92,7 @@ def build_support_resistance_boards(prices, names=None, min_bars=120,
         empty.update({"as_of": as_of, "eligible": eligible,
                       "excluded_invalid_price": invalid,
                       "excluded_anomaly_unadjusted": anomaly,
-                      "anomaly_tickers": anomaly_tickers[:20],
+                      "anomaly_tickers": anomaly_tickers,
                       "excluded_nonrep": excluded})
         return empty
     base = pd.DataFrame(rows)
@@ -123,7 +121,7 @@ def build_support_resistance_boards(prices, names=None, min_bars=120,
     return {"as_of": as_of, "eligible": eligible, "computable": len(base),
             "excluded_invalid_price": invalid,
             "excluded_anomaly_unadjusted": anomaly,
-            "anomaly_tickers": anomaly_tickers[:20],
+            "anomaly_tickers": anomaly_tickers,
             "excluded_nonrep": excluded, "boards": boards,
             "counts": dict(zip(boards, totals))}
 
