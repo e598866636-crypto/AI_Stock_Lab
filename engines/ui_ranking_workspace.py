@@ -7,7 +7,7 @@ ImportError。v2.9.73 另加排行結果條件簽章提示（舊數字不冒充�
 """
 import plotly.graph_objects as fgo
 
-LOGIC_VERSION = 110  # v2.11.0 爆量長紅長黑・連續量增榜
+LOGIC_VERSION = 111  # v2.11.1 爆量榜實體/漲跌/跳空分欄
 
 MIN_BOARD_UNIVERSE = 300  # 低於此母體，空結果不可解讀為全市場
 
@@ -291,12 +291,14 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
             st.caption(f"未回補缺口/均線榜暫無法產生：{_e}")
     with st.expander("📊 爆量長紅長黑・連續量增（本機快取）"):
         st.caption("概念借鏡公開工具量價事件使用方式，原創實作：爆量=量比20日≥2、"
-                   "長紅/長黑=實體≥3%且實體佔振幅≥60%、連續量增=近3日量逐日遞增"
-                   "且末日量比≥1.2；條件逐項列示不合成新分數，最新日非代表日者"
-                   "排除並計數；狀態描述、非買賣建議。")
+                   "長紅/長黑以實體方向篩選（實體%=收盤對開盤，≥3%/≤-3%且實體佔振幅≥60%）、"
+                   "連續量增=近3日量逐日遞增且末日量比≥1.2。注意漲跌%以"
+                   "前收為基準、與實體方向不同：跳空低開後拉出長紅實體者，"
+                   "漲跌%仍可為負（跳空%欄位明示開盤對前收）；條件逐項列示"
+                   "不合成新分數，最新日非代表日者排除並計數；狀態描述、非買賣建議。")
         try:
             from engines import volume_event_board as _veb
-            if getattr(_veb, "LOGIC_VERSION", 0) < 110:
+            if getattr(_veb, "LOGIC_VERSION", 0) < 111:
                 import importlib; _veb = importlib.reload(_veb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _veb_cached(_mtime):

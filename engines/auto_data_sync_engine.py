@@ -43,7 +43,7 @@ ProgressCallback = Optional[Callable[[Dict[str, Any]], None]]
 class AutoDataSyncEngine:
     DEFAULT_DB_PATH = DatabaseEngine.DEFAULT_DB_PATH
     DEFAULT_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    LOGIC_VERSION = 109  # v2.11.0 淺層全歷史加深＋批次並行下載
+    LOGIC_VERSION = 111  # v2.11.1 同步狀態依歷史回填＋台北時間統一
     DEEP_BARS_MIN = 120  # 榜單納入門檻；低於此視為淺層須加深
     DOWNLOAD_WORKERS = 4  # 批次並行下載上限（寫入仍串行，防限速）
     DEFAULT_BATCH_SIZE = 25
@@ -217,6 +217,97 @@ class AutoDataSyncEngine:
         return runs[0] if runs else None
 
     @classmethod
+    def backfill_source_success_from_history(cls, db_path: Optional[str] = None) -> list:
+        """v2.11.1 啟動/讀取時依既有同步歷史回填來源成功紀錄。
+
+        舊版 degraded 不寫 last_success，新版部署後若未觸發同步，
+        「尚無成功紀錄」與歷史 DEGRADED 會永久殘留。本方法掃描
+        auto_sync_runs：來源在某次執行有實際成功（個股日K updated>0、
+        其他來源 status ok/skipped）而 data_source_sync 缺
+        last_success 時，以該次 finished_at（台北時間）回填
+        last_success/record_count/source_data_date；個股日K該次
+        失敗 0 檔且現狀態 degraded 時一併重算為 ok（歷史 DEGRADED
+        可能來自其他來源/品質，不再冒充個股日K異常）。只補缺、
+        不覆蓋既有成功紀錄，冪等。回傳回填的 source_key 清單。"""
+        cls._ensure_schema(db_path)
+        mapping = {"stock_prices": "auto_stock_prices",
+                   "benchmark": "auto_benchmark_prices",
+                   "shareholding": "tdcc_shareholding",
+                   "macro_snapshot": "macro_snapshot",
+                   "watchlist_news": "watchlist_news",
+                   "stock_directory": "stock_directory"}
+        try:
+            runs = cls.get_run_history(limit=50, db_path=db_path)
+        except Exception:
+            return []
+        if not runs:
+            return []
+        conn = cls._db_conn(db_path)
+        filled = []
+        try:
+            existing = {str(r[0]): {"status": r[1], "last_success_at": r[2]}
+                        for r in conn.execute(
+                            "SELECT source_key,status,last_success_at "
+                            "FROM data_source_sync").fetchall()}
+            # 由新到舊找每個來源最近一次實際成功
+            found = {}
+            for run in runs:
+                finished = run.get("finished_at") or run.get("started_at")
+                sources = (run.get("summary") or {}).get("sources") or {}
+                for run_key, source_key in mapping.items():
+                    if source_key in found or not isinstance(sources.get(run_key), dict):
+                        continue
+                    src = sources[run_key]
+                    if run_key == "stock_prices":
+                        updated = int(src.get("updated") or 0)
+                        failed = len(src.get("failed") or []) if isinstance(src.get("failed"), list) else 0
+                        if updated <= 0:
+                            continue
+                        found[source_key] = {"finished_at": finished,
+                                             "record_count": updated,
+                                             "source_data_date": src.get("latest_data_date"),
+                                             "clean": failed == 0}
+                    elif str(src.get("status") or "").lower() in {"ok", "skipped"}:
+                        found[source_key] = {
+                            "finished_at": finished,
+                            "record_count": next((src.get(k) for k in
+                                                  ("record_count", "rows", "raw_rows", "fetched")
+                                                  if src.get(k) is not None), None),
+                            "source_data_date": src.get("source_data_date") or src.get("latest_data_date"),
+                            "clean": True}
+            for source_key, info in found.items():
+                meta = existing.get(source_key)
+                if meta is None:
+                    conn.execute(
+                        "INSERT INTO data_source_sync(source_key,status,last_attempt_at,"
+                        "last_success_at,record_count,source_data_date,message) "
+                        "VALUES(?,?,?,?,?,?,?)",
+                        (source_key, "ok" if info["clean"] else "degraded",
+                         info["finished_at"], info["finished_at"],
+                         info["record_count"], info["source_data_date"],
+                         "依既有同步歷史回填成功紀錄（v2.11.1，未重新同步）"))
+                    filled.append(source_key)
+                elif not meta.get("last_success_at"):
+                    new_status = ("ok" if info["clean"] and
+                                  str(meta.get("status") or "").lower() in
+                                  {"degraded", "partial", "unknown", ""}
+                                  else meta.get("status"))
+                    conn.execute(
+                        "UPDATE data_source_sync SET status=?, last_success_at=?, "
+                        "record_count=COALESCE(record_count,?), "
+                        "source_data_date=COALESCE(source_data_date,?), "
+                        "message=COALESCE(message,'') || '｜依既有同步歷史回填"
+                        "成功紀錄（v2.11.1，未重新同步）' WHERE source_key=?",
+                        (new_status, info["finished_at"], info["record_count"],
+                         info["source_data_date"], source_key))
+                    filled.append(source_key)
+            if filled:
+                conn.commit()
+            return filled
+        finally:
+            conn.close()
+
+    @classmethod
     def get_pipeline_health(cls, db_path: Optional[str] = None,
                             now: Optional[datetime] = None) -> Dict[str, Any]:
         """Return source freshness and coverage separately from the last-run status.
@@ -230,12 +321,16 @@ class AutoDataSyncEngine:
         _recover = getattr(DatabaseEngine, "recover_stale_running_syncs", None)
         if callable(_recover):
             try:
-                # last_attempt_at 由 record_data_source_sync 以系統本地
-                # naive 時間寫入，回收須以同一時鐘比較（不用台北 now，
-                # 雲端 UTC 系統時間下會誤判剛啟動的同步逾時）。
+                # v2.11.1 起 last_attempt_at 統一台北時間，回收同鐘比較。
                 _recover(db_path=db_path)
             except Exception:
                 logger.exception('suppressed exception in %s', __name__)
+        # v2.11.1：新版未觸發同步時，依既有歷史回填成功紀錄，
+        # 不讓舊 DEGRADED／尚無成功紀錄永久殘留。
+        try:
+            cls.backfill_source_success_from_history(db_path=db_path)
+        except Exception:
+            logger.exception('suppressed exception in %s', __name__)
         now = now if isinstance(now, datetime) else cls._now()
         if now.tzinfo is not None:
             now = (now.astimezone(TAIPEI_TZ).replace(tzinfo=None)
@@ -1211,7 +1306,8 @@ class AutoDataSyncEngine:
             DatabaseEngine.record_data_source_sync(
                 "auto_stock_prices", "ok" if summary["status"] == "ok" else summary["status"],
                 record_count=summary["updated"], source_data_date=summary["latest_data_date"],
-                message=message, db_path=db_path)
+                message=message, db_path=db_path,
+                success=summary["updated"] > 0)
         except Exception:
             logger.exception('suppressed exception in %s', __name__)
         return summary

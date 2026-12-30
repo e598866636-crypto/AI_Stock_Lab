@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""爆量長紅長黑・連續量增榜（v2.11.0）。
+"""爆量長紅長黑・連續量增榜（v2.11.1）。
 
 概念借鏡公開工具量價事件使用方式，原創實作。只用本機快取日K；
 最新日非代表日（眾數日）者排除並計數。條件逐項列示、不合成
 新分數；狀態描述，非買賣建議。
 """
-LOGIC_VERSION = 110
+LOGIC_VERSION = 111
 
 BOARDS = ("volume_long_red", "volume_long_black", "rising_volume_up",
           "rising_volume_down")
@@ -52,10 +52,18 @@ def build_volume_event_boards(prices, names=None, min_bars=120, top_n=20):
         rising_vol = bool(len(v) >= 4 and v[-1] > v[-2] > v[-3]
                           and vol_ratio is not None and vol_ratio >= 1.2)
         cum3 = (c[-1] / c[-4] - 1) * 100 if len(c) >= 4 and c[-4] > 0 else 0.0
+        gap = (o[-1] / c[-2] - 1) * 100
         rows.append({
             "代號": str(ticker), "名稱": names.get(str(ticker), ""),
-            "收盤": round(float(c[-1]), 2), "漲跌%": round(float(chg), 2),
-            "實體%": round(float(body), 2),
+            "前收": round(float(c[-2]), 2), "開盤": round(float(o[-1]), 2),
+            "收盤": round(float(c[-1]), 2),
+            # 漲跌以前收為基準、實體以開盤為基準，跳空時方向可相反
+            # （如跳空低開後拉出長紅實體，漲跌仍可為負），分欄明示。
+            "漲跌%（對前收）": round(float(chg), 2),
+            "漲跌方向": "上漲" if chg > 0 else ("下跌" if chg < 0 else "平盤"),
+            "跳空%（開盤對前收）": round(float(gap), 2),
+            "實體%（收盤對開盤）": round(float(body), 2),
+            "實體方向": "紅實體" if body > 0 else ("黑實體" if body < 0 else "十字"),
             "實體佔振幅%": round(float(body_ratio * 100), 1),
             "量比20日": round(vol_ratio, 2) if vol_ratio is not None else None,
             "近3日累計%": round(float(cum3), 2), "日期": as_of,
@@ -72,13 +80,14 @@ def build_volume_event_boards(prices, names=None, min_bars=120, top_n=20):
 
     vr = base["量比20日"].fillna(0)
     boards = {
-        # 爆量長紅：量比>=2、實體>=3%、實體佔振幅>=60%
+        # 爆量長紅：量比>=2、紅實體>=3%（收盤對開盤）、實體佔振幅>=60%；
+        # 不以漲跌%（對前收）篩選，跳空低開拉紅者漲跌可為負，欄位分開列示
         "volume_long_red": _board(
-            (vr >= 2) & (base["實體%"] >= 3) & (base["實體佔振幅%"] >= 60),
-            ["量比20日", "實體%"], [False, False]),
+            (vr >= 2) & (base["實體%（收盤對開盤）"] >= 3) & (base["實體佔振幅%"] >= 60),
+            ["量比20日", "實體%（收盤對開盤）"], [False, False]),
         "volume_long_black": _board(
-            (vr >= 2) & (base["實體%"] <= -3) & (base["實體佔振幅%"] >= 60),
-            ["量比20日", "實體%"], [False, True]),
+            (vr >= 2) & (base["實體%（收盤對開盤）"] <= -3) & (base["實體佔振幅%"] >= 60),
+            ["量比20日", "實體%（收盤對開盤）"], [False, True]),
         "rising_volume_up": _board(
             base["_rising"] & (base["近3日累計%"] > 0),
             ["近3日累計%", "量比20日"], [False, False]),

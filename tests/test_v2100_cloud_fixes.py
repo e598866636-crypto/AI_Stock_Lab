@@ -78,9 +78,9 @@ def test_seed_directory_has_innovation():
 
 def test_version_2100():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.11.0"' in app
+    assert 'APP_VERSION = "v2.11.1"' in app
     assert (ROOT / "VERSION.txt").read_text(encoding="utf-8").strip() == \
-        "TQAI Pro Enterprise v2.11.0"
+        "TQAI Pro Enterprise v2.11.1"
     # LOGIC 整數 100 > 99，不受 "v2.10.3" < "v2.9.99" 字串排序影響
     from engines.market_boards import LOGIC_VERSION
     assert LOGIC_VERSION == 107 > 99

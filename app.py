@@ -259,7 +259,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.11.0"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.11.1"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -1612,7 +1612,7 @@ if mode == "🏆 市場排行":
     # 熱重載守衛比照 _ensure_fresh_module/LOGIC_VERSION，避免雲端 ImportError
     _rank_mod = _ensure_fresh_module(
         "engines.ui_ranking_workspace", ("render_ranking_workspace",),
-        min_logic_version=110)
+        min_logic_version=111)
     _rank_mod.render_ranking_workspace(
         st, rank_btn=rank_btn, rank_top_n=rank_top_n, chip_engine=ChipEngine,
         stale_guard=_stale_guard, stale_done=_stale_done,
@@ -1959,7 +1959,7 @@ if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
     _local_date = latest_date_display(_coverage.get("price_latest_date") or _last_prices.get("latest_data_date") or _last_dq.get("latest_price_date"), _expected_close_date_str())
     _auto_cols[2].metric(f"本機行情最新日期（{_local_date['label']}）", _local_date["latest"],
                          help="不含指數的最新日K；應有收盤日 " + _local_date["expected"] + "。")
-    _auto_cols[3].metric("最後執行時間", display_value((_auto_latest or {}).get("finished_at") or (_auto_latest or {}).get("started_at"), missing="尚無"))
+    _auto_cols[3].metric("最後執行時間（台北時間）", display_value((_auto_latest or {}).get("finished_at") or (_auto_latest or {}).get("started_at"), missing="尚無"))
 
     _coverage_cols = st.columns(6)
     _coverage_cols[0].metric("名錄代碼（DISTINCT）", display_count(_coverage.get("directory_count")),
@@ -2033,7 +2033,7 @@ if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
             _state_label = source_status_label(_state)
             _source_date_text = display_value(_source.get("source_data_date"), missing="來源未提供")
             _date_semantics = display_value(_source.get("source_date_semantics"), missing="日期口徑未說明")
-            _success_text = display_value(_source.get("last_success_at"), missing="尚無成功紀錄")
+            _success_text = display_value(_source.get("last_success_at"), missing="尚無成功紀錄（待下次同步驗證）")
             _record_text = display_count(_source.get("record_count"), missing="未提供")
             _recommended = display_value(_source.get("recommended_action"), missing="檢查來源狀態")
             _provider_text = display_value(_source.get("provider"))
@@ -2043,7 +2043,7 @@ if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
               <span class='tqai-source-pill {html_escape(_state)}'>{html_escape(_state_label)}</span></div>
               <div class='tqai-source-meta'><div><small>來源資料日期</small><strong>{html_escape(_source_date_text)}</strong></div>
               <div><small>紀錄筆數</small><strong>{html_escape(_record_text)}</strong></div>
-              <div><small>最後成功同步</small><strong>{html_escape(_success_text)}</strong></div>
+              <div><small>最後成功同步（台北時間）</small><strong>{html_escape(_success_text)}</strong></div>
               <div><small>資料距今</small><strong>{html_escape(display_count(_source.get('source_age_days'), missing='未知'))} 天</strong></div></div>
               <div class='tqai-source-action'><strong>日期口徑：</strong>{html_escape(_date_semantics)}</div>
               <div class='tqai-source-action'><strong>建議下一步：</strong>{html_escape(_recommended)}</div>
@@ -2055,7 +2055,7 @@ if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
         _source_table = pd.DataFrame([{
             "資料源": _source.get("label"), "狀態": source_status_label(_source.get("status")),
             "來源日期／口徑": _source.get("source_data_date"), "日期解讀": _source.get("source_date_semantics"), "最後嘗試": _source.get("last_attempt_at"),
-            "最後成功": _source.get("last_success_at"), "距上次成功（小時）": _source.get("success_age_hours"),
+            "最後成功（台北時間）": _source.get("last_success_at"), "距上次成功（小時）": _source.get("success_age_hours"),
             "紀錄數": _source.get("record_count"), "來源": _source.get("provider"),
             "建議": _source.get("recommended_action"), "回報": _source.get("message")
         } for _source in _source_health])
@@ -2213,7 +2213,7 @@ if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
         for _run in _auto_history:
             _sum = _run.get("summary", {}) or {}
             _price = ((_sum.get("sources") or {}).get("stock_prices") or {})
-            _history_rows.append({"開始時間": _run.get("started_at"), "完成時間": _run.get("finished_at"),
+            _history_rows.append({"開始時間（台北）": _run.get("started_at"), "完成時間（台北）": _run.get("finished_at"),
                 "觸發方式": _run.get("trigger_type"), "模式": _run.get("profile"), "狀態": _run.get("status"),
                 "更新股票數（實際）": _price.get("updated"), "失敗股票數": len(_price.get("failed") or []) if isinstance(_price.get("failed"), list) else None,
                 "資料品質": (_sum.get("data_quality") or {}).get("status"), "Run ID": _run.get("run_id")})
