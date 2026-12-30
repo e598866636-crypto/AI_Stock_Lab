@@ -259,7 +259,7 @@ def _streak_summary_cached(_actor: str, _db_sig):
 
 
 # 設置企業級寬螢幕版面
-APP_VERSION = "v2.10.8"  # 全站版本單一來源，子模組不再各自標舊版號
+APP_VERSION = "v2.10.9"  # 全站版本單一來源，子模組不再各自標舊版號
 
 def _stale_guard(key, signature, label):
     """v2.9.65：條件切換（預設/排序/法人別/門檻）後，舊數字不得冒充
@@ -514,7 +514,7 @@ def _run_program_auto_update():
     try:
         _au_mod = _ensure_fresh_module("engines.auto_update",
                                        ("auto_update_decision", "classify_lagging"),
-                                       min_logic_version=108)
+                                       min_logic_version=109)
         auto_update_decision = _au_mod.auto_update_decision
         _stats, _latest, _last_attempt = _auto_update_snapshot()
         _decision = auto_update_decision(_stats.get("cached_tickers"), _latest,
@@ -531,8 +531,12 @@ def _run_program_auto_update():
         _results = []
         _prev_cached = int(_stats.get("cached_tickers") or 0)
         _reached = False
+        _round_tickers = int(_decision.get("round_tickers") or 450)
+        _est = _decision.get("estimated_rounds_to_target")
         with st.status(f"🔄 程式自動更新中（{'；'.join(_decision['reasons'])}），"
-                       f"最多 {_rounds} 輪、每輪最多 300 檔，落後檔清零即停…",
+                       f"最多 {_rounds} 輪、每輪最多 {_round_tickers} 檔"
+                       + (f"、預估約 {_est} 輪達深度門檻" if _est else "")
+                       + "，達標即停…",
                        expanded=True) as _status:
             # v2.9.93 官方收盤表補K實際串接：先以官方 OHLCV 補齊應有
             # 收盤日缺K（只補缺日），落後檔數變化明示；失敗分列不冒充。
@@ -580,11 +584,16 @@ def _run_program_auto_update():
                     profile="auto_on_open", trigger_type="program_auto_update",
                     db_path=DatabaseEngine.DEFAULT_DB_PATH,
                     project_root=os.path.dirname(os.path.abspath(__file__)),
-                    universe="directory", max_tickers=300, batch_size=20)
+                    universe="directory", max_tickers=_round_tickers, batch_size=25)
                 _results.append({"status": _res.get("status"),
                                  "finished_at": _res.get("finished_at")})
                 _stats2, _latest2, _ = _auto_update_snapshot()
-                st.write(f"第 {_i + 1} 輪完成：快取 {display_count(_stats2.get('cached_tickers'))} 檔，"
+                _deep2 = int(_stats2.get("deep_tickers") or 0)
+                _remain = max(0, 850 - _deep2)
+                st.write(f"第 {_i + 1} 輪完成：深度覆蓋 {_deep2}/850 檔"
+                         + (f"（尚差 {_remain} 檔，預估再 "
+                            f"{max(1, -(-_remain // 382))} 輪）" if _remain else "（已達門檻）")
+                         + f"，快取 {display_count(_stats2.get('cached_tickers'))} 檔，"
                          f"資料日期 {display_text(_latest2, missing='未知')}，"
                          f"落後檔數 {_lag_round_before} → {int(_stats2.get('lagging_count') or 0)}"
                          f"（狀態 {display_text(_res.get('status'), missing='未知')}）")
@@ -1888,7 +1897,7 @@ if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
 
     st.markdown(f"#### 🔄 程式自動更新狀態（{APP_VERSION}）")
     st.caption("開啟程式時自動偵測：快取低於 850 檔或資料日期落後應有交易日"
-               "（工作日 15:00 官方公布後含當日，13:30-15:00寬限不判落後），自動輪替同步（每輪 300 檔、最多 3 輪，"
+               "（工作日 15:00 官方公布後含當日，13:30-15:00寬限不判落後），自動輪替同步（每輪 450 檔、最多 4 輪，深度覆蓋≥850 達標，"
                "同一 session 只觸發一次）。程式碼本身由 Streamlit Cloud 依 GitHub main "
                "自動部署，不做自我修改。下方手動按鈕永遠保留。")
     try:
@@ -1899,7 +1908,8 @@ if mode == "🗂️ 資料管理" and _data_mgmt_tab == "🤖 資料同步":
         _au_decide = _au_mod2.auto_update_decision
         _au_now = _au_decide(_au_stats.get("cached_tickers"), _au_latest_date,
                              already_attempted=True, last_attempt_at=_au_last_attempt,
-                             lagging_count=_au_stats.get("lagging_count", 0))
+                             lagging_count=_au_stats.get("lagging_count", 0),
+                             deep_tickers=_au_stats.get("deep_tickers"))
         _au_cols = st.columns(4)
         _au_date = latest_date_display(_au_latest_date, _au_now.get("expected_date"))
         _au_cols[0].metric("快取股票數（不含指數）", display_count(_au_stats.get("cached_tickers"), suffix=" 檔"),

@@ -19,7 +19,7 @@ def test_select_hits_lagging_before_missing(tmp_path,monkeypatch):
     dates={f"{1000+i}":"2026-12-24" for i in range(5)}  # 5落後,5缺資料
     monkeypatch.setattr(E,"_latest_price_dates",classmethod(lambda cls,codes,db_path=None:dates))
     monkeypatch.setattr(E,"_universe",classmethod(lambda cls,u,db_path=None:[]))
-    monkeypatch.setattr(E,"_needs_refresh",classmethod(lambda cls,item,ld,as_of=None: ld.get(item["ticker"])!="2026-12-28"))
+    monkeypatch.setattr(E,"_needs_refresh",classmethod(lambda cls,item,ld,as_of=None,**kw: ld.get(item["ticker"])!="2026-12-28"))
     sel,rot=E._select_for_sync(items,"directory",3,db_path=str(tmp_path/"t.db"))
     assert rot["lagging_existing_count"]==5 and rot["missing_count"]==5
     assert rot["lagging_selected"]==3  # 名額全打落後檔，不被缺資料吃掉

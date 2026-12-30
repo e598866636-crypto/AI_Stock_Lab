@@ -32,5 +32,5 @@ def test_ui_logic_versions_synced():
         assert m, f.name
         assert int(m.group(1)) in (94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107, 108, 711, 712), f.name  # v2.9.96 變更模組升版（ui_format_helpers 712）
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.10.8"' in app
+    assert 'APP_VERSION = "v2.10.9"' in app
     assert "min_logic_version=94" in app and "min_logic_version=711" in app
