@@ -146,6 +146,7 @@ def scan_cached_strength(db_path: str = None, min_bars: int = 80, exclude_etf: b
         conn.close()
     rows = []
     _bars_80_119 = _bars_ge_120 = 0  # v2.11.6 母體對帳計數
+    _last_dates = {}  # ticker -> (bars, last_date) v2.12.2 非代表日分列
     for ticker, grp in prices.groupby("ticker"):
         if ticker.startswith("^") or len(grp) < min_bars:
             continue
@@ -178,6 +179,7 @@ def scan_cached_strength(db_path: str = None, min_bars: int = 80, exclude_etf: b
             _bars_ge_120 += 1
         else:
             _bars_80_119 += 1
+        _last_dates[str(ticker)] = (len(grp), str(last["date"])[:10])
         rows.append({
             "代號": ticker,
             "名稱": names.get(str(ticker), ""),
@@ -198,10 +200,17 @@ def scan_cached_strength(db_path: str = None, min_bars: int = 80, exclude_etf: b
     out = pd.DataFrame(rows).sort_values(
         "trend_score", ascending=False).reset_index(drop=True)
     # 趨勢母體 K線>=80、其他快取榜 >=120：差額=80-119根檔數，
-    # 附 attrs 供 UI 對帳明示（如 949 vs 946 差 3）。
+    # 附 attrs 供 UI 對帳：差額=80-119根+>=120根非代表日（v2.12.2）。
+    from engines.representative_date import modal_date as _modal
+    _rep, _ = _modal([d for _, d in _last_dates.values()]) if _last_dates else (None, 0)
+    _ge120_rep = sum(1 for b, d in _last_dates.values() if b >= 120 and d == _rep)
+    _ge120_nonrep = _bars_ge_120 - _ge120_rep
     out.attrs["universe"] = {"min_bars": min_bars, "total": len(out),
                              "bars_80_119": _bars_80_119,
-                             "bars_ge_120": _bars_ge_120}
+                             "bars_ge_120": _bars_ge_120,
+                             "representative_date": _rep,
+                             "bars_ge_120_rep": _ge120_rep,
+                             "bars_ge_120_nonrep": _ge120_nonrep}
     return out
 
 

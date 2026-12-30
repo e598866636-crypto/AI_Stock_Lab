@@ -10,7 +10,7 @@ Sharpe，不扣無風險利率，明示口徑）。條件逐項列示、不合�
 新分數；狀態描述非買賣建議。單日|漲跌|>11%視為歷史未調整/
 異常列排除（同支撐壓力榜口徑）。
 """
-LOGIC_VERSION = 121  # v2.12.0 回撤修復/波動調整動能榜
+LOGIC_VERSION = 122  # v2.12.0 回撤修復/波動調整動能榜
 MAX_DAILY_MOVE_PCT = 11.0
 BOARDS = ("recovery_in_progress", "near_recovery",
           "deep_drawdown", "vol_adj_momentum")

@@ -37,9 +37,9 @@ def test_label_first20():
     assert anomaly_tickers_label([], 0) == ""
 
 def test_wiring():
-    assert LOGIC_VERSION == 121
+    assert LOGIC_VERSION == 122
     ui = (ROOT/"engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
-    assert "LOGIC_VERSION = 121" in ui and "_anomaly_caption" in ui
+    assert "LOGIC_VERSION = 122" in ui and "_anomaly_caption" in ui
     app = (ROOT/"app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.12.1"' in app and "min_logic_version=121" in app
-    assert "v2.12.1" in (ROOT/"VERSION.txt").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.12.2"' in app and "min_logic_version=122" in app
+    assert "v2.12.2" in (ROOT/"VERSION.txt").read_text(encoding="utf-8")

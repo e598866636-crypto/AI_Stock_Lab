@@ -7,7 +7,7 @@
 榜單明示）；最新日非代表日（眾數日）者排除並計數；條件逐項列示、
 不合成新分數；狀態描述，非買賣建議。
 """
-LOGIC_VERSION = 121  # v2.11.8
+LOGIC_VERSION = 122  # v2.11.8
 
 BOARDS = ("unfilled_gap_up", "unfilled_gap_down", "ma_bull_alignment",
           "ma_bear_alignment", "ma_convergence")
