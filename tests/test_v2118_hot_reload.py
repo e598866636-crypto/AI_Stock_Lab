@@ -1,4 +1,4 @@
-"""v2.11.9：雲端熱重載舊模組/舊快取未生效修復。"""
+"""v2.12.0：雲端熱重載舊模組/舊快取未生效修復。"""
 import importlib
 import sys
 from pathlib import Path
@@ -41,6 +41,6 @@ def test_board_cache_keys_include_logic_version():
 
 def test_app_guards_bumped():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.11.9"' in app
-    assert "min_logic_version=119" in app
+    assert 'APP_VERSION = "v2.12.0"' in app
+    assert "min_logic_version=120" in app
     assert "min_logic_version=96" in app

@@ -3,7 +3,7 @@
 Pocket Pivot、量縮回檔、樞紐突破使用方式，原創實作。只用本機
 快取日K，條件逐項列示、不合成新分數；最新日非代表日（眾數日）者排除並
 計數明示。狀態描述，非買賣建議。"""
-LOGIC_VERSION = 119  # v2.11.8
+LOGIC_VERSION = 120  # v2.11.8
 
 BOARDS = ("volatility_contraction", "pocket_pivot",
           "quiet_pullback", "pivot_breakout")
@@ -15,6 +15,7 @@ def build_setup_boards(prices, names=None, min_bars=120, top_n=20):
     import pandas as pd
     names = names or {}
     empty = {"as_of": None, "eligible": 0, "excluded_stale": 0,
+             "excluded_anomaly_unadjusted": 0, "anomaly_tickers": [],
              "boards": {k: pd.DataFrame() for k in BOARDS},
              "counts": {k: 0 for k in BOARDS}}
     if prices is None or len(prices) == 0:
@@ -30,11 +31,18 @@ def build_setup_boards(prices, names=None, min_bars=120, top_n=20):
     from engines.representative_date import modal_date
     as_of, _ = modal_date(latest)
     rows, excluded = [], 0
+    anomaly, anomaly_tickers = 0, []
     for ticker, grp in df.groupby("ticker"):
         if str(ticker).startswith("^") or len(grp) < min_bars:
             continue
         if str(grp["date"].iloc[-1]) != as_of:
             excluded += 1
+            continue
+        from engines.anomaly_filter import anomaly_reason as _anom
+        if _anom(grp["close"].tolist(),
+                 grp["volume"].tolist() if "volume" in grp.columns else None):
+            anomaly += 1
+            anomaly_tickers.append(str(ticker))
             continue
         close, vol = grp["close"], grp["volume"]
         last, prev = grp.iloc[-1], grp.iloc[-2]
@@ -86,7 +94,10 @@ def build_setup_boards(prices, names=None, min_bars=120, top_n=20):
             "_pb": bool(c > pivot20 and rel_vol and rel_vol >= 1.5),
         })
     if not rows:
-        empty.update({"as_of": as_of, "excluded_stale": excluded})
+        empty.update({"as_of": as_of, "eligible": anomaly, "computable": 0,
+                      "excluded_stale": excluded,
+                      "excluded_anomaly_unadjusted": anomaly,
+                      "anomaly_tickers": anomaly_tickers})
         return empty
     base = pd.DataFrame(rows)
     flags = ["_vc", "_pp", "_qp", "_pb"]
@@ -104,7 +115,9 @@ def build_setup_boards(prices, names=None, min_bars=120, top_n=20):
         "quiet_pullback": _board("_qp", "量比(10/前40)"),
         "pivot_breakout": _board("_pb", "相對量", False),
     }
-    return {"as_of": as_of, "eligible": len(base),
+    return {"as_of": as_of, "eligible": len(base) + anomaly, "computable": len(base),
+            "excluded_anomaly_unadjusted": anomaly,
+            "anomaly_tickers": anomaly_tickers,
             "excluded_stale": excluded, "boards": boards,
             "counts": dict(zip(boards, _totals))}
 

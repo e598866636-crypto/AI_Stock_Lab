@@ -6,7 +6,7 @@
 最新日非代表日（眾數日）者排除並計數。條件逐項列示、不合成
 新分數；型態為狀態描述，非買賣建議，單根/單日型態需次日確認。
 """
-LOGIC_VERSION = 119  # v2.11.8
+LOGIC_VERSION = 120  # v2.11.8
 
 BOARDS = ("bullish_engulfing", "bearish_engulfing", "long_lower_shadow",
           "long_upper_shadow", "doji")
@@ -18,6 +18,7 @@ def build_candlestick_boards(prices, names=None, min_bars=120, top_n=20):
     empty = {"as_of": None, "eligible": 0, "computable": 0,
              "excluded_incomplete_ohlc": 0, "excluded_invalid_price": 0,
              "excluded_flat_range": 0, "excluded_nonrep": 0,
+             "excluded_anomaly_unadjusted": 0, "anomaly_tickers": [],
              "boards": {k: pd.DataFrame() for k in BOARDS},
              "counts": {k: 0 for k in BOARDS}}
     if prices is None or len(prices) == 0:
@@ -36,6 +37,7 @@ def build_candlestick_boards(prices, names=None, min_bars=120, top_n=20):
     as_of, _ = modal_date(latest)
     rows, excluded, eligible, incomplete = [], 0, 0, 0
     invalid_price = flat_range = 0
+    anomaly, anomaly_tickers = 0, []
     for ticker, grp in df.groupby("ticker"):
         if len(grp) < min_bars:
             continue
@@ -43,6 +45,12 @@ def build_candlestick_boards(prices, names=None, min_bars=120, top_n=20):
             excluded += 1
             continue
         eligible += 1
+        from engines.anomaly_filter import anomaly_reason as _anom
+        if _anom(grp["close"].tolist(),
+                 grp["volume"].tolist() if "volume" in grp.columns else None):
+            anomaly += 1
+            anomaly_tickers.append(str(ticker))
+            continue
         # 型態需近2日OHLC完整；不完整者計入母體、列不可算排除
         if grp[["open", "high", "low"]].iloc[-2:].isna().any().any():
             incomplete += 1
@@ -94,7 +102,9 @@ def build_candlestick_boards(prices, names=None, min_bars=120, top_n=20):
                       "excluded_incomplete_ohlc": incomplete,
                       "excluded_invalid_price": invalid_price,
                       "excluded_flat_range": flat_range,
-                      "excluded_nonrep": excluded})
+                      "excluded_nonrep": excluded,
+                      "excluded_anomaly_unadjusted": anomaly,
+                      "anomaly_tickers": anomaly_tickers})
         return empty
     base = pd.DataFrame(rows)
 
@@ -130,7 +140,9 @@ def build_candlestick_boards(prices, names=None, min_bars=120, top_n=20):
             "excluded_incomplete_ohlc": incomplete,
             "excluded_invalid_price": invalid_price,
             "excluded_flat_range": flat_range,
-            "excluded_nonrep": excluded, "boards": boards,
+            "excluded_nonrep": excluded,
+            "excluded_anomaly_unadjusted": anomaly,
+            "anomaly_tickers": anomaly_tickers, "boards": boards,
             "counts": dict(zip(boards, _totals))}
 
 
