@@ -168,17 +168,17 @@ def test_chip_engine_margin_tables_format(monkeypatch):
 
 def test_version_and_ui_wiring():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.12.0"' in app
-    assert "min_logic_version=120" in app
+    assert 'APP_VERSION = "v2.12.1"' in app
+    assert "min_logic_version=121" in app
     assert (ROOT / "VERSION.txt").read_text(encoding="utf-8").strip() == \
-        "TQAI Pro Enterprise v2.12.0"
-    assert "v2.12.0" in (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "v2.12.0" in (ROOT / "替換說明.md").read_text(encoding="utf-8")
+        "TQAI Pro Enterprise v2.12.1"
+    assert "v2.12.1" in (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "v2.12.1" in (ROOT / "替換說明.md").read_text(encoding="utf-8")
     ui = (ROOT / "engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
-    assert "LOGIC_VERSION = 120" in ui
+    assert "LOGIC_VERSION = 121" in ui
     assert "gap_ma_board" in ui and "未回補缺口" in ui
     assert "fetch_margin_board" in ui and "券資比" in ui
-    for mod, logic in (("gap_ma_board", 120), ("market_boards", 120),
+    for mod, logic in (("gap_ma_board", 121), ("market_boards", 121),
                        ("chip_engine", 107)):
         src = (ROOT / f"engines/{mod}.py").read_text(encoding="utf-8")
         assert f"LOGIC_VERSION = {logic}" in src, mod

@@ -13,14 +13,16 @@ def test_capacity_one_interaction():
 
 def test_shallow_needs_refresh_and_queue():
     item = {"ticker": "2330", "is_etf": 0}
-    dates = {"2330": "2026-12-29"}
+    from engines.auto_update import expected_latest_trading_day
+    _exp = expected_latest_trading_day().isoformat()
+    dates = {"2330": _exp}
     assert E._needs_refresh(item, dates, depths={"2330": 1}) is True
     assert E._needs_refresh(item, dates, depths={"2330": 300}) is False
     shallow = E._queue_sort_key(item, dates, {"2330": 1})
     missing = E._queue_sort_key({"ticker": "9999", "is_etf": 0}, {}, {})
     deep = E._queue_sort_key(item, dates, {"2330": 300})
     assert shallow < missing < deep
-    etf = E._queue_sort_key({"ticker": "0050", "is_etf": 1}, {"0050": "2026-12-29"}, {"0050": 1})
+    etf = E._queue_sort_key({"ticker": "0050", "is_etf": 1}, {"0050": _exp}, {"0050": 1})
     assert shallow < etf  # 普通股先於 ETF 加深
 
 def test_bootstrap_classification_source():
