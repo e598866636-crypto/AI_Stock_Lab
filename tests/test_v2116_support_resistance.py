@@ -49,11 +49,11 @@ def test_nonrep_and_empty():
 
 
 def test_version_and_wiring():
-    assert LOGIC_VERSION == 125
+    assert LOGIC_VERSION == 126
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.12.5"' in app
-    assert "min_logic_version=125)" in app
+    assert 'APP_VERSION = "v2.12.6"' in app
+    assert "min_logic_version=126)" in app
     ui = (ROOT / "engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
     assert "support_resistance_board" in ui
     assert "支撐壓力距離" in ui
-    assert "v2.12.5" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert "v2.12.6" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")

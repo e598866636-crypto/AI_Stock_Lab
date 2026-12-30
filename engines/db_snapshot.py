@@ -6,7 +6,7 @@
 backup API 在單一讀交易內複製快照檔，同輪全榜讀同一快照；
 快照以來源檔 mtime_ns+size 簽章命名，來源變更才重建。
 """
-LOGIC_VERSION = 125
+LOGIC_VERSION = 126
 import hashlib, os, sqlite3, tempfile
 
 def db_signature(path):

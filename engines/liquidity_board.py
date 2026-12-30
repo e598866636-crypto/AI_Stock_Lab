@@ -14,7 +14,7 @@ Amihud 分母與平均天數，另以近20日零量天數揭露；前40日均成
 條件逐項列示、不合成新分數；狀態描述非買賣建議。
 異常列排除同共用口徑（engines.anomaly_filter）。
 """
-LOGIC_VERSION = 125  # v2.12.4 流動性榜門檻/精度/口徑修正
+LOGIC_VERSION = 126  # v2.12.4 流動性榜門檻/精度/口徑修正
 BOARDS = ("high_liquidity", "low_liquidity_amihud",
           "liquidity_improving", "zero_volume_risk")
 

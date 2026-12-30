@@ -64,10 +64,10 @@ def test_nonrep_excluded_and_empty():
 
 def test_version_and_ui_wiring():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.12.5"' in app
-    assert "min_logic_version=125" in app
+    assert 'APP_VERSION = "v2.12.6"' in app
+    assert "min_logic_version=126" in app
     ui = (ROOT / "engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
-    assert "LOGIC_VERSION = 125" in ui
+    assert "LOGIC_VERSION = 126" in ui
     assert "momentum_streak_board" in ui and "連漲連跌" in ui
     eng = (ROOT / "engines/momentum_streak_board.py").read_text(encoding="utf-8")
-    assert "LOGIC_VERSION = 125" in eng
+    assert "LOGIC_VERSION = 126" in eng

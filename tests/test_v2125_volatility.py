@@ -16,10 +16,10 @@ def _series(ticker, closes, vols=None):
 
 
 def test_logic_and_wiring():
-    assert LOGIC_VERSION == 125
+    assert LOGIC_VERSION == 126
     src = open("engines/ui_ranking_workspace.py", encoding="utf-8").read()
     assert "volatility_board" in src and "波動狀態" in src
-    assert "2.12.5" in open("VERSION.txt", encoding="utf-8").read()
+    assert "2.12.6" in open("VERSION.txt", encoding="utf-8").read()
 
 
 def test_boards_reconcile():
