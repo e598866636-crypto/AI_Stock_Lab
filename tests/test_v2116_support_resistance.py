@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v2.11.8 支撐壓力距離・52週位置榜測試。"""
+"""v2.11.9 支撐壓力距離・52週位置榜測試。"""
 import pathlib
 
 import pandas as pd
@@ -49,11 +49,11 @@ def test_nonrep_and_empty():
 
 
 def test_version_and_wiring():
-    assert LOGIC_VERSION == 118
+    assert LOGIC_VERSION == 119
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.11.8"' in app
-    assert "min_logic_version=118)" in app
+    assert 'APP_VERSION = "v2.11.9"' in app
+    assert "min_logic_version=119)" in app
     ui = (ROOT / "engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
     assert "support_resistance_board" in ui
     assert "支撐壓力距離" in ui
-    assert "v2.11.8" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert "v2.11.9" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")

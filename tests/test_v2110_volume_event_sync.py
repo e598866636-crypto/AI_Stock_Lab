@@ -49,12 +49,12 @@ def test_empty_universe():
 def test_version_and_guards():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
     ui = (ROOT / "engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.11.8"' in app
-    assert "min_logic_version=118" in app
-    assert "LOGIC_VERSION = 118" in ui
+    assert 'APP_VERSION = "v2.11.9"' in app
+    assert "min_logic_version=119" in app
+    assert "LOGIC_VERSION = 119" in ui
     assert "volume_event_board" in ui
-    assert "TQAI Pro Enterprise v2.11.8" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
-    assert "v2.11.8" in (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "v2.11.8" in (ROOT / "替換說明.md").read_text(encoding="utf-8")
+    assert "TQAI Pro Enterprise v2.11.9" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert "v2.11.9" in (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "v2.11.9" in (ROOT / "替換說明.md").read_text(encoding="utf-8")
     sync = (ROOT / "engines/auto_data_sync_engine.py").read_text(encoding="utf-8")
     assert "status_reason" in sync and "warnings" in sync

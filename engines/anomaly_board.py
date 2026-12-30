@@ -3,7 +3,7 @@
 吸收、原創實作。只用本機快取日K計算 52 週新高/新低、相對成交量、
 跳空缺口榜；最新日非榜單代表日（眾數日）的股票排除並計數明示，
 不把舊資料冒充今日異常。狀態描述，非買賣建議。"""
-LOGIC_VERSION = 118  # v2.11.8
+LOGIC_VERSION = 119  # v2.11.8
 
 
 def build_anomaly_board(prices, names=None, min_bars=120, top_n=20):

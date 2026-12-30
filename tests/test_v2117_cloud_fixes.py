@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""v2.11.8：8084 未調整異常列排除、策略候選近漲停/流動性未驗證
+"""v2.11.9：8084 未調整異常列排除、策略候選近漲停/流動性未驗證
 fail-closed、量比 None 明示。"""
 from pathlib import Path
 
@@ -84,10 +84,10 @@ def test_vol_ratio_none_displayed_explicitly():
 
 def test_version_and_guards():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.11.8"' in app
-    assert "min_logic_version=118" in app
+    assert 'APP_VERSION = "v2.11.9"' in app
+    assert "min_logic_version=119" in app
     assert "min_logic_version=96" in app
-    assert "v2.11.8" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert "v2.11.9" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
     sr = (ROOT / "engines/support_resistance_board.py").read_text(
         encoding="utf-8")
-    assert "LOGIC_VERSION = 118" in sr
+    assert "LOGIC_VERSION = 119" in sr

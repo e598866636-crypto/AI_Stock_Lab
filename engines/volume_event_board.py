@@ -5,7 +5,7 @@
 最新日非代表日（眾數日）者排除並計數。條件逐項列示、不合成
 新分數；狀態描述，非買賣建議。
 """
-LOGIC_VERSION = 118  # v2.11.8
+LOGIC_VERSION = 119  # v2.11.8
 
 BOARDS = ("volume_long_red", "volume_long_black", "rising_volume_up",
           "rising_volume_down")
