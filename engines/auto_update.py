@@ -26,10 +26,11 @@ try:
 except Exception:  # pragma: no cover
     TAIPEI_TZ = None
 
-LOGIC_VERSION = 105  # v2.9.99 收盤後官方公布寬限（15:00 前不全市場落後警示）
+LOGIC_VERSION = 108  # v2.10.8 深度覆蓋（K線>=120根）判定，官方補K一檔一列不冒充達標
 MARKET_CLOSE = time(13, 30)          # 台股收盤（Asia/Taipei）
 DATA_READY_TIME = time(15, 0)        # 官方收盤資料公布寬限：13:30-15:00 官方日K/榜單未齊，不判全市場落後
-CACHE_TARGET_TICKERS = 850           # 全市場榜可用門檻
+CACHE_TARGET_TICKERS = 850           # 全市場榜可用門檻（深度覆蓋檔數）
+DEEP_BARS_MIN = 120                  # 榜單納入門檻（K線根數）
 ROUND_TICKERS = 300                  # 每輪同步上限（既有引擎預設）
 MAX_AUTO_ROUNDS = 3                  # 自動輪替上限，避免開啟程式卡死
 
@@ -101,7 +102,8 @@ def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
                          now: Optional[datetime] = None,
                          already_attempted: bool = False,
                          last_attempt_at: Any = None,
-                         lagging_count: Any = 0) -> Dict[str, Any]:
+                         lagging_count: Any = 0,
+                         deep_tickers: Any = None) -> Dict[str, Any]:
     # v2.9.93：lagging_count 改關鍵字參數。v2.9.90 把它插在 now 之前，
     # 雲端熱重載沿用舊模組時 app 傳的落後檔數（int）被舊簽名當 now，
     # taipei_now 存取 int.tzinfo 崩潰、自動更新未執行、榜單停在舊日。
@@ -118,13 +120,26 @@ def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
     except (TypeError, ValueError):
         cached = 0
     latest = _parse_date(latest_data_date)
-    cache_gap = max(0, CACHE_TARGET_TICKERS - cached)
+    # v2.10.8：覆蓋以深度（K線>=120根、榜單可納入）計。官方收盤表
+    # 補K一檔一列會把 distinct 檔數灌到 2,000+，舊口徑誤判達標停
+    # 輪替，榜單母體卻為 0。deep 未提供時退回舊口徑（相容舊呼叫）。
+    try:
+        deep = None if deep_tickers is None else max(0, int(deep_tickers))
+    except (TypeError, ValueError):
+        deep = None
+    coverage = cached if deep is None else deep
+    cache_gap = max(0, CACHE_TARGET_TICKERS - coverage)
     try: lagging = max(0, int(lagging_count or 0))
     except (TypeError, ValueError): lagging = 0
     stale = latest is None or latest < expected or lagging > 0
     reasons = []
     if cache_gap > 0:
-        reasons.append(f"快取僅 {cached} 檔，低於全市場門檻 {CACHE_TARGET_TICKERS} 檔")
+        if deep is not None and cached > deep:
+            reasons.append(f"深度覆蓋（K線≥{DEEP_BARS_MIN}根）僅 {deep} 檔"
+                           f"（快取共 {cached} 檔，淺層 {cached - deep} 檔），"
+                           f"低於全市場門檻 {CACHE_TARGET_TICKERS} 檔，續補歷史K線")
+        else:
+            reasons.append(f"快取僅 {cached} 檔，低於全市場門檻 {CACHE_TARGET_TICKERS} 檔")
     if latest is None:
         reasons.append("尚無行情資料日期")
     elif stale:
@@ -167,6 +182,7 @@ def auto_update_decision(cached_tickers: Any, latest_data_date: Any,
         "expected_date": expected.isoformat(),
         "latest_data_date": latest.isoformat() if latest else None,
         "cached_tickers": cached,
+        "deep_tickers": deep,
         "cache_gap": cache_gap,
         "stale": stale, "lagging_count": lagging,
         "already_attempted": bool(already_attempted),

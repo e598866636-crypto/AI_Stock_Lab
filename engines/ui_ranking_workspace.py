@@ -7,7 +7,27 @@ ImportError。v2.9.73 另加排行結果條件簽章提示（舊數字不冒充�
 """
 import plotly.graph_objects as fgo
 
-LOGIC_VERSION = 107  # v2.10.7 未回補缺口/均線排列糾結＋融資融券榜
+LOGIC_VERSION = 108  # v2.10.8 空榜分級（母體0/不足不冒充全市場空結果）
+
+MIN_BOARD_UNIVERSE = 300  # 低於此母體，空結果不可解讀為全市場
+
+
+def empty_board_message(label, eligible):
+    """空榜分級訊息：母體 0=資料不足（明示不可解讀）、<300=小母體
+    空結果、>=300 才可稱今日無符合（非資料缺項）。"""
+    try:
+        n = max(0, int(eligible or 0))
+    except (TypeError, ValueError):
+        n = 0
+    if n == 0:
+        return (f"{label}：資料不足（納入母體 0 檔），空結果不可解讀為"
+                "全市場無符合股票；程式自動更新將補齊歷史K線，"
+                "亦可至資料管理・同步頁籤手動同步。")
+    if n < MIN_BOARD_UNIVERSE:
+        return (f"{label}：納入母體僅 {n} 檔（低於 {MIN_BOARD_UNIVERSE} 檔"
+                "全市場門檻），目前無符合股票；母體不足，"
+                "不可解讀為全市場結果。")
+    return f"{label}：今日無符合股票（納入 {n} 檔，空結果、非資料缺項）。"
 
 
 def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
@@ -147,7 +167,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                 with _tab:
                     _b = _ab["boards"][_key]
                     if _b.empty:
-                        st.info(f"{_label}：今日無符合股票（空結果、非資料缺項）。")
+                        st.info(empty_board_message(_label, _ab['eligible']))
                     else:
                         st.dataframe(df_display(_b), width="stretch", hide_index=True)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
@@ -175,7 +195,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                 with _tab:
                     _b2 = _sb["boards"][_key]
                     if _b2.empty:
-                        st.info(f"{_label}：今日無符合股票（空結果、非資料缺項）。")
+                        st.info(empty_board_message(_label, _sb['eligible']))
                     else:
                         st.dataframe(df_display(_b2), width="stretch", hide_index=True)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
@@ -205,7 +225,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                     with _tab:
                         _b3 = _rb["boards"][_key]
                         if _b3.empty:
-                            st.info(f"{_label}：今日無符合股票（空結果、非資料缺項）。")
+                            st.info(empty_board_message(_label, _rb['eligible']))
                         else:
                             st.dataframe(df_display(_b3), width="stretch", hide_index=True)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
@@ -232,7 +252,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                 with _tab:
                     _b4 = _mb2["boards"][_key]
                     if _b4.empty:
-                        st.info(f"{_label}：今日無符合股票（空結果、非資料缺項）。")
+                        st.info(empty_board_message(_label, _mb2['eligible']))
                     else:
                         st.dataframe(df_display(_b4), width="stretch", hide_index=True)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
@@ -264,7 +284,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                 with _tab:
                     _b5 = _gb["boards"][_key]
                     if _b5.empty:
-                        st.info(f"{_label}：今日無符合股票（空結果、非資料缺項）。")
+                        st.info(empty_board_message(_label, _gb['eligible']))
                     else:
                         st.dataframe(df_display(_b5), width="stretch", hide_index=True)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
