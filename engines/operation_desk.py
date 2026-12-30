@@ -15,9 +15,12 @@ v2.9.60 過濾（把原 docstring 承諾但未實作的條件落實；門檻見�
 量能（短線/隔日沖）、乖離季線（波段上限、長線不破季線）、流動性
 （近20日均量與均成交金額，四週期皆套）、近漲停不追（短線/隔日沖，
 2026-12-21 首批教訓：追近漲停的研華/敦陽科參考停損，2 勝 2 敗）。
-scan 列缺對應欄位時該項標「未驗證」放行（相容舊快取/舊呼叫端），
-理由中明示，不冒充已通過；scan_cached_strength 現已補齊欄位，
-生產路徑會實際強制。被排除者可用 select_picks(return_excluded=True) 取得。
+scan 列完全缺對應欄位時該項標「未驗證」放行（相容舊快取/舊呼叫端），
+理由中明示，不冒充已通過；但欄位存在而值缺漏/0（生產 scan 均量
+算不出，如 4804 流動性未驗證）視為未驗證並排除，不放行。
+近漲停不追四週期皆套（有盤中報價時；波段/長線亦不追當日近漲停，
+補抓盤中價後須重篩、不得只貼價）。被排除者可用
+select_picks(return_excluded=True) 取得。
 機率為公式估計未校準；最終交易由使用者執行，不自動下單。
 """
 from __future__ import annotations
@@ -55,7 +58,7 @@ MIN_AVG_VOLUME_20D_LOTS = 300
 RISK_RULES = [
     "單檔部位上限：總資金 25%；隔日沖單檔上限 5%",
     "弱勢股（trend_score < 45 或跌破季線）不列入任何週期候選",
-    f"近漲停不追：短線/隔日沖當日漲幅 >= {NEAR_LIMIT_UP_PCT:.0f}%（或距漲停 < {NEAR_LIMIT_UP_GAP_PCT:.0f}%）排除",
+    f"近漲停不追：四週期當日漲幅 >= {NEAR_LIMIT_UP_PCT:.0f}%（或距漲停 < {NEAR_LIMIT_UP_GAP_PCT:.0f}%）排除",
     f"量能配合：短線近5日均量須達前20日均量 {SHORT_MIN_VOLUME_RATIO} 倍、隔日沖 {OVERNIGHT_MIN_VOLUME_RATIO} 倍（或盤中累計量已達20日均量）",
     f"乖離控管：波段乖離季線 > {SWING_MAX_BIAS60_PCT:.0f}% 排除等回檔；長線收盤跌破季線不列入",
     f"流動性：近20日均成交金額 < NT${MIN_AVG_TRADING_VALUE_20D_NTD/1e8:.1f} 億或均量 < {MIN_AVG_VOLUME_20D_LOTS} 張排除",
@@ -147,6 +150,13 @@ def _check_filters(row, horizon, quote=None):
     lots, value = _liquidity(row)
     metrics["avg_volume_20d_lots"] = round(lots, 1) if lots is not None else None
     metrics["avg_trading_value_20d_ntd"] = int(value) if value is not None else None
+    _liq_keys = ("avg_volume_20d_lots", "近20日均量張", "近20日均量",
+                 "avg_volume_20d", "近20日均成交金額",
+                 "avg_trading_value_20d", "avg_trading_value_20d_ntd")
+    if lots is None and value is None and any(k in row for k in _liq_keys):
+        return False, notes, metrics, (
+            "流動性未驗證排除：scan 均量/均額欄位存在但值缺漏或為 0，"
+            "無法驗證流動性，不放行")
     if lots is None and value is None:
         notes.append("流動性未驗證（scan 缺均量/均額欄位）")
     else:
@@ -178,22 +188,29 @@ def _check_filters(row, horizon, quote=None):
         else:
             notes.append(f"乖離季線 {bias:+.1f}% 通過")
 
+    # 近漲停不追（12/21 教訓）：四週期皆套，有盤中報價即強制；
+    # change_pct 缺漏時以盤中價/昨收推算，不因 None 放行近漲停者。
+    pct = _num(quote or {}, "change_pct")
+    price = _num(quote or {}, "price")
+    prev_close = _num(quote or {}, "prev_close", "昨收")
+    if pct is None and price and prev_close:
+        pct = (price / prev_close - 1) * 100
+    limit_up = _num(quote or {}, "limit_up", "up_limit", "漲停價")
+    gap = (limit_up / price - 1) * 100 if limit_up and price else None
+    metrics["change_pct"] = round(pct, 2) if pct is not None else None
+    metrics["limit_up_gap_pct"] = round(gap, 2) if gap is not None else None
+    if pct is not None and pct >= NEAR_LIMIT_UP_PCT:
+        return False, notes, metrics, (
+            f"近漲停不追：當日漲幅 {pct:+.1f}% >= {NEAR_LIMIT_UP_PCT:.0f}%")
+    if gap is not None and gap < NEAR_LIMIT_UP_GAP_PCT:
+        return False, notes, metrics, (
+            f"近漲停不追：距漲停價僅 {gap:.1f}% < {NEAR_LIMIT_UP_GAP_PCT:.0f}%")
+    if pct is not None:
+        notes.append(f"非近漲停（當日 {pct:+.1f}%）")
+    elif quote:
+        notes.append("漲跌未驗證（盤中報價缺漲跌%與昨收）")
+
     if horizon in ("短線", "隔日沖"):
-        # 近漲停不追（12/21 教訓）
-        pct = _num(quote or {}, "change_pct")
-        price = _num(quote or {}, "price")
-        limit_up = _num(quote or {}, "limit_up", "up_limit", "漲停價")
-        gap = (limit_up / price - 1) * 100 if limit_up and price else None
-        metrics["change_pct"] = pct
-        metrics["limit_up_gap_pct"] = round(gap, 2) if gap is not None else None
-        if pct is not None and pct >= NEAR_LIMIT_UP_PCT:
-            return False, notes, metrics, (
-                f"近漲停不追：當日漲幅 {pct:+.1f}% >= {NEAR_LIMIT_UP_PCT:.0f}%")
-        if gap is not None and gap < NEAR_LIMIT_UP_GAP_PCT:
-            return False, notes, metrics, (
-                f"近漲停不追：距漲停價僅 {gap:.1f}% < {NEAR_LIMIT_UP_GAP_PCT:.0f}%")
-        if pct is not None:
-            notes.append(f"非近漲停（當日 {pct:+.1f}%）")
         # 量能配合
         ratio, intra = _volume_ratio(row, quote)
         metrics["volume_ratio_5d_20d"] = round(ratio, 2) if ratio is not None else None
@@ -257,6 +274,9 @@ def attach_intraday_prices(picks: dict, intraday: dict | None) -> dict:
             if q.get("price") is not None and q.get("traded", True):
                 pk["price"] = q["price"]
                 pk["change_pct"] = q.get("change_pct")
+                if pk["change_pct"] is None and q.get("prev_close"):
+                    pk["change_pct"] = round(
+                        (q["price"] / q["prev_close"] - 1) * 100, 2)
                 pk["quote_time"] = _quote_time(q)
                 pk["price_source"] = f"MIS 盤中價 {pk['quote_time'] or ''}".strip()
             else:
@@ -315,10 +335,11 @@ def select_picks(scan_rows: list[dict], intraday: dict | None = None,
                                prob, notes, metrics))
         return picks
 
-    swing = build([(r, None) for r in strong], "波段",
+    swing = build([(r, intraday.get(r.get("代號") or r.get("code"))) for r in strong], "波段",
                   lambda r, q: f"trend_score {r['trend_score']:.0f} 強勢、mom60 {_mom60(r):+.1f}%，中期趨勢延續",
                   "score 跌破 45 或跌破季線", f"約 55-60%（{PROBABILITY_LABEL}）")
-    long_term = build([(r, None) for r in sorted(strong, key=_mom60, reverse=True)], "長線",
+    long_term = build([(r, intraday.get(r.get("代號") or r.get("code")))
+                       for r in sorted(strong, key=_mom60, reverse=True)], "長線",
                       lambda r, q: f"trend_score {r['trend_score']:.0f}、mom60 {_mom60(r):+.1f}%，長趨勢向上",
                       "跌破季線且月線下彎", f"約 55%（{PROBABILITY_LABEL}）")
 

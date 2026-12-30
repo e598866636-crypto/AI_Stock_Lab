@@ -8,7 +8,12 @@
 根數計並列「視窗根數」明示。條件逐項列示、不合成新分數；
 位置為狀態描述，非買賣建議，突破/跌破需量能與次日確認。
 """
-LOGIC_VERSION = 116  # v2.11.6 支撐壓力距離/52週位置榜
+LOGIC_VERSION = 117  # v2.11.7 未調整/異常列偵測排除
+
+# 台股單日漲跌幅上限 10%（含跳動單位進位約 10.x%）；調整後收盤
+# 出現單日 |漲跌| > 11% 代表歷史未調整（減資/分割/除權未回溯）
+# 或異常列（如 8084 距壓力 880%），支撐/壓力/52週位置全失真，排除。
+MAX_DAILY_MOVE_PCT = 11.0
 
 BOARDS = ("near_resistance", "near_support",
           "high_52w_position", "low_52w_position")
@@ -20,6 +25,7 @@ def build_support_resistance_boards(prices, names=None, min_bars=120,
     names = names or {}
     empty = {"as_of": None, "eligible": 0, "computable": 0,
              "excluded_invalid_price": 0, "excluded_nonrep": 0,
+             "excluded_anomaly_unadjusted": 0, "anomaly_tickers": [],
              "boards": {k: pd.DataFrame() for k in BOARDS},
              "counts": {k: 0 for k in BOARDS}}
     if prices is None or len(prices) == 0:
@@ -36,6 +42,7 @@ def build_support_resistance_boards(prices, names=None, min_bars=120,
     from engines.representative_date import modal_date
     as_of, _ = modal_date(latest)
     rows, excluded, eligible, invalid = [], 0, 0, 0
+    anomaly, anomaly_tickers = 0, []
     for ticker, grp in df.groupby("ticker"):
         if len(grp) < min_bars:
             continue
@@ -47,6 +54,14 @@ def build_support_resistance_boards(prices, names=None, min_bars=120,
         if c[-1] <= 0 or c[-2] <= 0:
             invalid += 1
             continue
+        win_all = c[-250:]
+        prev = win_all[:-1]
+        if len(prev) and (prev > 0).all():
+            moves = abs(win_all[1:] / prev - 1) * 100
+            if len(moves) and float(moves.max()) > MAX_DAILY_MOVE_PCT:
+                anomaly += 1
+                anomaly_tickers.append(str(ticker))
+                continue
         prior120 = c[-121:-1] if len(c) >= 121 else c[:-1]
         resistance = float(prior120.max())
         support = float(prior120.min())
@@ -78,6 +93,8 @@ def build_support_resistance_boards(prices, names=None, min_bars=120,
     if not rows:
         empty.update({"as_of": as_of, "eligible": eligible,
                       "excluded_invalid_price": invalid,
+                      "excluded_anomaly_unadjusted": anomaly,
+                      "anomaly_tickers": anomaly_tickers[:20],
                       "excluded_nonrep": excluded})
         return empty
     base = pd.DataFrame(rows)
@@ -105,6 +122,8 @@ def build_support_resistance_boards(prices, names=None, min_bars=120,
     }
     return {"as_of": as_of, "eligible": eligible, "computable": len(base),
             "excluded_invalid_price": invalid,
+            "excluded_anomaly_unadjusted": anomaly,
+            "anomaly_tickers": anomaly_tickers[:20],
             "excluded_nonrep": excluded, "boards": boards,
             "counts": dict(zip(boards, totals))}
 

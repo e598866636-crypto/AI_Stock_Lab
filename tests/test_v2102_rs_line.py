@@ -55,8 +55,8 @@ def test_revenue_snapshot_idempotent(tmp_path):
 def test_wording_and_version():
     ui = (ROOT / "engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
     assert "非代表日排除" in ui and "日期落後排除" not in ui
-    assert "LOGIC_VERSION = 116" in ui
+    assert "LOGIC_VERSION = 117" in ui
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.11.6"' in app
+    assert 'APP_VERSION = "v2.11.7"' in app
     for f in ("engines/momentum_engine.py", "engines/strategy_engine.py"):
         assert "假突破假突破" not in (ROOT / f).read_text(encoding="utf-8")

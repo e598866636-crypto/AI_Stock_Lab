@@ -24,7 +24,7 @@ import requests
 from engines.logging_config import get_logger
 logger = get_logger(__name__)
 
-LOGIC_VERSION = 116  # v2.11.6 外資快照自動寫入
+LOGIC_VERSION = 117  # v2.11.7
 
 # chip 回補上限（交易日）：官方各區塊可得範圍不一（VIX 月檔僅近約
 # 3 個月，見 chip_report 註記），逾窗區塊列 missing 明示、不補造；

@@ -93,15 +93,16 @@ def test_normal_pass_with_filter_notes():
     assert picks["短線"][0]["filters"]["volume_ratio_5d_20d"] == 1.8
 
 
-def test_near_limit_up_excluded_short_overnight_only():
+def test_near_limit_up_excluded_all_horizons():
     rows = [_good("1001"), _good("1002")]
     intra = {"1001": {"price": 109.5, "change_pct": 9.5, "traded": True},
              "1002": {"price": 105.0, "change_pct": 5.0, "traded": True}}
     picks, excluded = select_picks(rows, intra, return_excluded=True)
     assert [p["code"] for p in picks["短線"]] == ["1002"]
     assert [p["code"] for p in picks["隔日沖"]] == ["1002"]
-    # 波段/長線不受近漲停過濾（非追價週期）
-    assert "1001" in [p["code"] for p in picks["波段"]]
+    # v2.11.7：近漲停不追四週期皆套，波段/長線亦排除
+    assert "1001" not in [p["code"] for p in picks["波段"]]
+    assert "1001" not in [p["code"] for p in picks["長線"]]
     reasons = [e["reason"] for e in excluded if e["code"] == "1001"]
     assert reasons and all("近漲停不追" in r for r in reasons)
 
