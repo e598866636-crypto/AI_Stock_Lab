@@ -10,7 +10,7 @@ from engines.logging_config import get_logger
 
 logger = get_logger(__name__)
 
-LOGIC_VERSION = 100  # v2.10.0 _to_int 浮點字串修復（T86 全0根因）
+LOGIC_VERSION = 107  # v2.10.7 MI_MARGN tables 新格式（舊 data/fields 已無資料）
 
 
 class ChipEngine:
@@ -267,12 +267,52 @@ class ChipEngine:
         except Exception:
             return pd.DataFrame()
 
-        if data.get("stat") != "OK" or not data.get("data"):
+        if data.get("stat") != "OK":
             return pd.DataFrame()
 
-        df = pd.DataFrame(data["data"], columns=data.get("fields", []))
-        df.columns = [str(c).strip() for c in df.columns]
-        return df
+        # v2.10.7：TWSE 新版回 tables 兩表（[0]信用交易統計、
+        # [1]融資融券彙總），舊 data/fields 已無資料，個股融資
+        # 快照原會全空。彙總表 fields 前段融資、後段融券且重名，
+        # 依位置改名為明確欄名，並補融資增減/融券增減供下游使用；
+        # 恆等式不成立或合計列剔除，不以錯位數字冒充。
+        table = None
+        for t in data.get("tables") or []:
+            fields = [str(f).strip() for f in (t.get("fields") or [])]
+            if "代號" in fields and len(fields) >= 14 and t.get("data"):
+                table = t
+                break
+        if table is None:
+            if not data.get("data"):
+                return pd.DataFrame()
+            df = pd.DataFrame(data["data"], columns=data.get("fields", []))
+            df.columns = [str(c).strip() for c in df.columns]
+            return df
+        cols = ["代號", "名稱", "融資買進", "融資賣出", "融資現金償還",
+                "融資前日餘額", "融資今日餘額", "融資限額",
+                "融券買進", "融券賣出", "融券現券償還",
+                "融券前日餘額", "融券今日餘額", "融券限額",
+                "資券互抵", "註記"]
+        rows = [r for r in table["data"]
+                if isinstance(r, (list, tuple)) and len(r) >= 14
+                and str(r[0]).strip()]
+        if not rows:
+            return pd.DataFrame()
+        width = min(len(cols), max(len(r) for r in rows))
+        df = pd.DataFrame([list(r[:width]) for r in rows],
+                          columns=cols[:width])
+        for c in cols[2:14]:
+            if c in df.columns:
+                df[c] = pd.to_numeric(
+                    df[c].astype(str).str.replace(",", "", regex=False),
+                    errors="coerce")
+        ok = ((df["融資前日餘額"] + df["融資買進"] - df["融資賣出"]
+               - df["融資現金償還"] == df["融資今日餘額"])
+              & (df["融券前日餘額"] + df["融券賣出"] - df["融券買進"]
+                 - df["融券現券償還"] == df["融券今日餘額"]))
+        df = df[ok.fillna(False)].copy()
+        df["融資增減"] = df["融資今日餘額"] - df["融資前日餘額"]
+        df["融券增減"] = df["融券今日餘額"] - df["融券前日餘額"]
+        return df.reset_index(drop=True)
 
     @staticmethod
     def get_margin_snapshot(stock_code: str, lookback_days: int = 10):
