@@ -70,7 +70,7 @@ from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
 
-LOGIC_VERSION = 115  # v2.11.5 計數對帳/快照自動寫入
+LOGIC_VERSION = 116  # v2.11.6 計數對帳/快照自動寫入
 
 _TAIPEI = timezone(timedelta(hours=8))
 _UA = {"User-Agent": "TQAI/2.10.7 (official open data)"}
@@ -596,7 +596,7 @@ def fetch_qfii_rows(date=None, *, getter=None, timeout=20):
     ymd = _normalize_date(date)
     if ymd is None:
         return _unavailable(source, f"日期格式不符：{date!r}", rows=[])
-    # v2.11.5：未指定日期時回退前5曆日找最近已公布日（同借券榜）；
+    # v2.11.6：未指定日期時回退前5曆日找最近已公布日（同借券榜）；
     # 舊版只查今日，盤中/公布前必失敗，快照永遠累積不到。
     attempts = [ymd]
     if date is None:

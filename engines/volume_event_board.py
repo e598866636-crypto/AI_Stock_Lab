@@ -5,7 +5,7 @@
 最新日非代表日（眾數日）者排除並計數。條件逐項列示、不合成
 新分數；狀態描述，非買賣建議。
 """
-LOGIC_VERSION = 115  # v2.11.5 計數對帳/快照自動寫入
+LOGIC_VERSION = 116  # v2.11.6 計數對帳/快照自動寫入
 
 BOARDS = ("volume_long_red", "volume_long_black", "rising_volume_up",
           "rising_volume_down")
@@ -50,7 +50,7 @@ def build_volume_event_boards(prices, names=None, min_bars=120, top_n=20):
         c = grp["close"].to_numpy(dtype=float)
         v = grp["volume"].fillna(0).to_numpy(dtype=float)
         if c[-2] <= 0 or o[-1] <= 0:
-            invalid_price += 1  # v2.11.5 差額對帳：計入母體須計排除
+            invalid_price += 1  # v2.11.6 差額對帳：計入母體須計排除
             continue
         chg = (c[-1] / c[-2] - 1) * 100
         body = (c[-1] - o[-1]) / o[-1] * 100

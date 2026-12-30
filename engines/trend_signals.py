@@ -145,7 +145,7 @@ def scan_cached_strength(db_path: str = None, min_bars: int = 80, exclude_etf: b
     finally:
         conn.close()
     rows = []
-    _bars_80_119 = _bars_ge_120 = 0  # v2.11.5 母體對帳計數
+    _bars_80_119 = _bars_ge_120 = 0  # v2.11.6 母體對帳計數
     for ticker, grp in prices.groupby("ticker"):
         if ticker.startswith("^") or len(grp) < min_bars:
             continue

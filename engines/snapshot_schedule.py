@@ -24,7 +24,7 @@ import requests
 from engines.logging_config import get_logger
 logger = get_logger(__name__)
 
-LOGIC_VERSION = 115  # v2.11.5 外資快照自動寫入
+LOGIC_VERSION = 116  # v2.11.6 外資快照自動寫入
 
 # chip 回補上限（交易日）：官方各區塊可得範圍不一（VIX 月檔僅近約
 # 3 個月，見 chip_report 註記），逾窗區塊列 missing 明示、不補造；
@@ -264,7 +264,7 @@ def record_sbl_snapshot(rows, snapshot_date=None, db_path=None,
 
 
 def ensure_qfii_snapshot(db_path=None, expected_date=None) -> dict:
-    """確保外資持股快照已累積（v2.11.5 自動寫入入口）。
+    """確保外資持股快照已累積（v2.11.6 自動寫入入口）。
 
     根源：快照原只由 scripts/daily_snapshot.py 寫入，雲端從未執行、
     官方榜按鈕只讀 board_snapshot_changes，故永遠 0/2。現供每日
@@ -451,7 +451,7 @@ def _step_board_snapshot(kind, db_path=None) -> dict:
                 "detail": (f"engines.market_boards 無{label}抓取函數"
                            f"（探測 {'/'.join(_BOARD_FETCHERS[kind])}）；"
                            f"已建立 {table} 待接累積，不捏造數據。")}
-    # v2.11.5：qfii 不傳今日日期，讓 fetch_qfii_rows 回退最近已公布日；
+    # v2.11.6：qfii 不傳今日日期，讓 fetch_qfii_rows 回退最近已公布日；
     # 傳 date=today 會停用回退，公布前必失敗、快照停在 0/2。
     if kind == "qfii" and fn_name == "fetch_qfii_rows":
         payload = fn()
