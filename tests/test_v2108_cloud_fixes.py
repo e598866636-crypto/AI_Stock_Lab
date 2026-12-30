@@ -20,5 +20,5 @@ def test_empty_board_grading():
 def test_version():
     import pathlib
     root=pathlib.Path(__file__).resolve().parents[1]
-    assert 'APP_VERSION = "v2.11.7"' in (root/"app.py").read_text(encoding="utf-8")
+    assert 'APP_VERSION = "v2.11.8"' in (root/"app.py").read_text(encoding="utf-8")
     assert "融資融券資料日期" in (root/"engines/ui_stock_workspace.py").read_text(encoding="utf-8")

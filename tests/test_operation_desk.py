@@ -100,7 +100,7 @@ def test_near_limit_up_excluded_all_horizons():
     picks, excluded = select_picks(rows, intra, return_excluded=True)
     assert [p["code"] for p in picks["短線"]] == ["1002"]
     assert [p["code"] for p in picks["隔日沖"]] == ["1002"]
-    # v2.11.7：近漲停不追四週期皆套，波段/長線亦排除
+    # v2.11.8：近漲停不追四週期皆套，波段/長線亦排除
     assert "1001" not in [p["code"] for p in picks["波段"]]
     assert "1001" not in [p["code"] for p in picks["長線"]]
     reasons = [e["reason"] for e in excluded if e["code"] == "1001"]
