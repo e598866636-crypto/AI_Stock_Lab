@@ -3,7 +3,7 @@
 Pocket Pivot、量縮回檔、樞紐突破使用方式，原創實作。只用本機
 快取日K，條件逐項列示、不合成新分數；最新日非代表日（眾數日）者排除並
 計數明示。狀態描述，非買賣建議。"""
-LOGIC_VERSION = 116  # v2.11.6 計數對帳/快照自動寫入
+LOGIC_VERSION = 117  # v2.11.7
 
 BOARDS = ("volatility_contraction", "pocket_pivot",
           "quiet_pullback", "pivot_breakout")

@@ -70,7 +70,7 @@ from datetime import datetime, timedelta, timezone
 
 logger = logging.getLogger(__name__)
 
-LOGIC_VERSION = 116  # v2.11.6 計數對帳/快照自動寫入
+LOGIC_VERSION = 117  # v2.11.7
 
 _TAIPEI = timezone(timedelta(hours=8))
 _UA = {"User-Agent": "TQAI/2.10.7 (official open data)"}

@@ -7,7 +7,7 @@ _ensure_fresh_module／LOGIC_VERSION 守衛載入，防雲端熱重載舊模組
 ImportError。
 """
 
-LOGIC_VERSION = 94
+LOGIC_VERSION = 95  # v2.11.7 補抓後重篩/漲跌缺項明示
 
 
 def render_strategy_workspace(st, *, _auto_update_snapshot, _intraday_cached,
@@ -65,7 +65,10 @@ def render_strategy_workspace(st, *, _auto_update_snapshot, _intraday_cached,
             _intra.update({q["code"]: q for q in _d2.get("stocks", [])})
             if _d2.get("as_of"):
                 _d = _d2
-            _picks = attach_intraday_prices(_picks, _intra)
+            # v2.11.7：補抓後重篩（近漲停/流動性過濾實際強制），
+            # 只 attach 貼價會讓補抓才發現的近漲停者留在名單。
+            _picks, _excluded = select_picks(_rows, _intra,
+                                             return_excluded=True)
         st.caption(f"盤中資料時間：{display_text(_d.get('as_of'), missing='未知')}｜來源：{display_text(_d.get('source'), missing='未知')}｜"
                    "價格欄為 MIS 盤中價；抓不到者標明快取收盤日期（非即時）。")
         for _hz in HORIZONS:
@@ -76,7 +79,9 @@ def render_strategy_workspace(st, *, _auto_update_snapshot, _intraday_cached,
                 st.info(f"目前無符合{_hz}判準的候選（不硬湊名單）。")
                 continue
             st.dataframe(_df_display([{"代號": pk["code"], "名稱": pk["name"],
-                           "盤中價/價格": pk["price"], "漲跌%": pk.get("change_pct"),
+                           "盤中價/價格": pk["price"],
+                           "漲跌%": (pk.get("change_pct") if pk.get("change_pct") is not None
+                                     else "無盤中漲跌（快取收盤）"),
                            "價格來源": pk.get("price_source"),
                            "快取收盤": pk.get("cached_close"),
                            "快取日期": pk.get("cached_date"),
@@ -88,7 +93,7 @@ def render_strategy_workspace(st, *, _auto_update_snapshot, _intraday_cached,
         st.caption("排序鍵：波段依趨勢強度指數由高至低、長線依 60 日漲幅（mom60）由高至低、"
                    "短線/隔日沖依盤中漲幅。")
         st.caption("過濾規則：流動性（近20日均成交金額≥5,000萬且均量≥300張）、"
-                   "短線/隔日沖量能與近漲停不追、波段乖離季線≤25%、長線不破季線；"
+                   "四週期近漲停不追、短線/隔日沖量能、波段乖離季線≤25%、長線不破季線；"
                    "機率為公式估計未校準。")
         if _excluded:
             # v2.9.63：同一檔可能在多週期被排除，計數以不重複檔數為準

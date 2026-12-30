@@ -11,15 +11,15 @@ CHIP = (ROOT / "engines/ui_chip_workspace.py").read_text(encoding="utf-8")  # v2
 
 
 def test_version_v2973_everywhere():
-    assert 'APP_VERSION = "v2.11.6"' in APP
+    assert 'APP_VERSION = "v2.11.7"' in APP
     assert "ENTERPRISE · {APP_VERSION}" in APP  # v2.9.85 副標統一 APP_VERSION
     assert "v2.9.72" not in APP.split("APP_VERSION")[1].split("def _stale_guard")[0]
     assert (ROOT / "VERSION.txt").read_text(encoding="utf-8").strip() == \
-        "TQAI Pro Enterprise v2.11.6"
+        "TQAI Pro Enterprise v2.11.7"
 
 
 def test_ranking_extracted_with_hot_reload_guard():
-    assert "LOGIC_VERSION = 116" in RANKING
+    assert "LOGIC_VERSION = 117" in RANKING
     assert "def render_ranking_workspace" in RANKING
     assert '_ensure_fresh_module(\n        "engines.ui_ranking_workspace"' in APP
     assert "min_logic_version=94" in APP
