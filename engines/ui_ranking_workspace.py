@@ -7,7 +7,7 @@ ImportError。v2.9.73 另加排行結果條件簽章提示（舊數字不冒充�
 """
 import plotly.graph_objects as fgo
 
-LOGIC_VERSION = 124  # v2.12.3 母體對帳/一致快照取樣
+LOGIC_VERSION = 125  # v2.12.3 母體對帳/一致快照取樣
 
 
 def _anomaly_caption(result):
@@ -253,7 +253,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "異常僅為狀態描述、非買賣建議，催化劑請至 MOPS 查證。")
         try:
             from engines import anomaly_board as _abm
-            if getattr(_abm, "LOGIC_VERSION", 0) < 124:
+            if getattr(_abm, "LOGIC_VERSION", 0) < 125:
                 import importlib; _abm = importlib.reload(_abm)
             @st.cache_data(ttl=600, show_spinner=False)
             def _ab_cached(_mtime, _logic):
@@ -274,7 +274,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "最新日非代表日（眾數日）者排除並計數；狀態描述、非買賣建議。")
         try:
             from engines import setup_scanner as _ss
-            if getattr(_ss, "LOGIC_VERSION", 0) < 124:
+            if getattr(_ss, "LOGIC_VERSION", 0) < 125:
                 import importlib; _ss = importlib.reload(_ss)
             @st.cache_data(ttl=600, show_spinner=False)
             def _ss_cached(_mtime, _logic):
@@ -296,7 +296,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "HV百分位為歷史波動分位非隱含波動。狀態描述、非買賣建議。")
         try:
             from engines import rs_line_board as _rsb
-            if getattr(_rsb, "LOGIC_VERSION", 0) < 124:
+            if getattr(_rsb, "LOGIC_VERSION", 0) < 125:
                 import importlib; _rsb = importlib.reload(_rsb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _rsb_cached(_mtime, _logic):
@@ -320,7 +320,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "最新日非代表日（眾數日）者排除並計數；狀態描述、非買賣建議。")
         try:
             from engines import momentum_streak_board as _msb
-            if getattr(_msb, "LOGIC_VERSION", 0) < 124:
+            if getattr(_msb, "LOGIC_VERSION", 0) < 125:
                 import importlib; _msb = importlib.reload(_msb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _msb_cached(_mtime, _logic):
@@ -344,7 +344,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "最新日非代表日（眾數日）者排除並計數；狀態描述、非買賣建議。")
         try:
             from engines import gap_ma_board as _gmb
-            if getattr(_gmb, "LOGIC_VERSION", 0) < 124:
+            if getattr(_gmb, "LOGIC_VERSION", 0) < 125:
                 import importlib; _gmb = importlib.reload(_gmb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _gmb_cached(_mtime, _logic):
@@ -370,7 +370,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "不合成新分數，最新日非代表日者排除並計數；狀態描述、非買賣建議。")
         try:
             from engines import volume_event_board as _veb
-            if getattr(_veb, "LOGIC_VERSION", 0) < 124:
+            if getattr(_veb, "LOGIC_VERSION", 0) < 125:
                 import importlib; _veb = importlib.reload(_veb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _veb_cached(_mtime, _logic):
@@ -397,7 +397,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "最新日非代表日者排除並計數。")
         try:
             from engines import candlestick_board as _csb
-            if getattr(_csb, "LOGIC_VERSION", 0) < 124:
+            if getattr(_csb, "LOGIC_VERSION", 0) < 125:
                 import importlib; _csb = importlib.reload(_csb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _csb_cached(_mtime, _logic):
@@ -427,7 +427,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "最新日非代表日者排除並計數。")
         try:
             from engines import support_resistance_board as _srb
-            if getattr(_srb, "LOGIC_VERSION", 0) < 124:
+            if getattr(_srb, "LOGIC_VERSION", 0) < 125:
                 import importlib; _srb = importlib.reload(_srb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _srb_cached(_mtime, _logic):
@@ -456,7 +456,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "最新日非代表日者排除並計數。")
         try:
             from engines import drawdown_recovery_board as _drb
-            if getattr(_drb, "LOGIC_VERSION", 0) < 124:
+            if getattr(_drb, "LOGIC_VERSION", 0) < 125:
                 import importlib; _drb = importlib.reload(_drb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _drb_cached(_mtime, _logic):
@@ -485,7 +485,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "最新日非代表日者排除並計數。")
         try:
             from engines import multi_horizon_momentum_board as _mhb
-            if getattr(_mhb, "LOGIC_VERSION", 0) < 124:
+            if getattr(_mhb, "LOGIC_VERSION", 0) < 125:
                 import importlib; _mhb = importlib.reload(_mhb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _mhb_cached(_mtime, _logic):
@@ -514,7 +514,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
                    "最新日非代表日者排除並計數。")
         try:
             from engines import liquidity_board as _lqb
-            if getattr(_lqb, "LOGIC_VERSION", 0) < 124:
+            if getattr(_lqb, "LOGIC_VERSION", 0) < 125:
                 import importlib; _lqb = importlib.reload(_lqb)
             @st.cache_data(ttl=600, show_spinner=False)
             def _lqb_cached(_mtime, _logic):
@@ -533,6 +533,31 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
             render_board_tabs(st, _lblabels, _lb, df_display)
         except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
             st.caption(f"流動性榜暫無法產生：{_e}")
+    with st.expander("🌊 波動狀態・ATR百分位（本機快取）"):
+        st.caption("概念借鏡公開工具 ATR/HV 百分位與波動擴張收縮使用方式，原創實作："
+                   "ATR14%=近14日真實波幅平均/收盤；HV20=近20日報酬標準差年化；"
+                   "HV百分位=目前HV20在近250根HV20序列百分位（視窗不足列實際根數）；"
+                   "波動擴張比=HV5/HV60。低波動不代表即將突破，條件逐項列示不合成新分數；"
+                   "調整後日K口徑，狀態描述、非買賣建議；最新日非代表日者排除並計數。")
+        try:
+            from engines import volatility_board as _vob
+            if getattr(_vob, "LOGIC_VERSION", 0) < 125:
+                import importlib; _vob = importlib.reload(_vob)
+            @st.cache_data(ttl=600, show_spinner=False)
+            def _vob_cached(_mtime, _logic):
+                return _vob.scan_volatility_boards(_snap_path)
+            _vo = _vob_cached(_db_mtime, LOGIC_VERSION)
+            st.caption(f"榜單代表日 {_vo['as_of'] or '無'}｜{universe_caption(_vo)}"
+                       f"｜可算 {_vo.get('computable', _vo['eligible'])} 檔"
+                       f"（排除：價格無效 {_vo.get('excluded_invalid_price', 0)}、"
+                       f"{_anomaly_caption(_vo)}；納入=可算+排除對帳）")
+            _volabels = {"vol_squeeze": "波動收縮（HV百分位≤10・擴張比≤0.7）",
+                         "vol_expansion": "波動擴張（HV5/HV60≥1.8）",
+                         "high_atr": "高ATR（ATR14%≥5%）",
+                         "vol_calm_uptrend": "低波動上升（HV百分位≤30・站上MA60・20日>0）"}
+            render_board_tabs(st, _volabels, _vo, df_display)
+        except (ImportError, OSError, KeyError, TypeError, ValueError, AttributeError, RuntimeError) as _e:
+            st.caption(f"波動榜暫無法產生：{_e}")
     with st.expander("🧾 官方榜單（借券・融資融券/券資比・外資持股比・ETF折溢價・月營收加速）"):
         st.caption("TWSE/MIS 官方公開資料原創計算；借券淨額=賣出-還券（排除調整）、"
                    "外資持股比變化需每日快照累積兩日、ETF 為預估淨值折溢價、"
@@ -540,7 +565,7 @@ def render_ranking_workspace(st, *, rank_btn, rank_top_n, chip_engine,
         if st.button("抓取官方榜單", key="market_boards_btn"):
             try:
                 from engines import market_boards as _mb
-                if getattr(_mb, "LOGIC_VERSION", 0) < 124:
+                if getattr(_mb, "LOGIC_VERSION", 0) < 125:
                     import importlib; _mb = importlib.reload(_mb)
                 _boards = {}
                 _boards["sbl"] = _mb.fetch_sbl_board()
