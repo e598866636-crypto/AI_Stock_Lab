@@ -53,10 +53,10 @@ def test_nonrep_excluded_and_empty():
 
 
 def test_version_and_wiring():
-    assert LOGIC_VERSION == 118
+    assert LOGIC_VERSION == 119
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.11.8"' in app
-    assert "min_logic_version=118)" in app
+    assert 'APP_VERSION = "v2.11.9"' in app
+    assert "min_logic_version=119)" in app
     ui = (ROOT / "engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
-    assert "candlestick_board" in ui and "LOGIC_VERSION = 118" in ui
-    assert "v2.11.8" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")
+    assert "candlestick_board" in ui and "LOGIC_VERSION = 119" in ui
+    assert "v2.11.9" in (ROOT / "VERSION.txt").read_text(encoding="utf-8")

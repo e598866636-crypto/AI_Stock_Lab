@@ -16,7 +16,7 @@ def render_strategy_workspace(st, *, _auto_update_snapshot, _intraday_cached,
     # v2.11.8：operation_desk 無守衛 from-import 會沿用雲端舊模組
     # （近漲停/流動性新過濾未生效根源），強制 reload 至新邏輯。
     import engines.operation_desk as _od
-    if getattr(_od, "LOGIC_VERSION", 0) < 118:
+    if getattr(_od, "LOGIC_VERSION", 0) < 119:
         import importlib as _il_od; _od = _il_od.reload(_od)
     HORIZONS, RISK_RULES = _od.HORIZONS, _od.RISK_RULES
     attach_intraday_prices, select_picks = _od.attach_intraday_prices, _od.select_picks
