@@ -57,7 +57,7 @@ def test_decision_insufficient_cache_plans_max_rounds_not_throttled():
     d = auto_update_decision(298, "2026-12-24", now=datetime(2026, 12, 28, 10, 41),
                              last_attempt_at="2026-12-28T10:00:00")
     assert d["should_run"] is True
-    assert d["rounds"] == 3
+    assert d["rounds"] == 4
     assert d["throttled"] is False
     assert d["expected_date"] == "2026-12-24"
     assert d["stale"] is False  # 資料到 12/24 即新鮮，僅覆蓋不足

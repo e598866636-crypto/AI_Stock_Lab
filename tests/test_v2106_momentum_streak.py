@@ -1,4 +1,4 @@
-"""v2.10.8：連漲連跌・乖離極端・量價背離榜。"""
+"""v2.10.9：連漲連跌・乖離極端・量價背離榜。"""
 from pathlib import Path
 
 import pandas as pd
@@ -64,7 +64,7 @@ def test_nonrep_excluded_and_empty():
 
 def test_version_and_ui_wiring():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.10.8"' in app
+    assert 'APP_VERSION = "v2.10.9"' in app
     assert "min_logic_version=108" in app
     ui = (ROOT / "engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
     assert "LOGIC_VERSION = 108" in ui

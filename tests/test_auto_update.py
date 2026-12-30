@@ -47,14 +47,14 @@ def test_next_expected_update():
 def test_decision_empty_cache_runs_bounded_rounds():
     d = auto_update_decision(0, None, now=datetime(2026, 12, 21, 16, 2))
     assert d["should_run"] is True
-    assert d["rounds"] == 3  # ceil(850/300)=3，上限 3
+    assert d["rounds"] == 4  # v2.10.9 每輪450檔、最多4輪
     assert d["cache_gap"] == 850
 
 
 def test_decision_partial_cache_rounds():
     d = auto_update_decision(594, "2026-12-18", now=datetime(2026, 12, 21, 16, 2))
     assert d["should_run"] is True
-    assert d["rounds"] == 3  # v2.9.62 快取不足規劃滿 3 輪，達標提前停
+    assert d["rounds"] == 4  # v2.10.9 每輪450檔、最多4輪
     assert d["stale"] is True
 
 
@@ -83,7 +83,7 @@ def test_decision_session_guard_no_rerun():
                              already_attempted=True)
     assert d["should_run"] is False
     assert d["rounds"] == 0
-    assert d["planned_rounds"] == 3
+    assert d["planned_rounds"] == 4
 
 
 def test_decision_stale_throttle_across_sessions():

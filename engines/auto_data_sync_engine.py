@@ -43,8 +43,11 @@ ProgressCallback = Optional[Callable[[Dict[str, Any]], None]]
 class AutoDataSyncEngine:
     DEFAULT_DB_PATH = DatabaseEngine.DEFAULT_DB_PATH
     DEFAULT_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    DEFAULT_BATCH_SIZE = 20
-    DEFAULT_MAX_TICKERS = 300
+    LOGIC_VERSION = 109  # v2.10.9 淺層全歷史加深＋批次並行下載
+    DEEP_BARS_MIN = 120  # 榜單納入門檻；低於此視為淺層須加深
+    DOWNLOAD_WORKERS = 4  # 批次並行下載上限（寫入仍串行，防限速）
+    DEFAULT_BATCH_SIZE = 25
+    DEFAULT_MAX_TICKERS = 450
     DEFAULT_REQUEST_PAUSE_SECONDS = 0.5
     STALE_PRIORITY_AGE_DAYS = 4
     BENCHMARK_SYMBOLS = ("^TWII",)
@@ -525,6 +528,26 @@ class AutoDataSyncEngine:
         return result
 
     @classmethod
+    def _price_depths(cls, tickers: Sequence[str], db_path: Optional[str] = None) -> Dict[str, int]:
+        """v2.10.9 每檔 K 線根數（深度）。官方補K一檔一列的淺層檔
+        最新日雖新鮮、根數卻 <120，榜單無法納入，必須加深。"""
+        if not tickers:
+            return {}
+        result: Dict[str, int] = {}
+        conn = cls._db_conn(db_path)
+        try:
+            for offset in range(0, len(tickers), 500):
+                chunk = list(tickers[offset:offset + 500])
+                ph = ",".join("?" for _ in chunk)
+                rows = conn.execute(
+                    f"SELECT ticker, COUNT(*) FROM stock_prices WHERE ticker IN ({ph}) GROUP BY ticker",
+                    chunk).fetchall()
+                result.update({str(t): int(c) for t, c in rows})
+        finally:
+            conn.close()
+        return result
+
+    @classmethod
     def _universe(cls, universe: str, db_path: Optional[str] = None) -> List[Dict[str, str]]:
         """Return canonical DB ticker + Yahoo symbol. All-universe mode excludes emerging market by design."""
         if universe == "directory":
@@ -543,7 +566,7 @@ class AutoDataSyncEngine:
                 if suffix.lower() in {"nan", "none", "null"}:
                     suffix = ".TW" if market == "listed" else ".TWO"
                 symbol = code if code.endswith((".TW", ".TWO")) else code + suffix
-                rows.append({"ticker": code, "symbol": symbol, "name": str(row.get("name", "") or "")})
+                rows.append({"ticker": code, "symbol": symbol, "name": str(row.get("name", "") or ""), "is_etf": row.get("is_etf")})
             return sorted({r["ticker"]: r for r in rows}.values(), key=lambda x: x["ticker"])
         if universe == "watchlist":
             frame = DatabaseEngine.list_watchlist(db_path=db_path)
@@ -625,11 +648,15 @@ class AutoDataSyncEngine:
 
     @classmethod
     def _needs_refresh(cls, item: Dict[str, str], latest_dates: Dict[str, str],
-                       as_of: Optional[date] = None) -> bool:
-        """Missing or ageing daily bars are prioritized; malformed dates are stale."""
-        latest = latest_dates.get(str(item.get("ticker", "")))
+                       as_of: Optional[date] = None,
+                       depths: Optional[Dict[str, int]] = None) -> bool:
+        """Missing, shallow (<120 bars) or ageing bars are prioritized."""
+        ticker = str(item.get("ticker", ""))
+        latest = latest_dates.get(ticker)
         if not latest:
             return True
+        if depths is not None and int(depths.get(ticker, 0)) < cls.DEEP_BARS_MIN:
+            return True  # v2.10.9 淺層檔日期新鮮也要加深，否則榜單母體永遠不足
         try:
             age_days = ((as_of or cls._now().date()) - date.fromisoformat(str(latest)[:10])).days
         except (TypeError, ValueError):
@@ -644,14 +671,30 @@ class AutoDataSyncEngine:
             return age_days < 0 or age_days > cls.STALE_PRIORITY_AGE_DAYS
 
     @classmethod
-    def _queue_sort_key(cls, item, latest_dates):
-        """v2.9.93 輪替佇列：既有落後檔依最新日K升序（最舊優先），
-        其次缺資料新檔，最後新鮮檔。舊版缺資料與落後同列 stale 且依
-        目錄游標序，300 名額被缺資料新檔吃掉，落後 504 檔打不中。"""
-        latest = latest_dates.get(str(item.get("ticker", "")))
-        if latest:
-            return (0, str(latest)[:10], str(item.get("ticker", "")))
-        return (1, "9999-12-31", str(item.get("ticker", "")))
+    def _queue_sort_key(cls, item, latest_dates, depths=None):
+        """v2.10.9 輪替佇列：落後既有檔（最舊優先）→淺層檔（根數少
+        優先加深）→缺資料新檔→深度新鮮檔；同層普通股先於 ETF
+        （榜單排除 ETF，加深名額先給普通股）。"""
+        ticker = str(item.get("ticker", ""))
+        latest = latest_dates.get(ticker)
+        try:
+            from engines.auto_update import _is_etf_code
+            etf = 1 if _is_etf_code(ticker, item.get("is_etf")) else 0
+        except Exception:
+            etf = 0
+        if not latest:
+            return (2, etf, "", ticker)
+        count = int((depths or {}).get(ticker, cls.DEEP_BARS_MIN))
+        try:
+            from engines.auto_update import expected_latest_trading_day
+            lagging = str(latest)[:10] < expected_latest_trading_day(cls._now()).isoformat()
+        except Exception:
+            lagging = False
+        if lagging:
+            return (0, etf, str(latest)[:10], ticker)
+        if count < cls.DEEP_BARS_MIN:
+            return (1, etf, f"{count:06d}", ticker)
+        return (3, etf, "", ticker)
 
     @classmethod
     def _select_for_sync(cls, items: List[Dict[str, str]], universe: str, max_tickers: int,
@@ -667,6 +710,7 @@ class AutoDataSyncEngine:
                         "stale_candidate_count": 0, "stale_selected": 0, "priority_count": 0}
         maximum = max(1, min(int(max_tickers), len(items)))
         all_dates = cls._latest_price_dates([str(item["ticker"]) for item in items], db_path)
+        depths = cls._price_depths([str(item["ticker"]) for item in items], db_path)
         selected: List[Dict[str, str]] = []
         selected_codes = set()
         reserved_codes = set()
@@ -701,8 +745,8 @@ class AutoDataSyncEngine:
             remainder = [item for item in items if item["ticker"] not in selected_codes and item["ticker"] not in reserved_codes]
             slots = max(0, maximum - len(selected))
             ordered, directory_rotation = cls._rotated_order(remainder, "directory", max(1, slots), db_path)
-            stale = sorted((item for item in ordered if cls._needs_refresh(item, all_dates)), key=lambda i: cls._queue_sort_key(i, all_dates))
-            fresh = [item for item in ordered if not cls._needs_refresh(item, all_dates)]
+            stale = sorted((item for item in ordered if cls._needs_refresh(item, all_dates, depths=depths)), key=lambda i: cls._queue_sort_key(i, all_dates, depths))
+            fresh = [item for item in ordered if not cls._needs_refresh(item, all_dates, depths=depths)]
             stale_take = stale[:slots]
             selected.extend(stale_take)
             selected_codes.update(item["ticker"] for item in stale_take)
@@ -715,8 +759,8 @@ class AutoDataSyncEngine:
             stale_candidates = stale
         else:
             ordered, base_rotation = cls._rotated_order(items, universe, maximum, db_path)
-            stale_candidates = sorted((item for item in ordered if cls._needs_refresh(item, all_dates)), key=lambda i: cls._queue_sort_key(i, all_dates))
-            fresh = [item for item in ordered if not cls._needs_refresh(item, all_dates)]
+            stale_candidates = sorted((item for item in ordered if cls._needs_refresh(item, all_dates, depths=depths)), key=lambda i: cls._queue_sort_key(i, all_dates, depths))
+            fresh = [item for item in ordered if not cls._needs_refresh(item, all_dates, depths=depths)]
             selected = stale_candidates[:maximum]
             selected_codes = {item["ticker"] for item in selected}
             left = maximum - len(selected)
@@ -727,12 +771,14 @@ class AutoDataSyncEngine:
             priority_count = 0
 
         rotations.update({"priority_count": priority_count,
-                          "stale_candidate_count": sum(1 for item in items if cls._needs_refresh(item, all_dates)),
-                          "stale_selected": sum(1 for item in selected if cls._needs_refresh(item, all_dates)),
+                          "stale_candidate_count": sum(1 for item in items if cls._needs_refresh(item, all_dates, depths=depths)),
+                          "stale_selected": sum(1 for item in selected if cls._needs_refresh(item, all_dates, depths=depths)),
                           "stale_priority_age_days": cls.STALE_PRIORITY_AGE_DAYS,
-                          "lagging_existing_count": sum(1 for item in items if all_dates.get(str(item["ticker"])) and cls._needs_refresh(item, all_dates)),
+                          "lagging_existing_count": sum(1 for item in items if all_dates.get(str(item["ticker"])) and cls._needs_refresh(item, all_dates, depths=depths)),
                           "missing_count": sum(1 for item in items if not all_dates.get(str(item["ticker"]))),
-                          "lagging_selected": sum(1 for item in selected if all_dates.get(str(item["ticker"])) and cls._needs_refresh(item, all_dates)),
+                          "lagging_selected": sum(1 for item in selected if all_dates.get(str(item["ticker"])) and cls._needs_refresh(item, all_dates, depths=depths)),
+                          "shallow_candidate_count": sum(1 for item in items if all_dates.get(str(item["ticker"])) and int(depths.get(str(item["ticker"]), 0)) < cls.DEEP_BARS_MIN),
+                          "shallow_selected": sum(1 for item in selected if all_dates.get(str(item["ticker"])) and int(depths.get(str(item["ticker"]), 0)) < cls.DEEP_BARS_MIN),
                           "selected_oldest_latest_date": min((str(all_dates[str(i["ticker"])])[:10] for i in selected if all_dates.get(str(i["ticker"]))), default=None)})
         return selected[:maximum], rotations
 
@@ -963,9 +1009,14 @@ class AutoDataSyncEngine:
             return {"status": "error", "message": message, "universe_size": 0, "selected": 0, "updated": 0, "failed": []}
         selected, rotation = cls._select_for_sync(items, universe, int(max_tickers), db_path=db_path)
         universe_size = len(items)
+        # v2.10.9 根源修復：淺層檔（<120根，如官方補K一列）改全歷史
+        # bootstrap 抓 2 年；舊版當增量只抓最近 7 天，永遠加深不了，
+        # 雲端重啟後深度覆蓋恢復極慢（66→60 母體）。
+        depths = cls._price_depths([item["ticker"] for item in selected], db_path)
         new_items, incremental_items = [], []
         for item in selected:
-            (new_items if cls._ticker_last_date(item["ticker"], db_path) is None else incremental_items).append(item)
+            (new_items if int(depths.get(item["ticker"], 0)) < cls.DEEP_BARS_MIN
+             else incremental_items).append(item)
         batches = []
         for group, kind in ((new_items, "bootstrap"), (incremental_items, "incremental")):
             for offset in range(0, len(group), int(batch_size)):
@@ -1006,15 +1057,37 @@ class AutoDataSyncEngine:
             "stale_priority_age_days": cls.STALE_PRIORITY_AGE_DAYS,
             "selected_tickers": [item["ticker"] for item in selected],
             "request_pause_seconds": float(request_pause_seconds),
+            "deepening_selected": len(new_items), "download_workers": cls.DOWNLOAD_WORKERS,
         }
         completed = 0
+        # v2.10.9 批次並行下載（最多 4 路、錯開啟動防限速），
+        # 解析/寫入仍於主執行緒串行，DB 安全且順序確定。
+        from concurrent.futures import ThreadPoolExecutor
+        def _fetch(idx_batch):
+            idx, (b, k, sd) = idx_batch
+            if request_pause_seconds > 0:
+                time.sleep(min(float(request_pause_seconds), 0.5) * (idx % cls.DOWNLOAD_WORKERS))
+            try:
+                return idx, cls._download([i["symbol"] for i in b], start_date=sd, period="2y"), None
+            except Exception as exc:  # noqa: BLE001 - 逐批明示失敗
+                return idx, None, exc
+        _prefetched = {}
+        if len(batches) > 1:
+            with ThreadPoolExecutor(max_workers=cls.DOWNLOAD_WORKERS) as _pool:
+                for _idx, _raw, _exc in _pool.map(_fetch, list(enumerate(batches))):
+                    _prefetched[_idx] = (_raw, _exc)
         for batch_index, (batch, kind, start_date) in enumerate(batches, start=1):
             symbols = [item["symbol"] for item in batch]
             if progress:
                 progress({"stage": "prices", "completed": completed, "total": len(selected),
                           "message": f"下載行情批次 {batch_index}/{len(batches)}（{len(batch)} 檔；{kind}）"})
             try:
-                raw = cls._download(symbols, start_date=start_date, period="2y")
+                if batch_index - 1 in _prefetched:
+                    raw, _fetch_exc = _prefetched[batch_index - 1]
+                    if _fetch_exc is not None:
+                        raise _fetch_exc
+                else:
+                    raw = cls._download(symbols, start_date=start_date, period="2y")
             except Exception as exc:
                 summary["batches"] += 1
                 summary["failed"].extend({"ticker": item["ticker"], "symbol": item["symbol"],
@@ -1092,7 +1165,7 @@ class AutoDataSyncEngine:
             if progress:
                 progress({"stage": "prices", "completed": completed, "total": len(selected),
                           "message": f"完成 {completed}/{len(selected)} 檔；已更新 {summary['updated']} 檔"})
-            if request_pause_seconds > 0 and batch_index < len(batches):
+            if request_pause_seconds > 0 and batch_index < len(batches) and not _prefetched:
                 time.sleep(float(request_pause_seconds))
         # Status describes the data actually selected for persistence, not every
         # transient defect seen in a batch response. Batch anomalies remain visible

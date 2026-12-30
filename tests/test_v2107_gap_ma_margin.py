@@ -1,4 +1,4 @@
-"""v2.10.8：未回補缺口・均線排列糾結榜＋官方融資融券榜＋MI_MARGN 新格式。"""
+"""v2.10.9：未回補缺口・均線排列糾結榜＋官方融資融券榜＋MI_MARGN 新格式。"""
 from pathlib import Path
 
 import pandas as pd
@@ -168,12 +168,12 @@ def test_chip_engine_margin_tables_format(monkeypatch):
 
 def test_version_and_ui_wiring():
     app = (ROOT / "app.py").read_text(encoding="utf-8")
-    assert 'APP_VERSION = "v2.10.8"' in app
+    assert 'APP_VERSION = "v2.10.9"' in app
     assert "min_logic_version=108" in app
     assert (ROOT / "VERSION.txt").read_text(encoding="utf-8").strip() == \
-        "TQAI Pro Enterprise v2.10.8"
-    assert "v2.10.8" in (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "v2.10.8" in (ROOT / "替換說明.md").read_text(encoding="utf-8")
+        "TQAI Pro Enterprise v2.10.9"
+    assert "v2.10.9" in (ROOT / "README.md").read_text(encoding="utf-8")
+    assert "v2.10.9" in (ROOT / "替換說明.md").read_text(encoding="utf-8")
     ui = (ROOT / "engines/ui_ranking_workspace.py").read_text(encoding="utf-8")
     assert "LOGIC_VERSION = 108" in ui
     assert "gap_ma_board" in ui and "未回補缺口" in ui
