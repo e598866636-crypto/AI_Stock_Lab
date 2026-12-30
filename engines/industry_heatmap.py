@@ -140,8 +140,11 @@ def classify_cache_exclusions(cache, scan, directory=None, min_bars: int = 80) -
                 bars_unknown += 1
             exclusions["分數缺漏/其他（未進掃描）"] += 1
     cache_set = set(cache_codes)
+    index_count = sum(1 for c in cache_codes if c.startswith("^"))
     return {
         "cache_total": len(cache_codes),
+        "cache_index_count": index_count,
+        "cache_total_excl_index": len(cache_codes) - index_count,
         "scan_in_cache": len(scan_codes & cache_set),
         "scan_not_in_cache": len(scan_codes - cache_set),
         "exclusions": exclusions,
@@ -175,6 +178,9 @@ def build_industry_heatmap(scan: pd.DataFrame, directory: pd.DataFrame,
     upstream_exclusions = {str(k): int(v) for k, v in (exclusions or {}).items() if int(v)}
     coverage = {
         "cache_total": int(cache_total) if cache_total is not None else None,
+        "cache_index_count": (cache_coverage or {}).get("cache_index_count"),
+        "cache_total_excl_index": (cache_coverage or {}).get(
+            "cache_total_excl_index"),
         "scan_rows": 0, "constituents_total": 0, "classified_total": 0,
         "unclassified_total": 0,
         "unclassified_reasons": {"名錄缺漏": 0, "產業別空白": 0},
@@ -323,8 +329,12 @@ def build_industry_heatmap(scan: pd.DataFrame, directory: pd.DataFrame,
 def _coverage_note(coverage: dict, totals: dict) -> str:
     parts = []
     if coverage["cache_total"] is not None:
+        idx = coverage.get("cache_index_count") or 0
+        excl = coverage.get("cache_total_excl_index")
+        caliber = (f"（含指數 {idx} 檔；不含指數 {excl} 檔，"
+                   "與品質中心口徑一致）" if idx and excl is not None else "")
         parts.append(f"成分 {coverage['constituents_total']}／快取 {coverage['cache_total']} 檔"
-                     f"（{coverage['coverage_ratio_pct']}%）")
+                     f"{caliber}（{coverage['coverage_ratio_pct']}%）")
     else:
         parts.append(f"成分 {coverage['constituents_total']} 檔（快取總數未提供，無法對帳）")
     if coverage["exclusions"]:

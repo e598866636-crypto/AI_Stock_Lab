@@ -6,7 +6,7 @@
 最新日非代表日（眾數日）者排除並計數。條件逐項列示、不合成
 新分數；型態為狀態描述，非買賣建議，單根/單日型態需次日確認。
 """
-LOGIC_VERSION = 113  # v2.11.3 榜單符合/顯示計數
+LOGIC_VERSION = 114  # v2.11.4 母體口徑統一（收盤K≥120）
 
 BOARDS = ("bullish_engulfing", "bearish_engulfing", "long_lower_shadow",
           "long_upper_shadow", "doji")
@@ -15,7 +15,8 @@ BOARDS = ("bullish_engulfing", "bearish_engulfing", "long_lower_shadow",
 def build_candlestick_boards(prices, names=None, min_bars=120, top_n=20):
     import pandas as pd
     names = names or {}
-    empty = {"as_of": None, "eligible": 0, "excluded_nonrep": 0,
+    empty = {"as_of": None, "eligible": 0, "computable": 0,
+             "excluded_incomplete_ohlc": 0, "excluded_nonrep": 0,
              "boards": {k: pd.DataFrame() for k in BOARDS},
              "counts": {k: 0 for k in BOARDS}}
     if prices is None or len(prices) == 0:
@@ -24,19 +25,25 @@ def build_candlestick_boards(prices, names=None, min_bars=120, top_n=20):
     df["date"] = df["date"].astype(str).str[:10]
     for c in ("open", "high", "low", "close", "volume"):
         df[c] = pd.to_numeric(df[c], errors="coerce")
-    df = df.dropna(subset=["close", "open", "high", "low"]).sort_values(
+    # 母體口徑與其他榜一致：收盤K≥min_bars；OHLC完整性另計可算子集
+    df = df.dropna(subset=["close"]).sort_values(
         ["ticker", "date"])
     if df.empty:
         return empty
     latest = df.groupby("ticker")["date"].max()
     from engines.representative_date import modal_date
     as_of, _ = modal_date(latest)
-    rows, excluded = [], 0
+    rows, excluded, eligible, incomplete = [], 0, 0, 0
     for ticker, grp in df.groupby("ticker"):
         if len(grp) < min_bars:
             continue
         if str(grp["date"].iloc[-1]) != as_of:
             excluded += 1
+            continue
+        eligible += 1
+        # 型態需近2日OHLC完整；不完整者計入母體、列不可算排除
+        if grp[["open", "high", "low"]].iloc[-2:].isna().any().any():
+            incomplete += 1
             continue
         o = grp["open"].to_numpy(dtype=float)
         h = grp["high"].to_numpy(dtype=float)
@@ -74,7 +81,9 @@ def build_candlestick_boards(prices, names=None, min_bars=120, top_n=20):
             "_bull": bull_eng, "_bear": bear_eng,
         })
     if not rows:
-        empty.update({"as_of": as_of, "excluded_nonrep": excluded})
+        empty.update({"as_of": as_of, "eligible": eligible,
+                      "excluded_incomplete_ohlc": incomplete,
+                      "excluded_nonrep": excluded})
         return empty
     base = pd.DataFrame(rows)
 
@@ -106,7 +115,8 @@ def build_candlestick_boards(prices, names=None, min_bars=120, top_n=20):
             ["振幅%（對前收）", "量比20日"], [False, False]),
     }
     _ = vr
-    return {"as_of": as_of, "eligible": len(base),
+    return {"as_of": as_of, "eligible": eligible, "computable": len(base),
+            "excluded_incomplete_ohlc": incomplete,
             "excluded_nonrep": excluded, "boards": boards,
             "counts": dict(zip(boards, _totals))}
 

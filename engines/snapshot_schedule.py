@@ -278,8 +278,12 @@ def board_snapshot_changes(kind, db_path=None, top_n=20) -> dict:
         dates = [r[0] for r in conn.execute(
             f"SELECT DISTINCT date FROM {table} ORDER BY date DESC LIMIT 2")]
         if len(dates) < 2:
+            counts = {d: conn.execute(
+                f"SELECT COUNT(*) FROM {table} WHERE date=?",
+                (d,)).fetchone()[0] for d in dates}
             return {"kind": kind, "table": table, "status": "accumulating",
-                    "snapshot_dates": dates, "rows": [],
+                    "snapshot_dates": dates, "snapshot_counts": counts,
+                    "compared": 0, "rows": [],
                     "message": (f"{_BOARD_LABELS[kind]}快照累積中：目前 "
                                 f"{len(dates)} 個快照日，需 ≥2 日才計算變化榜。")}
         latest, previous = dates

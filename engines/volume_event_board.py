@@ -5,7 +5,7 @@
 最新日非代表日（眾數日）者排除並計數。條件逐項列示、不合成
 新分數；狀態描述，非買賣建議。
 """
-LOGIC_VERSION = 113  # v2.11.3 榜單符合/顯示計數
+LOGIC_VERSION = 114  # v2.11.4 母體口徑統一（收盤K≥120）
 
 BOARDS = ("volume_long_red", "volume_long_black", "rising_volume_up",
           "rising_volume_down")
@@ -14,7 +14,8 @@ BOARDS = ("volume_long_red", "volume_long_black", "rising_volume_up",
 def build_volume_event_boards(prices, names=None, min_bars=120, top_n=20):
     import pandas as pd
     names = names or {}
-    empty = {"as_of": None, "eligible": 0, "excluded_nonrep": 0,
+    empty = {"as_of": None, "eligible": 0, "computable": 0,
+             "excluded_incomplete_ohlc": 0, "excluded_nonrep": 0,
              "boards": {k: pd.DataFrame() for k in BOARDS},
              "counts": {k: 0 for k in BOARDS}}
     if prices is None or len(prices) == 0:
@@ -23,18 +24,23 @@ def build_volume_event_boards(prices, names=None, min_bars=120, top_n=20):
     df["date"] = df["date"].astype(str).str[:10]
     for c in ("open", "high", "low", "close", "volume"):
         df[c] = pd.to_numeric(df[c], errors="coerce")
-    df = df.dropna(subset=["close", "open"]).sort_values(["ticker", "date"])
+    # 母體口徑與其他榜一致：收盤K≥min_bars；開盤缺漏另計不可算
+    df = df.dropna(subset=["close"]).sort_values(["ticker", "date"])
     if df.empty:
         return empty
     latest = df.groupby("ticker")["date"].max()
     from engines.representative_date import modal_date
     as_of, _ = modal_date(latest)
-    rows, excluded = [], 0
+    rows, excluded, eligible, incomplete = [], 0, 0, 0
     for ticker, grp in df.groupby("ticker"):
         if len(grp) < min_bars:
             continue
         if str(grp["date"].iloc[-1]) != as_of:
             excluded += 1
+            continue
+        eligible += 1
+        if grp["open"].iloc[-2:].isna().any():
+            incomplete += 1
             continue
         o = grp["open"].to_numpy(dtype=float)
         h = grp["high"].fillna(grp["close"]).to_numpy(dtype=float)
@@ -99,7 +105,8 @@ def build_volume_event_boards(prices, names=None, min_bars=120, top_n=20):
             base["_rising"] & (base["近3日累計%"] < 0),
             ["近3日累計%", "量比20日"], [True, False]),
     }
-    return {"as_of": as_of, "eligible": len(base),
+    return {"as_of": as_of, "eligible": eligible, "computable": len(base),
+            "excluded_incomplete_ohlc": incomplete,
             "excluded_nonrep": excluded, "boards": boards,
             "counts": dict(zip(boards, _totals))}
 
